@@ -116,10 +116,15 @@
     transition: opacity var(--duration-fast, 0.15s) var(--ease-standard, ease);
   }
 
+  .note-row[data-menu-open="true"],
+  .note-row:has(.note-row-actions [aria-expanded="true"]) {
+    background-color: var(--color-overlay-hover) !important;
+  }
+
   .note-row:hover .note-row-actions,
   .note-row:focus-within .note-row-actions,
   .note-row[data-menu-open="true"] .note-row-actions,
-  .note-row[data-selected="true"] .note-row-actions,
+  .note-row[data-selected="selected"] .note-row-actions,
   .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-actions {
     opacity: 1;
     pointer-events: auto;
@@ -128,7 +133,7 @@
   .note-row:hover .note-row-time,
   .note-row:focus-within .note-row-time,
   .note-row[data-menu-open="true"] .note-row-time,
-  .note-row[data-selected="true"] .note-row-time,
+  .note-row[data-selected="selected"] .note-row-time,
   .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-time {
     opacity: 0;
   }

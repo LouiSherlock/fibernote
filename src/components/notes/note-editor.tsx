@@ -50,12 +50,12 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
-import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useNote, useTags } from "@/hooks/use-notes";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
 import { localDb, type LocalTag } from "@/lib/local-db";
 import { deleteNote, saveNote } from "@/lib/note-store";
+import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { registerSaveFlush } from "@/lib/save-bus";
 import { useUi } from "@/lib/ui-store";
 import { MermaidDiagram } from "./mermaid-diagram";
@@ -262,6 +262,10 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
     [note],
   );
   const value = draft ?? stored;
+  const previewContent = useMemo(
+    () => normalizeMathDelimiters(value.content),
+    [value.content],
+  );
 
   function applyDraft(next: NoteDraft) {
     if (note && sameDraft(next, stored)) {
@@ -476,6 +480,36 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
                     label: "导出 Markdown",
                     onClick: exportMarkdown,
                   },
+                  {
+                    label: "标记标签",
+                    items:
+                      tags.length > 0
+                        ? [
+                            ...tags.map((tag) => ({
+                              id: tag.id,
+                              label: tag.name,
+                              icon: value.tagIds.includes(tag.id) ? (
+                                <Icon icon="check" color="accent" size="sm" />
+                              ) : undefined,
+                              onClick: () => toggleTag(tag),
+                            })),
+                            { type: "divider" as const },
+                            {
+                              label: "新建标签…",
+                              onClick: onCreateTag,
+                            },
+                          ]
+                        : [
+                            {
+                              label: "还没有标签",
+                              isDisabled: true,
+                            },
+                            {
+                              label: "新建标签…",
+                              onClick: onCreateTag,
+                            },
+                          ],
+                  },
                   { type: "divider" },
                   {
                     label: "删除笔记",
@@ -533,32 +567,6 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
         paddingInline={5}
         paddingBlock={4}
       >
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="label" color="secondary">
-            标签
-          </Text>
-          {tags.map((tag) => (
-            <ToggleButton
-              key={tag.id}
-              label={tag.name}
-              size="sm"
-              isPressed={value.tagIds.includes(tag.id)}
-              onPressedChange={() => toggleTag(tag)}
-            />
-          ))}
-          {tags.length === 0 && (
-            <Text type="supporting" size="sm">
-              还没有标签
-            </Text>
-          )}
-          <Button
-            label="新建标签"
-            variant="ghost"
-            size="sm"
-            onClick={onCreateTag}
-          />
-        </HStack>
-
         <VStack className="min-h-0 flex-1" height="100%" gap={0}>
           {isPreview ? null : (
             <Toolbar
@@ -799,14 +807,14 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
               height="100%"
               padding={6}
             >
-              {value.content.trim() ? (
+              {previewContent.trim() ? (
                 <Markdown
                   density="default"
                   contentWidth={720}
                   plugins={noteMarkdownPlugins}
                   components={noteMarkdownComponents}
                 >
-                  {value.content}
+                  {previewContent}
                 </Markdown>
               ) : (
                 <EmptyState

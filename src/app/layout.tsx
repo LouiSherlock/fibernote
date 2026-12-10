@@ -1,5 +1,6 @@
 import "./globals.css";
 import "katex/dist/katex.min.css";
+import "katex/dist/katex.min.css";
 import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
