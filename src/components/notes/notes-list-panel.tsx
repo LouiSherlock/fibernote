@@ -187,6 +187,9 @@ export function NotesListPanel({
                   data-menu-open={
                     openMenuId === note.id ? "true" : "false"
                   }
+                  data-selected={
+                    note.id === selectedId ? "true" : "false"
+                  }
                   label={note.title.trim() || "无标题"}
                   description={excerpt(note)}
                   isSelected={note.id === selectedId}

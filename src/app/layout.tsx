@@ -1,4 +1,6 @@
 import "./globals.css";
+import "katex/dist/katex.min.css";
+import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
@@ -6,6 +8,14 @@ import zhCN from "@astryxdesign/core/locales/zh-CN.generated.js";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import { AppTheme } from "@/components/theme/app-theme";
 import { parseThemeMode, THEME_COOKIE } from "@/lib/theme-mode";
+
+const alibabaPuHuiTi = localFont({
+  src: "../../public/fonts/AlibabaPuHuiTi-3-65-Medium.ttf",
+  weight: "500",
+  style: "normal",
+  display: "swap",
+  variable: "--font-alibaba-puhuiti",
+});
 
 export const metadata: Metadata = {
   title: "云笺 · 个人知识空间",
@@ -24,7 +34,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const mode = parseThemeMode((await cookies()).get(THEME_COOKIE)?.value);
 
   return (
-    <html lang="zh-CN" dir="ltr">
+    <html lang="zh-CN" dir="ltr" className={alibabaPuHuiTi.variable}>
       <body>
         <InternationalizationProvider
           locale="zh-CN"

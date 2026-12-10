@@ -59,6 +59,27 @@
     outline: none !important;
   }
 
+  .note-mermaid-diagram {
+    max-width: 100%;
+    margin-block: var(--spacing-4);
+    margin-inline: 0;
+    overflow-x: auto;
+  }
+
+  .note-mermaid-diagram svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+  }
+
+  .note-mermaid-error pre {
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .note-editor .cm-content:focus,
   .note-editor .cm-content:focus-visible {
     outline: none;
@@ -97,14 +118,18 @@
 
   .note-row:hover .note-row-actions,
   .note-row:focus-within .note-row-actions,
-  .note-row[data-menu-open="true"] .note-row-actions {
+  .note-row[data-menu-open="true"] .note-row-actions,
+  .note-row[data-selected="true"] .note-row-actions,
+  .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-actions {
     opacity: 1;
     pointer-events: auto;
   }
 
   .note-row:hover .note-row-time,
   .note-row:focus-within .note-row-time,
-  .note-row[data-menu-open="true"] .note-row-time {
+  .note-row[data-menu-open="true"] .note-row-time,
+  .note-row[data-selected="true"] .note-row-time,
+  .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-time {
     opacity: 0;
   }
 

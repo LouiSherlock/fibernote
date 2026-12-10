@@ -2,9 +2,33 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
+import { redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
+import type { MarkdownComponents } from "@astryxdesign/core/Markdown";
+import {
+  Bold,
+  Code2,
+  Heading1,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Quote,
+  Redo2,
+  Sigma,
+  SquareRadical,
+  Strikethrough,
+  Undo2,
+  Workflow,
+} from "lucide-react";
+import {
+  createMarkdownFenceTransform,
+  createMarkdownPlugin,
+  type MarkdownExtensionNode,
+} from "@astryxdesign/core/Markdown/plugins";
+import { BlockMath, InlineMath } from "react-katex";
 import { tags } from "@lezer/highlight";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
@@ -23,6 +47,7 @@ import {
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
@@ -33,6 +58,108 @@ import { localDb, type LocalTag } from "@/lib/local-db";
 import { deleteNote, saveNote } from "@/lib/note-store";
 import { registerSaveFlush } from "@/lib/save-bus";
 import { useUi } from "@/lib/ui-store";
+import { MermaidDiagram } from "./mermaid-diagram";
+
+const SAVE_DEBOUNCE_MS = 1500;
+
+interface MarkdownSnippet {
+  prefix: string;
+  suffix: string;
+  placeholder: string;
+  mode?: "wrap" | "line" | "block";
+}
+
+function applyMarkdownSnippet(view: EditorView, snippet: MarkdownSnippet) {
+  const { from, to } = view.state.selection.main;
+  const doc = view.state.doc;
+  const selected = doc.sliceString(from, to);
+  const content = selected || snippet.placeholder;
+
+  if (snippet.mode === "line") {
+    const line = doc.lineAt(from);
+    const isApplied = line.text.startsWith(snippet.prefix);
+    view.dispatch({
+      changes: isApplied
+        ? {
+            from: line.from,
+            to: line.from + snippet.prefix.length,
+            insert: "",
+          }
+        : { from: line.from, insert: snippet.prefix },
+    });
+    view.focus();
+    return;
+  }
+
+  if (snippet.mode === "block") {
+    const before =
+      from > 0 && doc.sliceString(from - 1, from) !== "\n" ? "\n\n" : "";
+    const after =
+      to < doc.length && doc.sliceString(to, to + 1) !== "\n" ? "\n\n" : "";
+    const insert = `${before}${snippet.prefix}${content}${snippet.suffix}${after}`;
+    const contentStart = from + before.length + snippet.prefix.length;
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: {
+        anchor: contentStart,
+        head: contentStart + content.length,
+      },
+    });
+    view.focus();
+    return;
+  }
+
+  const insert = `${snippet.prefix}${content}${snippet.suffix}`;
+  const contentStart = from + snippet.prefix.length;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: contentStart, head: contentStart + content.length },
+  });
+  view.focus();
+}
+
+type MermaidNode = MarkdownExtensionNode<
+  "note-mermaid",
+  "diagram",
+  { readonly code: string; readonly label?: string },
+  "block"
+>;
+
+const mermaidMarkdownPlugin = createMarkdownPlugin<
+  "note-mermaid",
+  MermaidNode
+>({
+  name: "note-mermaid",
+  apiVersion: 1,
+  transform: createMarkdownFenceTransform({
+    languages: ["mermaid"],
+    createNode: ({ code, meta }) => ({
+      type: "extension",
+      plugin: "note-mermaid",
+      name: "diagram",
+      display: "block",
+      data: { code, ...(meta == null ? {} : { label: meta }) },
+    }),
+  }),
+  renderers: {
+    diagram: {
+      render: ({ node }) => (
+        <MermaidDiagram source={node.data.code} label={node.data.label} />
+      ),
+      toText: (node) => node.data.code,
+    },
+  },
+});
+
+const noteMarkdownPlugins = [mermaidMarkdownPlugin];
+const noteMarkdownComponents: MarkdownComponents = {
+  math: ({ value, display }) =>
+    display === "block" ? (
+      <BlockMath math={value} />
+    ) : (
+      <InlineMath math={value} />
+    ),
+};
 
 const noteHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, color: "var(--color-text-primary)", fontWeight: "700" },
@@ -48,7 +175,7 @@ const noteHighlightStyle = HighlightStyle.define([
   {
     tag: tags.monospace,
     color: "var(--color-text-secondary)",
-    fontFamily: "var(--font-family-code)",
+    fontFamily: "var(--font-family-body)",
   },
   {
     tag: [tags.meta, tags.processingInstruction, tags.punctuation],
@@ -65,6 +192,8 @@ const markdownExtensions = [
 const editorSetup = {
   lineNumbers: false,
   foldGutter: false,
+  history: true,
+  historyKeymap: true,
   highlightActiveLine: false,
   highlightActiveLineGutter: false,
   bracketMatching: true,
@@ -117,6 +246,8 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [historyDepth, setHistoryDepth] = useState({ undo: 0, redo: 0 });
+  const editorViewRef = useRef<EditorView | null>(null);
   const skipUnmountSave = useRef(false);
 
   const stored = useMemo<NoteDraft>(
@@ -180,7 +311,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
       const latestDraft = draftRef.current;
       if (!latestDraft) return;
       void persist(latestDraft);
-    }, 700);
+    }, SAVE_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timeoutId);
   }, [draft, note, persist, stored]);
@@ -275,6 +406,18 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
     if (!draftRef.current) return;
     setSaveState("pending");
     setDraft({ ...draftRef.current });
+  }
+
+  function runHistoryCommand(command: typeof undo) {
+    const view = editorViewRef.current;
+    if (!view) return;
+    command(view);
+    view.focus();
+  }
+
+  function insertSnippet(snippet: MarkdownSnippet) {
+    const view = editorViewRef.current;
+    if (view) applyMarkdownSnippet(view, snippet);
   }
 
   const saveMeta =
@@ -416,7 +559,239 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
           />
         </HStack>
 
-        <VStack className="min-h-0 flex-1" height="100%">
+        <VStack className="min-h-0 flex-1" height="100%" gap={0}>
+          {isPreview ? null : (
+            <Toolbar
+              label="Markdown 编辑工具栏"
+              size="sm"
+              gap={1}
+              dividers={["bottom"]}
+              startContent={
+                <HStack gap={1} wrap="wrap">
+                  <IconButton
+                    label="撤销"
+                    tooltip="撤销 (Ctrl+Z)"
+                    icon={<Icon icon={Undo2} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    isDisabled={historyDepth.undo === 0}
+                    onClick={() => runHistoryCommand(undo)}
+                  />
+                  <IconButton
+                    label="重做"
+                    tooltip="重做 (Ctrl+Shift+Z)"
+                    icon={<Icon icon={Redo2} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    isDisabled={historyDepth.redo === 0}
+                    onClick={() => runHistoryCommand(redo)}
+                  />
+                  <IconButton
+                    label="一级标题"
+                    tooltip="一级标题"
+                    icon={<Icon icon={Heading1} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "# ",
+                        suffix: "",
+                        placeholder: "标题",
+                        mode: "line",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="粗体"
+                    tooltip="粗体 (Ctrl+B)"
+                    icon={<Icon icon={Bold} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "**",
+                        suffix: "**",
+                        placeholder: "粗体文字",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="斜体"
+                    tooltip="斜体 (Ctrl+I)"
+                    icon={<Icon icon={Italic} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "*",
+                        suffix: "*",
+                        placeholder: "斜体文字",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="删除线"
+                    tooltip="删除线"
+                    icon={<Icon icon={Strikethrough} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "~~",
+                        suffix: "~~",
+                        placeholder: "删除线文字",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="无序列表"
+                    tooltip="无序列表"
+                    icon={<Icon icon={List} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "- ",
+                        suffix: "",
+                        placeholder: "列表项",
+                        mode: "line",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="有序列表"
+                    tooltip="有序列表"
+                    icon={<Icon icon={ListOrdered} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "1. ",
+                        suffix: "",
+                        placeholder: "列表项",
+                        mode: "line",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="引用"
+                    tooltip="引用"
+                    icon={<Icon icon={Quote} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "> ",
+                        suffix: "",
+                        placeholder: "引用文字",
+                        mode: "line",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="代码块"
+                    tooltip="代码块"
+                    icon={<Icon icon={Code2} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "```text\n",
+                        suffix: "\n```",
+                        placeholder: "代码",
+                        mode: "block",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="插入链接"
+                    tooltip="插入链接"
+                    icon={<Icon icon={Link2} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "[",
+                        suffix: "](https://)",
+                        placeholder: "链接文字",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="行内数学公式"
+                    tooltip="行内数学公式"
+                    icon={<Icon icon={Sigma} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "$",
+                        suffix: "$",
+                        placeholder: "x^2 + y^2 = z^2",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="块级数学公式"
+                    tooltip="块级数学公式"
+                    icon={<Icon icon={SquareRadical} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "$$\n",
+                        suffix: "\n$$",
+                        placeholder: "\\sum_{i=1}^{n} x_i",
+                        mode: "block",
+                      })
+                    }
+                  />
+                  <IconButton
+                    label="Mermaid 流程图"
+                    tooltip="Mermaid 流程图"
+                    icon={<Icon icon={Workflow} color="inherit" />}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      insertSnippet({
+                        prefix: "```mermaid\n",
+                        suffix: "\n```",
+                        placeholder: "flowchart TD\n  A[开始] --> B[结束]",
+                        mode: "block",
+                      })
+                    }
+                  />
+                </HStack>
+              }
+            />
+          )}
+
+          <CodeMirror
+            aria-label="笔记 Markdown 内容"
+            className={
+              isPreview ? "note-editor hidden" : "note-editor min-h-0 flex-1"
+            }
+            height="100%"
+            value={value.content}
+            extensions={markdownExtensions}
+            basicSetup={editorSetup}
+            placeholder="写点什么… 支持 Markdown、数学公式和 Mermaid"
+            onCreateEditor={(view) => {
+              editorViewRef.current = view;
+              setHistoryDepth({
+                undo: undoDepth(view.state),
+                redo: redoDepth(view.state),
+              });
+            }}
+            onChange={(next, update) => {
+              updateDraft({ content: next });
+              setHistoryDepth({
+                undo: undoDepth(update.state),
+                redo: redoDepth(update.state),
+              });
+            }}
+          />
+
           {isPreview ? (
             <ScrollableArea
               axis="block"
@@ -425,7 +800,12 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
               padding={6}
             >
               {value.content.trim() ? (
-                <Markdown density="default" contentWidth={720}>
+                <Markdown
+                  density="default"
+                  contentWidth={720}
+                  plugins={noteMarkdownPlugins}
+                  components={noteMarkdownComponents}
+                >
                   {value.content}
                 </Markdown>
               ) : (
@@ -445,18 +825,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
                 />
               )}
             </ScrollableArea>
-          ) : (
-            <CodeMirror
-              aria-label="笔记 Markdown 内容"
-              className="note-editor min-h-0 flex-1"
-              height="100%"
-              value={value.content}
-              extensions={markdownExtensions}
-              basicSetup={editorSetup}
-              placeholder="写点什么… 支持 Markdown"
-              onChange={(next) => updateDraft({ content: next })}
-            />
-          )}
+          ) : null}
         </VStack>
       </VStack>
 
