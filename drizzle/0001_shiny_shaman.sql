@@ -1,0 +1,1 @@
+ALTER TABLE "sync_operations" ADD COLUMN "result_entity_id" uuid;

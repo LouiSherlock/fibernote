@@ -1,0 +1,132 @@
+import { localDb, type LocalNote, type NoteOutboxOp } from "@/lib/local-db";
+import { requestSync } from "@/lib/sync-engine";
+
+export async function enqueueNoteUpsert(note: LocalNote) {
+  const operations = await localDb.outbox
+    .where("noteId")
+    .equals(note.id)
+    .toArray();
+  const pending = operations.find(
+    (operation): operation is NoteOutboxOp =>
+      operation.entity === "note" &&
+      operation.action === "upsert" &&
+      operation.inFlight === 0,
+  );
+  const payload = {
+    title: note.title,
+    content: note.content,
+    contentType: "markdown" as const,
+    tagIds: note.tagIds,
+  };
+
+  if (pending) {
+    await localDb.outbox.update(pending.operationId, { payload });
+    return;
+  }
+
+  const obsoleteDeletes = operations.filter(
+    (operation) =>
+      operation.entity === "note" &&
+      operation.action === "delete" &&
+      operation.inFlight === 0,
+  );
+  if (obsoleteDeletes.length > 0) {
+    await localDb.outbox.bulkDelete(
+      obsoleteDeletes.map((operation) => operation.operationId),
+    );
+  }
+
+  await localDb.outbox.add({
+    operationId: crypto.randomUUID(),
+    entity: "note",
+    noteId: note.id,
+    action: "upsert",
+    baseVersion: note.version,
+    payload,
+    createdAt: Date.now(),
+    inFlight: 0,
+  });
+}
+
+export async function createNote() {
+  const id = crypto.randomUUID();
+  await saveNote({ id, title: "", content: "", tagIds: [] });
+  return id;
+}
+
+export async function saveNote(input: {
+  id: string;
+  title: string;
+  content: string;
+  tagIds?: string[];
+}) {
+  await localDb.transaction(
+    "rw",
+    localDb.notes,
+    localDb.tags,
+    localDb.outbox,
+    async () => {
+      const existing = await localDb.notes.get(input.id);
+      const requestedTagIds = input.tagIds ?? existing?.tagIds ?? [];
+
+      // A tag may have been deleted on another device while this note was
+      // being edited. Saving a dangling tag id would make the server reject
+      // the whole note, so only active local tags are kept.
+      const tags = await localDb.tags.bulkGet(requestedTagIds);
+      const tagIds = requestedTagIds.filter((tagId, index) => {
+        const tag = tags[index];
+        return Boolean(tag && !tag.deletedAt);
+      });
+
+      const note: LocalNote = {
+        id: input.id,
+        title: input.title.slice(0, 500),
+        content: input.content.slice(0, 1_000_000),
+        contentType: "markdown",
+        tagIds,
+        version: existing?.version ?? 0,
+        deletedAt: null,
+        updatedAt: new Date().toISOString(),
+      };
+      await localDb.notes.put(note);
+      await enqueueNoteUpsert(note);
+    },
+  );
+  requestSync();
+}
+
+export async function deleteNote(id: string) {
+  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
+    const note = await localDb.notes.get(id);
+    if (!note) return;
+
+    const operations = await localDb.outbox
+      .where("noteId")
+      .equals(id)
+      .toArray();
+    const pending = operations.filter((operation) => operation.inFlight === 0);
+    if (pending.length > 0) {
+      await localDb.outbox.bulkDelete(
+        pending.map((operation) => operation.operationId),
+      );
+    }
+
+    if (note.version === 0 && operations.every((operation) => operation.inFlight === 0)) {
+      await localDb.notes.delete(id);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    await localDb.notes.update(id, { deletedAt: now, updatedAt: now });
+    await localDb.outbox.add({
+      operationId: crypto.randomUUID(),
+      entity: "note",
+      noteId: id,
+      action: "delete",
+      baseVersion: note.version,
+      createdAt: Date.now(),
+      inFlight: 0,
+    });
+  });
+  requestSync();
+}

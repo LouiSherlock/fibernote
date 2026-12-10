@@ -1,26 +1,134 @@
-@import "tailwindcss";
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/core/tailwind-theme.css";
+@import "tailwindcss/utilities.css" layer(utilities);
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer components {
+  html,
+  body {
+    height: 100%;
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /*
+   * CodeMirror is the Markdown editing surface, not a design-system control.
+   * Keep it visually aligned with Astryx by reading the live theme tokens.
+   */
+  .note-editor {
+    background: transparent !important;
+  }
+
+  .note-editor .cm-editor {
+    height: 100%;
+    background: transparent !important;
+    color: var(--color-text-primary) !important;
+    font-family: var(--font-family-body);
+    font-size: 1rem;
+    line-height: 1.8;
+  }
+
+  .note-editor .cm-scroller {
+    padding: var(--spacing-4) var(--spacing-1);
+    background: transparent !important;
+  }
+
+  .note-editor .cm-content {
+    padding: 0;
+    background: transparent !important;
+    color: var(--color-text-primary) !important;
+    font-family: inherit;
+    caret-color: var(--color-text-primary);
+  }
+
+  .note-editor .cm-line {
+    padding: 0;
+  }
+
+  .note-editor .cm-gutters {
+    display: none;
+  }
+
+  .note-editor .cm-activeLine {
+    background: transparent;
+  }
+
+  .note-editor .cm-focused {
+    outline: none !important;
+  }
+
+  .note-editor .cm-content:focus,
+  .note-editor .cm-content:focus-visible {
+    outline: none;
+  }
+
+  .note-editor .cm-cursor {
+    border-left-color: var(--color-text-primary);
+  }
+
+  .note-editor .cm-selectionBackground {
+    background: var(--color-background-muted) !important;
+  }
+
+  .note-editor .cm-placeholder {
+    color: var(--color-text-secondary);
+  }
+
+  .note-row-end {
+    position: relative;
+  }
+
+  .note-row-time {
+    justify-content: flex-end;
+    transition: opacity var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  }
+
+  .note-row .note-row-actions {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  }
+
+  .note-row:hover .note-row-actions,
+  .note-row:focus-within .note-row-actions,
+  .note-row[data-menu-open="true"] .note-row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .note-row:hover .note-row-time,
+  .note-row:focus-within .note-row-time,
+  .note-row[data-menu-open="true"] .note-row-time {
+    opacity: 0;
+  }
+
+  .note-row-touch .note-row-time {
+    opacity: 1 !important;
+  }
+
+  .note-row-touch .note-row-actions {
+    position: static;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .note-row .note-row-actions {
+      position: static;
+      transform: none;
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .note-row .note-row-time {
+      opacity: 1 !important;
+    }
+  }
 }

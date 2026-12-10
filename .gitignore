@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated agent/test artifacts
+.next-auth-form-check/
+.playwright-mcp/
