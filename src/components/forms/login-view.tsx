@@ -14,7 +14,7 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 function BrandPanel() {
   return (
-    <Section variant="muted">
+    <Section variant="transparent" className="login-brand-panel">
       <VStack
         gap={6}
         padding={8}

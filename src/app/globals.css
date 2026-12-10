@@ -172,6 +172,22 @@
   }
 
   /*
+   * Login brand panel: one step off the card fill in both modes, and darker
+   * than the card in dark. `--color-background-muted` equals the card fill
+   * there, so the panel is mixed toward the theme's dark ink instead.
+   */
+  .login-brand-panel {
+    background-color: light-dark(
+      var(--color-background-muted),
+      color-mix(
+        in srgb,
+        var(--color-background-card) 30%,
+        var(--color-on-accent)
+      )
+    );
+  }
+
+  /*
    * Login artwork: the floating shapes drift slowly so the brand panel feels
    * alive without competing with the sign-in form. Motion is opt-out for
    * anyone who asked their system to reduce it.
