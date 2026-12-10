@@ -170,4 +170,33 @@
       opacity: 1 !important;
     }
   }
+
+  /*
+   * Login artwork: the floating shapes drift slowly so the brand panel feels
+   * alive without competing with the sign-in form. Motion is opt-out for
+   * anyone who asked their system to reduce it.
+   */
+  .login-art-float {
+    animation: login-art-float 7s var(--ease-standard, ease-in-out) infinite;
+  }
+
+  .login-art-float--slow {
+    animation-delay: -3.5s;
+  }
+
+  @keyframes login-art-float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-6px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .login-art-float {
+      animation: none;
+    }
+  }
 }
