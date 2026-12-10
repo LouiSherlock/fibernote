@@ -2,12 +2,14 @@ import Dexie, { type EntityTable, type Table } from "dexie";
 
 export interface LocalNote {
   id: string;
+  folderId: string;
   title: string;
   content: string;
   contentType: "markdown";
   tagIds: string[];
   version: number;
   deletedAt: string | null;
+  purgePending?: boolean;
   updatedAt: string;
 }
 
@@ -15,6 +17,16 @@ export interface LocalTag {
   id: string;
   name: string;
   color: string | null;
+  version: number;
+  seq: number;
+  deletedAt: string | null;
+  updatedAt: string;
+}
+
+export interface LocalFolder {
+  id: string;
+  name: string;
+  isDefault: boolean;
   version: number;
   seq: number;
   deletedAt: string | null;
@@ -31,13 +43,21 @@ interface OutboxBase {
 export type NoteOutboxOp = OutboxBase & {
   entity: "note";
   noteId: string;
-  action: "upsert" | "delete";
+  action: "upsert" | "delete" | "purge";
   payload?: {
+    folderId?: string;
     title: string;
     content: string;
     contentType: "markdown";
     tagIds: string[];
   };
+};
+
+export type FolderOutboxOp = OutboxBase & {
+  entity: "folder";
+  folderId: string;
+  action: "upsert" | "delete";
+  payload?: { name: string; isDefault: boolean };
 };
 
 export type TagOutboxOp = OutboxBase & {
@@ -47,7 +67,7 @@ export type TagOutboxOp = OutboxBase & {
   payload?: { name: string; color: string | null };
 };
 
-export type OutboxOp = NoteOutboxOp | TagOutboxOp;
+export type OutboxOp = NoteOutboxOp | TagOutboxOp | FolderOutboxOp;
 
 export interface Meta {
   key: string;
@@ -57,6 +77,7 @@ export interface Meta {
 export const localDb = new Dexie("cloud-notes") as Dexie & {
   notes: EntityTable<LocalNote, "id">;
   tags: EntityTable<LocalTag, "id">;
+  folders: EntityTable<LocalFolder, "id">;
   outbox: Table<OutboxOp, string>;
   meta: EntityTable<Meta, "key">;
 };
@@ -67,3 +88,21 @@ localDb.version(1).stores({
   outbox: "operationId, noteId, tagId, createdAt",
   meta: "key",
 });
+
+localDb
+  .version(2)
+  .stores({
+    notes: "id, updatedAt, folderId, deletedAt",
+    tags: "id, name, updatedAt, deletedAt",
+    folders: "id, name, seq, deletedAt",
+    outbox: "operationId, noteId, tagId, folderId, createdAt",
+    meta: "key",
+  })
+  .upgrade(async (transaction) => {
+    const notes = await transaction.table("notes").toArray();
+    for (const note of notes) {
+      if (!note.folderId) {
+        await transaction.table("notes").put({ ...note, folderId: "" });
+      }
+    }
+  });

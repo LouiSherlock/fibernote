@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   index,
   integer,
   jsonb,
@@ -15,6 +16,38 @@ import { user } from "./auth-schema";
 
 export const syncSeq = pgSequence("sync_seq");
 
+export const folders = pgTable(
+  "folders",
+  {
+    id: uuid("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    isDefault: boolean("is_default").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    seq: bigint("seq", { mode: "number" })
+      .notNull()
+      .default(sql`nextval('sync_seq')`),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("folders_user_seq_idx").on(table.userId, table.seq),
+    uniqueIndex("folders_user_active_name_idx")
+      .on(table.userId, sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} is null`),
+    uniqueIndex("folders_user_default_idx")
+      .on(table.userId)
+      .where(sql`${table.isDefault} and ${table.deletedAt} is null`),
+  ],
+);
+
 export const notes = pgTable(
   "notes",
   {
@@ -22,6 +55,9 @@ export const notes = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    folderId: uuid("folder_id")
+      .notNull()
+      .references(() => folders.id, { onDelete: "cascade" }),
     title: text("title").notNull().default(""),
     content: text("content").notNull().default(""),
     contentType: text("content_type").notNull().default("markdown"),
@@ -31,6 +67,7 @@ export const notes = pgTable(
       .notNull()
       .default(sql`nextval('sync_seq')`),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

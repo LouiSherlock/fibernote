@@ -11,13 +11,22 @@ import {
 } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { LocalTag } from "@/lib/local-db";
+import type { LocalFolder, LocalTag } from "@/lib/local-db";
 
 interface AppSideNavProps {
+  folders: LocalFolder[];
   tags: LocalTag[];
+  selectedFolderId: string;
+  isTrashView: boolean;
   selectedTagId: string | null;
-  noteCount: number;
+  folderCounts: Record<string, number>;
+  trashCount: number;
   tagCounts: Record<string, number>;
+  onSelectFolder: (folderId: string) => void;
+  onShowTrash: () => void;
+  onCreateFolder: () => void;
+  onRenameFolder: (folder: LocalFolder) => void;
+  onDeleteFolder: (folder: LocalFolder) => void;
   onFilter: (tagId: string | null) => void;
   onCreateTag: () => void;
   onRenameTag: (tag: LocalTag) => void;
@@ -25,10 +34,19 @@ interface AppSideNavProps {
 }
 
 export function AppSideNav({
+  folders,
   tags,
+  selectedFolderId,
+  isTrashView,
   selectedTagId,
-  noteCount,
+  folderCounts,
+  trashCount,
   tagCounts,
+  onSelectFolder,
+  onShowTrash,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
   onFilter,
   onCreateTag,
   onRenameTag,
@@ -37,12 +55,60 @@ export function AppSideNav({
   return (
     <SideNav aria-label="笔记导航">
       <SideNavSection title="空间">
+        <VStack gap={2}>
+          {folders.map((folder) => (
+            <SideNavItem
+              key={folder.id}
+              label={folder.name}
+              isSelected={!isTrashView && selectedFolderId === folder.id}
+              onClick={() => onSelectFolder(folder.id)}
+              endContent={
+                folderCounts[folder.id] ? (
+                  <Badge label={folderCounts[folder.id]} variant="neutral" />
+                ) : null
+              }
+              actions={
+                folder.isDefault ? null : (
+                  <MoreMenu
+                    label={`管理文件夹 ${folder.name}`}
+                    size="sm"
+                    variant="ghost"
+                    presentation="adaptive"
+                    items={[
+                      {
+                        label: "重命名",
+                        onClick: () => onRenameFolder(folder),
+                      },
+                      { type: "divider" },
+                      {
+                        label: "删除文件夹",
+                        variant: "destructive",
+                        onClick: () => onDeleteFolder(folder),
+                      },
+                    ]}
+                  />
+                )
+              }
+            />
+          ))}
+          <HStack hAlign="start">
+            <Button
+              label="新建文件夹"
+              variant="ghost"
+              size="sm"
+              onClick={onCreateFolder}
+            />
+          </HStack>
+        </VStack>
+      </SideNavSection>
+
+      <SideNavSection title="回收站">
         <SideNavItem
-          label="全部笔记"
-          isSelected={!selectedTagId}
-          onClick={() => onFilter(null)}
+          label="已删除笔记"
+          isSelected={isTrashView}
+          onClick={onShowTrash}
           endContent={
-            noteCount > 0 ? <Badge label={noteCount} variant="neutral" /> : null
+            trashCount > 0 ? <Badge label={trashCount} variant="neutral" /> : null
           }
         />
       </SideNavSection>

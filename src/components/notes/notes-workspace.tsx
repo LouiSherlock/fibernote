@@ -21,19 +21,42 @@ import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { useNotesQuery, useNoteStats, usePendingCount, useTags } from "@/hooks/use-notes";
+import {
+  useFolders,
+  useNotesQuery,
+  useNoteStats,
+  usePendingCount,
+  useTags,
+} from "@/hooks/use-notes";
 import { useSync } from "@/hooks/use-sync";
 import { clearDeviceId } from "@/lib/device";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
-import { localDb, type LocalNote, type LocalTag } from "@/lib/local-db";
+import {
+  deleteFolder,
+  ensureDefaultFolder,
+  moveNoteToFolder,
+} from "@/lib/folder-store";
+import {
+  localDb,
+  type LocalFolder,
+  type LocalNote,
+  type LocalTag,
+} from "@/lib/local-db";
 import { logout } from "@/lib/logout";
-import { createNote, deleteNote } from "@/lib/note-store";
+import {
+  createNote,
+  deleteNote,
+  emptyTrash,
+  permanentlyDeleteNote,
+  restoreNote,
+} from "@/lib/note-store";
 import { flushPendingSaves } from "@/lib/save-bus";
 import { cancelScheduledSync, syncNow } from "@/lib/sync-engine";
 import { deleteTag } from "@/lib/tag-store";
 import { useSyncStatus, useUi } from "@/lib/ui-store";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
+import { FolderDialog } from "./folder-dialog";
 import { NoteEditor } from "./note-editor";
 import { NotesListPanel } from "./notes-list-panel";
 import { TagDialog } from "./tag-dialog";
@@ -45,6 +68,11 @@ function messageFromError(error: unknown) {
 interface TagDialogState {
   isOpen: boolean;
   tag: LocalTag | null;
+}
+
+interface FolderDialogState {
+  isOpen: boolean;
+  folder: LocalFolder | null;
 }
 
 export function NotesWorkspace({
@@ -72,10 +100,20 @@ export function NotesWorkspace({
     isOpen: false,
     tag: null,
   });
+  const [folderDialog, setFolderDialog] = useState<FolderDialogState>({
+    isOpen: false,
+    folder: null,
+  });
+  const [folderToDelete, setFolderToDelete] = useState<LocalFolder | null>(null);
+  const [isDeletingFolder, setIsDeletingFolder] = useState(false);
   const [tagToDelete, setTagToDelete] = useState<LocalTag | null>(null);
   const [isDeletingTag, setIsDeletingTag] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<LocalNote | null>(null);
   const [isDeletingNote, setIsDeletingNote] = useState(false);
+  const [noteToPurge, setNoteToPurge] = useState<LocalNote | null>(null);
+  const [isPurgingNote, setIsPurgingNote] = useState(false);
+  const [isEmptyTrashOpen, setIsEmptyTrashOpen] = useState(false);
+  const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
   const [isSignOutOpen, setIsSignOutOpen] = useState(false);
@@ -86,18 +124,35 @@ export function NotesWorkspace({
   useSync(accountReady);
 
   const selectedId = useUi((state) => state.selectedId);
+  const selectedFolderId = useUi((state) => state.selectedFolderId);
   const selectedTagId = useUi((state) => state.selectedTagId);
+  const isTrashView = useUi((state) => state.isTrashView);
   const errorMessage = useUi((state) => state.errorMessage);
   const select = useUi((state) => state.select);
+  const selectFolder = useUi((state) => state.selectFolder);
+  const showTrash = useUi((state) => state.showTrash);
   const filterByTag = useUi((state) => state.filterByTag);
   const setError = useUi((state) => state.setError);
 
   const status = useSyncStatus((state) => state.status);
+  const folders = useFolders();
   const tags = useTags();
+  const defaultFolder = folders.find((folder) => folder.isDefault);
+  const activeFolderId = folders.some(
+    (folder) => folder.id === selectedFolderId,
+  )
+    ? selectedFolderId
+    : (defaultFolder?.id ?? null);
   const activeTagId = tags.some((tag) => tag.id === selectedTagId)
+    && !isTrashView
     ? selectedTagId
     : null;
-  const { notes, isLoading } = useNotesQuery(search, activeTagId);
+  const { notes, isLoading } = useNotesQuery(
+    search,
+    activeFolderId,
+    activeTagId,
+    isTrashView,
+  );
   const stats = useNoteStats();
   const pendingCount = usePendingCount();
 
@@ -133,12 +188,14 @@ export function NotesWorkspace({
             "rw",
             localDb.notes,
             localDb.tags,
+            localDb.folders,
             localDb.outbox,
             localDb.meta,
             async () => {
               cancelScheduledSync();
               await localDb.notes.clear();
               await localDb.tags.clear();
+              await localDb.folders.clear();
               await localDb.outbox.clear();
               await localDb.meta.clear();
               await localDb.meta.put({ key: "ownerId", value: accountId });
@@ -148,11 +205,16 @@ export function NotesWorkspace({
           pendingSelection.current = null;
           useUi.getState().reset();
           useSyncStatus.getState().set("idle");
+          const defaultFolderId = await ensureDefaultFolder(accountId);
+          useUi.getState().selectFolder(defaultFolderId);
           if (!cancelled) setAccountReady(true);
           return;
         }
 
-        await localDb.meta.put({ key: "ownerId", value: accountId });
+        const defaultFolderId = await ensureDefaultFolder(accountId);
+        if (!useUi.getState().selectedFolderId) {
+          useUi.getState().selectFolder(defaultFolderId);
+        }
         if (!cancelled) setAccountReady(true);
       } catch (error) {
         if (!cancelled) setError(messageFromError(error));
@@ -167,10 +229,28 @@ export function NotesWorkspace({
     };
   }, [accountId, bindAttempt, setError]);
 
+  useEffect(() => {
+    if (!accountReady || isTrashView || !defaultFolder) return;
+    if (!folders.some((folder) => folder.id === selectedFolderId)) {
+      selectFolder(defaultFolder.id);
+    }
+  }, [
+    accountReady,
+    defaultFolder,
+    folders,
+    isTrashView,
+    selectFolder,
+    selectedFolderId,
+  ]);
+
   // Desktop keeps a note open automatically; phones stay on the list until the
   // reader chooses one.
   useEffect(() => {
     if (!accountReady || isLoading) return;
+    if (isTrashView) {
+      if (selectedId) select(null);
+      return;
+    }
     const selectionExists = notes.some((note) => note.id === selectedId);
     if (pendingSelection.current) {
       if (!notes.some((note) => note.id === pendingSelection.current)) return;
@@ -183,7 +263,15 @@ export function NotesWorkspace({
     }
     if (selectionExists) return;
     select(notes[0]?.id ?? null);
-  }, [accountReady, isLoading, isNarrow, notes, select, selectedId]);
+  }, [
+    accountReady,
+    isLoading,
+    isNarrow,
+    isTrashView,
+    notes,
+    select,
+    selectedId,
+  ]);
 
   function resolveOwnerConflict(confirmed: boolean) {
     const resolve = switchResolution.current;
@@ -194,10 +282,12 @@ export function NotesWorkspace({
 
   async function addNote() {
     try {
-      const id = await createNote();
+      const targetFolderId = activeFolderId ?? defaultFolder?.id;
+      if (!targetFolderId) throw new Error("正在准备默认空间，请稍后重试。");
+      const id = await createNote(targetFolderId);
       // A new note starts empty, so clear the filters that would hide it.
       setSearch("");
-      filterByTag(null);
+      selectFolder(targetFolderId);
       pendingSelection.current = id;
       select(id);
       setError(null);
@@ -213,10 +303,49 @@ export function NotesWorkspace({
     setIsMobileNavOpen(false);
   }
 
-  function clearFilterAndSearch() {
-    filterByTag(null);
+  function handleSelectFolder(folderId: string) {
+    selectFolder(folderId);
     setSearch("");
     if (isNarrow) select(null);
+    setIsMobileNavOpen(false);
+  }
+
+  function handleShowTrash() {
+    showTrash();
+    setSearch("");
+    select(null);
+    setIsMobileNavOpen(false);
+  }
+
+  function clearFilterAndSearch() {
+    setSearch("");
+    if (!isTrashView) filterByTag(null);
+    if (isNarrow) select(null);
+  }
+
+  async function restoreTrashedNote(note: LocalNote) {
+    try {
+      await restoreNote(note.id);
+      toast({ body: `笔记“${note.title.trim() || "无标题"}”已恢复。` });
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "恢复笔记失败，请重试。", type: "error" });
+    }
+  }
+
+  async function handleMoveNote(note: LocalNote, folderId: string) {
+    try {
+      await moveNoteToFolder(note.id, folderId);
+      if (selectedId === note.id) select(null);
+      const folderName =
+        folders.find((folder) => folder.id === folderId)?.name ?? "目标文件夹";
+      toast({ body: `笔记已移动到“${folderName}”。` });
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "移动笔记失败，请重试。", type: "error" });
+    }
   }
 
   async function confirmDeleteTag() {
@@ -251,7 +380,9 @@ export function NotesWorkspace({
     try {
       await deleteNote(noteToDelete.id);
       if (selectedId === noteToDelete.id) select(null);
-      toast({ body: `笔记“${noteToDelete.title.trim() || "无标题"}”已删除。` });
+      toast({
+        body: `笔记“${noteToDelete.title.trim() || "无标题"}”已移入回收站。`,
+      });
       setNoteToDelete(null);
       setError(null);
     } catch (error) {
@@ -259,6 +390,60 @@ export function NotesWorkspace({
       toast({ body: "删除笔记失败，请重试。", type: "error" });
     } finally {
       setIsDeletingNote(false);
+    }
+  }
+
+  async function confirmDeleteFolder() {
+    if (!folderToDelete) return;
+    setIsDeletingFolder(true);
+    try {
+      await deleteFolder(folderToDelete.id);
+      if (selectedFolderId === folderToDelete.id && defaultFolder) {
+        selectFolder(defaultFolder.id);
+      }
+      toast({
+        body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认空间。`,
+      });
+      setFolderToDelete(null);
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "删除文件夹失败，请重试。", type: "error" });
+    } finally {
+      setIsDeletingFolder(false);
+    }
+  }
+
+  async function confirmPermanentlyDeleteNote() {
+    if (!noteToPurge) return;
+    setIsPurgingNote(true);
+    try {
+      await permanentlyDeleteNote(noteToPurge.id);
+      toast({
+        body: `笔记“${noteToPurge.title.trim() || "无标题"}”已永久删除。`,
+      });
+      setNoteToPurge(null);
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "永久删除笔记失败，请重试。", type: "error" });
+    } finally {
+      setIsPurgingNote(false);
+    }
+  }
+
+  async function confirmEmptyTrash() {
+    setIsEmptyingTrash(true);
+    try {
+      await emptyTrash();
+      setIsEmptyTrashOpen(false);
+      toast({ body: "回收站中的笔记已永久删除。" });
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "清空回收站失败，请重试。", type: "error" });
+    } finally {
+      setIsEmptyingTrash(false);
     }
   }
 
@@ -500,12 +685,18 @@ export function NotesWorkspace({
     );
   }
 
+  const currentFolderName =
+    folders.find((folder) => folder.id === activeFolderId)?.name ?? "默认空间";
+
   const listPanel = (
     <NotesListPanel
       notes={notes}
       isLoading={isLoading}
       search={search}
       selectedId={selectedId}
+      folders={folders}
+      folderName={currentFolderName}
+      isTrashView={isTrashView}
       selectedTagName={selectedTagName}
       isNarrow={isNarrow}
       onSearchChange={setSearch}
@@ -514,6 +705,12 @@ export function NotesWorkspace({
       onClearFilter={clearFilterAndSearch}
       onExport={exportNote}
       onDelete={(note) => setNoteToDelete(note)}
+      onMoveNote={(note, folderId) =>
+        void handleMoveNote(note, folderId)
+      }
+      onRestore={(note) => void restoreTrashedNote(note)}
+      onPermanentlyDelete={(note) => setNoteToPurge(note)}
+      onEmptyTrash={() => setIsEmptyTrashOpen(true)}
     />
   );
 
@@ -524,6 +721,14 @@ export function NotesWorkspace({
       onBack={isNarrow ? () => select(null) : undefined}
       onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
     />
+  ) : isTrashView ? (
+    <Center axis="both" height="100%" padding={8}>
+      <EmptyState
+        headingLevel={2}
+        title="回收站"
+        description="从右侧列表选择一篇笔记进行恢复或永久删除。"
+      />
+    </Center>
   ) : (
     <Center axis="both" height="100%" padding={8}>
       <EmptyState
@@ -582,10 +787,23 @@ export function NotesWorkspace({
         }
         sideNav={
           <AppSideNav
+            folders={folders}
             tags={tags}
+            selectedFolderId={activeFolderId ?? ""}
+            isTrashView={isTrashView}
             selectedTagId={activeTagId}
-            noteCount={stats.total}
+            folderCounts={stats.folderCounts}
+            trashCount={stats.trashTotal}
             tagCounts={stats.tagCounts}
+            onSelectFolder={handleSelectFolder}
+            onShowTrash={handleShowTrash}
+            onCreateFolder={() =>
+              setFolderDialog({ isOpen: true, folder: null })
+            }
+            onRenameFolder={(folder) =>
+              setFolderDialog({ isOpen: true, folder })
+            }
+            onDeleteFolder={setFolderToDelete}
             onFilter={handleFilter}
             onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
             onRenameTag={(tag) => setTagDialog({ isOpen: true, tag })}
@@ -636,6 +854,29 @@ export function NotesWorkspace({
         }}
       />
 
+      <FolderDialog
+        key={
+          folderDialog.isOpen
+            ? (folderDialog.folder?.id ?? "new-folder")
+            : "closed-folder-dialog"
+        }
+        isOpen={folderDialog.isOpen}
+        folder={folderDialog.folder}
+        onOpenChange={(open) =>
+          setFolderDialog((current) => ({
+            isOpen: open,
+            folder: open ? current.folder : null,
+          }))
+        }
+        onSaved={(message, folderId) => {
+          toast({ body: message });
+          if (!folderDialog.folder) {
+            selectFolder(folderId);
+            setSearch("");
+          }
+        }}
+      />
+
       {signOutDialog}
 
       <AlertDialog
@@ -643,12 +884,49 @@ export function NotesWorkspace({
         onOpenChange={(open) => {
           if (!open) setNoteToDelete(null);
         }}
-        title={`删除笔记“${noteToDelete?.title.trim() || "无标题"}”？`}
-        description="笔记会从本机移除，并同步删除到其他设备。此操作无法撤销。"
-        actionLabel="删除笔记"
-        cancelLabel="保留笔记"
+        title={`将笔记“${noteToDelete?.title.trim() || "无标题"}”移入回收站？`}
+        description="笔记会暂时保留在回收站，你可以之后恢复或永久删除。"
+        actionLabel="移入回收站"
+        cancelLabel="取消"
         isActionLoading={isDeletingNote}
         onAction={() => void confirmDeleteNote()}
+      />
+
+      <AlertDialog
+        isOpen={folderToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setFolderToDelete(null);
+        }}
+        title={`删除文件夹“${folderToDelete?.name ?? ""}”？`}
+        description="其中的笔记会移动到默认空间。此操作无法撤销。"
+        actionLabel="删除文件夹"
+        cancelLabel="保留文件夹"
+        isActionLoading={isDeletingFolder}
+        onAction={() => void confirmDeleteFolder()}
+      />
+
+      <AlertDialog
+        isOpen={noteToPurge !== null}
+        onOpenChange={(open) => {
+          if (!open) setNoteToPurge(null);
+        }}
+        title={`永久删除笔记“${noteToPurge?.title.trim() || "无标题"}”？`}
+        description="永久删除会同步到所有设备，笔记内容将无法恢复。"
+        actionLabel="永久删除"
+        cancelLabel="取消"
+        isActionLoading={isPurgingNote}
+        onAction={() => void confirmPermanentlyDeleteNote()}
+      />
+
+      <AlertDialog
+        isOpen={isEmptyTrashOpen}
+        onOpenChange={setIsEmptyTrashOpen}
+        title="清空回收站？"
+        description="回收站中的所有笔记都会永久删除，并同步到所有设备。此操作无法撤销。"
+        actionLabel="清空回收站"
+        cancelLabel="取消"
+        isActionLoading={isEmptyingTrash}
+        onAction={() => void confirmEmptyTrash()}
       />
 
       <AlertDialog

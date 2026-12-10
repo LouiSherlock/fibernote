@@ -378,7 +378,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
       setIsDeleteOpen(false);
       select(null);
       setError(null);
-      toast({ body: "笔记已删除。" });
+      toast({ body: "笔记已移入回收站。" });
     } catch (error) {
       skipUnmountSave.current = false;
       setError(errorMessage(error));
@@ -840,10 +840,10 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
       <AlertDialog
         isOpen={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
-        title="删除这篇笔记？"
-        description={`“${value.title.trim() || "无标题"}”会从本机移除，并同步删除到其他设备。此操作无法撤销。`}
-        actionLabel="删除笔记"
-        cancelLabel="保留笔记"
+        title="将这篇笔记移入回收站？"
+        description={`“${value.title.trim() || "无标题"}”会暂时保留在回收站，你可以之后恢复或永久删除。`}
+        actionLabel="移入回收站"
+        cancelLabel="取消"
         isActionLoading={isDeleting}
         onAction={() => void removeNote()}
       />

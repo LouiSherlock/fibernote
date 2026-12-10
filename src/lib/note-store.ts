@@ -13,6 +13,7 @@ export async function enqueueNoteUpsert(note: LocalNote) {
       operation.inFlight === 0,
   );
   const payload = {
+    folderId: note.folderId,
     title: note.title,
     content: note.content,
     contentType: "markdown" as const,
@@ -27,7 +28,7 @@ export async function enqueueNoteUpsert(note: LocalNote) {
   const obsoleteDeletes = operations.filter(
     (operation) =>
       operation.entity === "note" &&
-      operation.action === "delete" &&
+      (operation.action === "delete" || operation.action === "purge") &&
       operation.inFlight === 0,
   );
   if (obsoleteDeletes.length > 0) {
@@ -48,14 +49,15 @@ export async function enqueueNoteUpsert(note: LocalNote) {
   });
 }
 
-export async function createNote() {
+export async function createNote(folderId: string) {
   const id = crypto.randomUUID();
-  await saveNote({ id, title: "", content: "", tagIds: [] });
+  await saveNote({ id, folderId, title: "", content: "", tagIds: [] });
   return id;
 }
 
 export async function saveNote(input: {
   id: string;
+  folderId?: string;
   title: string;
   content: string;
   tagIds?: string[];
@@ -64,9 +66,19 @@ export async function saveNote(input: {
     "rw",
     localDb.notes,
     localDb.tags,
+    localDb.folders,
+    localDb.meta,
     localDb.outbox,
     async () => {
       const existing = await localDb.notes.get(input.id);
+      const defaultFolderId = (await localDb.meta.get("defaultFolderId"))?.value;
+      const folderId = input.folderId ?? existing?.folderId ?? defaultFolderId;
+      if (!folderId) throw new Error("请先初始化默认空间。");
+      const folder = await localDb.folders.get(folderId);
+      if (!folder || folder.deletedAt) {
+        throw new Error("目标文件夹不存在，请重新选择文件夹。");
+      }
+
       const requestedTagIds = input.tagIds ?? existing?.tagIds ?? [];
 
       // A tag may have been deleted on another device while this note was
@@ -80,6 +92,7 @@ export async function saveNote(input: {
 
       const note: LocalNote = {
         id: input.id,
+        folderId,
         title: input.title.slice(0, 500),
         content: input.content.slice(0, 1_000_000),
         contentType: "markdown",
@@ -98,7 +111,7 @@ export async function saveNote(input: {
 export async function deleteNote(id: string) {
   await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
     const note = await localDb.notes.get(id);
-    if (!note) return;
+    if (!note || note.deletedAt) return;
 
     const operations = await localDb.outbox
       .where("noteId")
@@ -111,12 +124,15 @@ export async function deleteNote(id: string) {
       );
     }
 
-    if (note.version === 0 && operations.every((operation) => operation.inFlight === 0)) {
-      await localDb.notes.delete(id);
+    const now = new Date().toISOString();
+    if (
+      note.version === 0 &&
+      operations.every((operation) => operation.inFlight === 0)
+    ) {
+      await localDb.notes.update(id, { deletedAt: now, updatedAt: now });
       return;
     }
 
-    const now = new Date().toISOString();
     await localDb.notes.update(id, { deletedAt: now, updatedAt: now });
     await localDb.outbox.add({
       operationId: crypto.randomUUID(),
@@ -127,6 +143,135 @@ export async function deleteNote(id: string) {
       createdAt: Date.now(),
       inFlight: 0,
     });
+  });
+  requestSync();
+}
+
+export async function restoreNote(id: string) {
+  await localDb.transaction(
+    "rw",
+    localDb.notes,
+    localDb.folders,
+    localDb.tags,
+    localDb.meta,
+    localDb.outbox,
+    async () => {
+      const note = await localDb.notes.get(id);
+      if (!note?.deletedAt) return;
+
+      const operations = await localDb.outbox
+        .where("noteId")
+        .equals(note.id)
+        .toArray();
+      if (
+        operations.some(
+          (operation) =>
+            operation.entity === "note" &&
+            operation.action === "purge" &&
+            operation.inFlight === 1,
+        )
+      ) {
+        throw new Error("永久删除正在同步，无法恢复这篇笔记。");
+      }
+
+      const defaultFolderId = (await localDb.meta.get("defaultFolderId"))?.value;
+      const originalFolder = await localDb.folders.get(note.folderId);
+      const folderId =
+        originalFolder && !originalFolder.deletedAt
+          ? originalFolder.id
+          : defaultFolderId;
+      if (!folderId) throw new Error("找不到可恢复笔记的文件夹。");
+      const tags = await localDb.tags.bulkGet(note.tagIds);
+      const tagIds = note.tagIds.filter((_, index) => {
+        const tag = tags[index];
+        return Boolean(tag && !tag.deletedAt);
+      });
+
+      const restored = {
+        ...note,
+        folderId,
+        tagIds,
+        deletedAt: null,
+        purgePending: false,
+        updatedAt: new Date().toISOString(),
+      };
+      const pendingPurges = operations.filter(
+        (operation) =>
+          operation.entity === "note" &&
+          operation.action === "purge" &&
+          operation.inFlight === 0,
+      );
+      if (pendingPurges.length > 0) {
+        await localDb.outbox.bulkDelete(
+          pendingPurges.map((operation) => operation.operationId),
+        );
+      }
+      await localDb.notes.put(restored);
+      await enqueueNoteUpsert(restored);
+    },
+  );
+  requestSync();
+}
+
+async function enqueueNotePurge(note: LocalNote) {
+  const operations = await localDb.outbox
+    .where("noteId")
+    .equals(note.id)
+    .toArray();
+  if (
+    operations.some(
+      (operation) =>
+        operation.entity === "note" &&
+        operation.action === "purge",
+    )
+  ) {
+    return;
+  }
+
+  const pending = operations.filter((operation) => operation.inFlight === 0);
+  if (pending.length > 0) {
+    await localDb.outbox.bulkDelete(
+      pending.map((operation) => operation.operationId),
+    );
+  }
+
+  if (
+    note.version === 0 &&
+    operations.every((operation) => operation.inFlight === 0)
+  ) {
+    await localDb.notes.delete(note.id);
+    return;
+  }
+
+  await localDb.outbox.add({
+    operationId: crypto.randomUUID(),
+    entity: "note",
+    noteId: note.id,
+    action: "purge",
+    baseVersion: note.version,
+    createdAt: Date.now(),
+    inFlight: 0,
+  });
+  await localDb.notes.update(note.id, { purgePending: true });
+}
+
+export async function permanentlyDeleteNote(id: string) {
+  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
+    const note = await localDb.notes.get(id);
+    if (!note?.deletedAt) throw new Error("只能永久删除回收站中的笔记。");
+    await enqueueNotePurge(note);
+  });
+  requestSync();
+}
+
+export async function emptyTrash() {
+  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
+    const trashedNotes = (await localDb.notes.toArray()).filter(
+      (note) => note.deletedAt,
+    );
+    for (const note of trashedNotes) {
+      await enqueueNotePurge(note);
+    }
   });
   requestSync();
 }

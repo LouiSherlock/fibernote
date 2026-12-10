@@ -15,6 +15,13 @@
       "when": 1796873645562,
       "tag": "0001_shiny_shaman",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796887266551,
+      "tag": "0002_folders_and_trash",
+      "breakpoints": true
     }
   ]
 }

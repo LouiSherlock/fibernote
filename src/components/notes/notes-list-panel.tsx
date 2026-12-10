@@ -19,7 +19,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { LocalNote } from "@/lib/local-db";
+import type { LocalFolder, LocalNote } from "@/lib/local-db";
 
 function excerpt(note: LocalNote) {
   const plain = note.content
@@ -36,6 +36,9 @@ interface NotesListPanelProps {
   isLoading: boolean;
   search: string;
   selectedId: string | null;
+  folders: LocalFolder[];
+  folderName: string;
+  isTrashView: boolean;
   selectedTagName: string | null;
   isNarrow: boolean;
   onSearchChange: (value: string) => void;
@@ -44,6 +47,10 @@ interface NotesListPanelProps {
   onClearFilter: () => void;
   onExport: (note: LocalNote) => void;
   onDelete: (note: LocalNote) => void;
+  onMoveNote: (note: LocalNote, folderId: string) => void;
+  onRestore: (note: LocalNote) => void;
+  onPermanentlyDelete: (note: LocalNote) => void;
+  onEmptyTrash: () => void;
 }
 
 export function NotesListPanel({
@@ -51,6 +58,9 @@ export function NotesListPanel({
   isLoading,
   search,
   selectedId,
+  folders,
+  folderName,
+  isTrashView,
   selectedTagName,
   isNarrow,
   onSearchChange,
@@ -59,6 +69,10 @@ export function NotesListPanel({
   onClearFilter,
   onExport,
   onDelete,
+  onMoveNote,
+  onRestore,
+  onPermanentlyDelete,
+  onEmptyTrash,
 }: NotesListPanelProps) {
   const hasSearch = search.trim().length > 0;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -71,15 +85,28 @@ export function NotesListPanel({
           <VStack gap={3}>
             <HStack hAlign="between" vAlign="center" gap={2}>
               <HStack gap={2} vAlign="center">
-                <Heading level={2}>笔记</Heading>
+                <Heading level={2}>
+                  {isTrashView ? "回收站" : folderName}
+                </Heading>
                 {notes.length > 0 && <Badge label={notes.length} />}
               </HStack>
-              <Button
-                label="新建"
-                variant="primary"
-                size="sm"
-                onClick={onCreate}
-              />
+              {isTrashView ? (
+                notes.length > 0 && (
+                  <Button
+                    label="清空回收站"
+                    variant="destructive"
+                    size="sm"
+                    onClick={onEmptyTrash}
+                  />
+                )
+              ) : (
+                <Button
+                  label="新建"
+                  variant="primary"
+                  size="sm"
+                  onClick={onCreate}
+                />
+              )}
             </HStack>
 
             <TextInput
@@ -159,6 +186,13 @@ export function NotesListPanel({
                     </HStack>
                   }
                 />
+              ) : isTrashView ? (
+                <EmptyState
+                  isCompact
+                  headingLevel={3}
+                  title="回收站是空的"
+                  description="删除的笔记会暂存在这里，你可以恢复或永久删除。"
+                />
               ) : (
                 <EmptyState
                   isCompact
@@ -191,7 +225,7 @@ export function NotesListPanel({
                   description={excerpt(note)}
                   isSelected={note.id === selectedId}
                   align="start"
-                  onClick={() => onSelect(note.id)}
+                  onClick={isTrashView ? undefined : () => onSelect(note.id)}
                   endContent={
                     <HStack className="note-row-end" gap={1} vAlign="center">
                       <HStack className="note-row-time">
@@ -216,16 +250,58 @@ export function NotesListPanel({
                             setOpenMenuId(open ? note.id : null)
                           }
                           items={[
+                            ...(!isTrashView
+                              ? [
+                                  {
+                                    label: "移动到文件夹",
+                                    items:
+                                      folders.filter(
+                                        (folder) => folder.id !== note.folderId,
+                                      ).length > 0
+                                        ? folders
+                                            .filter(
+                                              (folder) =>
+                                                folder.id !== note.folderId,
+                                            )
+                                            .map((folder) => ({
+                                              label: folder.name,
+                                              onClick: () =>
+                                                onMoveNote(note, folder.id),
+                                            }))
+                                        : [
+                                            {
+                                              label: "没有其他文件夹",
+                                              isDisabled: true,
+                                            },
+                                          ],
+                                  },
+                                  { type: "divider" as const },
+                                ]
+                              : []),
                             {
                               label: "导出 Markdown",
                               onClick: () => onExport(note),
                             },
                             { type: "divider" },
-                            {
-                              label: "删除笔记",
-                              variant: "destructive",
-                              onClick: () => onDelete(note),
-                            },
+                            ...(isTrashView
+                              ? [
+                                  {
+                                    label: "恢复笔记",
+                                    onClick: () => onRestore(note),
+                                  },
+                                  {
+                                    label: "永久删除",
+                                    variant: "destructive" as const,
+                                    onClick: () => onPermanentlyDelete(note),
+                                  },
+                                ]
+                              : [
+                                  {
+                                    label: "移入回收站",
+                                    variant: "destructive" as const,
+                                    onClick: () => onDelete(note),
+                                  },
+                                ]),
                           ]}
                         />
                       </HStack>
