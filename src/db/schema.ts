@@ -61,6 +61,7 @@ export const notes = pgTable(
     shareToken: text("share_token"),
     sharePasswordHash: text("share_password_hash"),
     shareUpdatedAt: timestamp("share_updated_at", { withTimezone: true }),
+    shareExpiresAt: timestamp("share_expires_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

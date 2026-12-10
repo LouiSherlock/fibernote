@@ -8,15 +8,24 @@ import {
   hashSharePassword,
   shareUrlFor,
 } from "@/lib/share-link";
+import {
+  isShareExpired,
+  resolveShareExpiry,
+  shareExpirySchema,
+} from "@/lib/share-expiry";
 
 const noteIdSchema = z.string().uuid();
 
 const shareSettingsSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("off") }),
-  z.object({ mode: z.literal("public") }),
+  z.object({
+    mode: z.literal("public"),
+    expiry: shareExpirySchema,
+  }),
   z.object({
     mode: z.literal("password"),
     password: z.string().min(4).max(128).optional(),
+    expiry: shareExpirySchema,
   }),
 ]);
 
@@ -35,6 +44,11 @@ function responseFor(
         : null,
     hasPassword: Boolean(note.sharePasswordHash),
     updatedAt: note.shareUpdatedAt?.toISOString() ?? null,
+    expiresAt: note.shareMode === "off"
+      ? null
+      : (note.shareExpiresAt?.toISOString() ?? null),
+    isExpired:
+      note.shareMode !== "off" && isShareExpired(note.shareExpiresAt),
   };
 }
 
@@ -64,6 +78,13 @@ export async function PUT(request: Request, { params }: RouteParams) {
   }
 
   const current = access.note;
+  let nextExpiresAt: Date | null = null;
+  if (parsed.data.mode !== "off") {
+    nextExpiresAt = resolveShareExpiry(parsed.data.expiry);
+    if (!nextExpiresAt) {
+      return Response.json({ error: "invalid_expiry" }, { status: 400 });
+    }
+  }
   const nextToken =
     parsed.data.mode === "off"
       ? null
@@ -88,6 +109,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
       shareMode: parsed.data.mode,
       shareToken: nextToken,
       sharePasswordHash: nextPassword,
+      shareExpiresAt: nextExpiresAt,
       shareUpdatedAt: new Date(),
     })
     .where(eq(notes.id, id))

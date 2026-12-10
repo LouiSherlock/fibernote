@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
+import { isShareExpired } from "@/lib/share-expiry";
 import { verifyUnlockToken } from "@/lib/share-link";
 
 const tokenSchema = z.string().min(10).max(128);
@@ -27,6 +28,7 @@ export async function GET(request: Request, { params }: RouteParams) {
       content: notes.content,
       shareMode: notes.shareMode,
       shareUpdatedAt: notes.shareUpdatedAt,
+      shareExpiresAt: notes.shareExpiresAt,
       deletedAt: notes.deletedAt,
       updatedAt: notes.updatedAt,
     })
@@ -36,6 +38,9 @@ export async function GET(request: Request, { params }: RouteParams) {
 
   if (!note || note.shareMode === "off" || note.deletedAt) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
+  }
+  if (isShareExpired(note.shareExpiresAt)) {
+    return Response.json({ error: "share_expired" }, { status: 410 });
   }
 
   if (note.shareMode === "password") {

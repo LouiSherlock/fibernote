@@ -26,6 +26,7 @@ import {
   permanentlyDeleteNote,
   restoreNote,
 } from "@/lib/note-store";
+import { startNavigationProgress } from "@/lib/navigation-progress";
 import { deleteTag } from "@/lib/tag-store";
 import { useUi } from "@/lib/ui-store";
 import { refreshWorkspace } from "@/lib/workspace-store";
@@ -252,6 +253,12 @@ export function NotesWorkspace({
     selectedId,
   ]);
 
+  function navigateTo(path: string) {
+    if (path === pathname) return;
+    startNavigationProgress();
+    router.push(path);
+  }
+
   async function addNote() {
     if (!confirmLeaveEditor()) return;
     try {
@@ -263,7 +270,7 @@ export function NotesWorkspace({
       selectFolder(targetFolderId);
       pendingSelection.current = id;
       select(id);
-      router.push(folderPath(targetFolderId, id));
+      navigateTo(folderPath(targetFolderId, id));
       setError(null);
       setIsMobileNavOpen(false);
     } catch (error) {
@@ -278,7 +285,7 @@ export function NotesWorkspace({
     const target = tagId
       ? tagPath(tagId)
       : (activeFolderId ?? defaultFolder?.id);
-    if (target) router.push(tagId ? target : folderPath(target));
+    if (target) navigateTo(tagId ? target : folderPath(target));
     setIsMobileNavOpen(false);
   }
 
@@ -287,7 +294,7 @@ export function NotesWorkspace({
     selectFolder(folderId);
     setSearch("");
     select(null);
-    router.push(folderPath(folderId));
+    navigateTo(folderPath(folderId));
     setIsMobileNavOpen(false);
   }
 
@@ -296,7 +303,7 @@ export function NotesWorkspace({
     showTrash();
     setSearch("");
     select(null);
-    router.push("/trash");
+    navigateTo("/trash");
     setIsMobileNavOpen(false);
   }
 
@@ -306,7 +313,7 @@ export function NotesWorkspace({
     if (isNarrow) select(null);
     if (!isTrashView) {
       const folderId = activeFolderId ?? defaultFolder?.id;
-      if (folderId) router.push(folderPath(folderId));
+      if (folderId) navigateTo(folderPath(folderId));
     }
   }
 
@@ -314,9 +321,9 @@ export function NotesWorkspace({
     if (noteId !== selectedId && !confirmLeaveEditor()) return;
     select(noteId);
     if (activeTagId) {
-      router.push(tagPath(activeTagId, noteId));
+      navigateTo(tagPath(activeTagId, noteId));
     } else if (activeFolderId) {
-      router.push(folderPath(activeFolderId, noteId));
+      navigateTo(folderPath(activeFolderId, noteId));
     }
   }
 
@@ -324,9 +331,9 @@ export function NotesWorkspace({
     if (!confirmLeaveEditor()) return;
     select(null);
     if (activeTagId) {
-      router.push(tagPath(activeTagId));
+      navigateTo(tagPath(activeTagId));
     } else if (activeFolderId) {
-      router.push(folderPath(activeFolderId));
+      navigateTo(folderPath(activeFolderId));
     }
   }
 
@@ -346,7 +353,7 @@ export function NotesWorkspace({
       await moveNoteToFolder(note.id, folderId);
       if (selectedId === note.id) {
         select(null);
-        router.push(folderPath(folderId));
+        navigateTo(folderPath(folderId));
       }
       const folderName =
         folders.find((folder) => folder.id === folderId)?.name ?? "目标文件夹";
@@ -410,7 +417,7 @@ export function NotesWorkspace({
       await deleteFolder(folderToDelete.id);
       if (selectedFolderId === folderToDelete.id && defaultFolder) {
         selectFolder(defaultFolder.id);
-        router.push(folderPath(defaultFolder.id));
+        navigateTo(folderPath(defaultFolder.id));
       }
       toast({
         body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认空间。`,

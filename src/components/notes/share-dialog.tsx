@@ -4,14 +4,16 @@ import { useCallback, useEffect, useState } from "react";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import {
+  DateTimeInput,
+  type ISODateTimeString,
+} from "@astryxdesign/core/DateTimeInput";
 import { HStack } from "@astryxdesign/core/HStack";
 import {
   Layout,
   LayoutContent,
   LayoutFooter,
 } from "@astryxdesign/core/Layout";
-import { List, ListItem } from "@astryxdesign/core/List";
-import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -19,11 +21,16 @@ import {
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
+import {
+  resolveShareExpiry,
+  type SharePreset,
+} from "@/lib/share-expiry";
 
 type ShareMode = "off" | "public" | "password";
-type MemberRole = "editor" | "viewer";
+type ExpiryChoice = SharePreset | "custom";
 
 interface ShareSettings {
   mode: ShareMode;
@@ -31,20 +38,8 @@ interface ShareSettings {
   shareUrl: string | null;
   hasPassword: boolean;
   updatedAt: string | null;
-}
-
-interface Member {
-  id: string;
-  name: string;
-  email: string;
-  role: MemberRole;
-}
-
-interface MembersResponse {
-  owner: { id: string; name: string; email: string; role: "owner" } | null;
-  members: Member[];
-  canManage: boolean;
-  role: "owner" | "editor" | "viewer";
+  expiresAt: string | null;
+  isExpired: boolean;
 }
 
 interface ShareDialogProps {
@@ -54,8 +49,26 @@ interface ShareDialogProps {
   canManage: boolean;
 }
 
+const EXPIRY_OPTIONS: { value: ExpiryChoice; label: string }[] = [
+  { value: "1h", label: "1 小时" },
+  { value: "1d", label: "1 天" },
+  { value: "7d", label: "7 天" },
+  { value: "1m", label: "1 个月" },
+  { value: "custom", label: "自定义" },
+];
+
 function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
+}
+
+/** Formats a date as the local "YYYY-MM-DDTHH:MM:SS" value DateTimeInput uses. */
+function toLocalDateTimeInput(date: Date) {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` as ISODateTimeString;
+}
+
+function defaultCustomExpiry() {
+  return toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000));
 }
 
 export function ShareDialog({
@@ -66,42 +79,31 @@ export function ShareDialog({
 }: ShareDialogProps) {
   const toast = useToast();
   const [settings, setSettings] = useState<ShareSettings | null>(null);
-  const [members, setMembers] = useState<MembersResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [mode, setMode] = useState<ShareMode>("off");
   const [password, setPassword] = useState("");
+  const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
+  const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
   const [isSavingShare, setIsSavingShare] = useState(false);
 
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<MemberRole>("editor");
-  const [isInviting, setIsInviting] = useState(false);
-
   const load = useCallback(async () => {
+    if (!canManage) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
-      const requests: Array<Promise<Response>> = [
-        fetch(`/api/notes/${noteId}/members`, { cache: "no-store" }),
-      ];
-      if (canManage) {
-        requests.push(
-          fetch(`/api/notes/${noteId}/share`, { cache: "no-store" }),
-        );
-      }
-      const [membersResponse, shareResponse] = await Promise.all(requests);
-      if (!membersResponse.ok) {
-        throw new Error("无法读取协作者列表。");
-      }
-      setMembers((await membersResponse.json()) as MembersResponse);
-      if (shareResponse) {
-        if (!shareResponse.ok) throw new Error("无法读取分享设置。");
-        const data = (await shareResponse.json()) as ShareSettings;
-        setSettings(data);
-        setMode(data.mode);
-        setPassword("");
-      }
+      const shareResponse = await fetch(`/api/notes/${noteId}/share`, {
+        cache: "no-store",
+      });
+      if (!shareResponse.ok) throw new Error("无法读取分享设置。");
+      const data = (await shareResponse.json()) as ShareSettings;
+      setSettings(data);
+      setMode(data.mode);
+      setPassword("");
     } catch (loadError) {
       setError(messageFromError(loadError));
     } finally {
@@ -129,6 +131,21 @@ export function ShareDialog({
       setError("请设置分享密码。");
       return;
     }
+
+    let expiry: { preset: SharePreset } | { expiresAt: string } | null = null;
+    if (mode !== "off") {
+      if (expiryChoice === "custom") {
+        const expiresAt = new Date(customExpiry);
+        if (!customExpiry || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+          setError("自定义有效期必须晚于当前时间。");
+          return;
+        }
+        expiry = { expiresAt: expiresAt.toISOString() };
+      } else {
+        expiry = { preset: expiryChoice };
+      }
+    }
+
     setIsSavingShare(true);
     setError(null);
     try {
@@ -136,11 +153,19 @@ export function ShareDialog({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          mode === "password" && password.trim()
-            ? { mode, password }
-            : { mode },
+          mode === "off"
+            ? { mode }
+            : mode === "password" && password.trim()
+              ? { mode, password, expiry }
+              : { mode, expiry },
         ),
       });
+      if (response.status === 400) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null;
+        if (data?.error === "invalid_expiry") {
+          throw new Error("自定义有效期必须晚于当前时间。");
+        }
+      }
       if (!response.ok) throw new Error("保存分享设置失败。");
       const data = (await response.json()) as ShareSettings;
       setSettings(data);
@@ -164,64 +189,8 @@ export function ShareDialog({
     }
   }
 
-  async function invite() {
-    const email = inviteEmail.trim();
-    if (!email) return;
-    setIsInviting(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/notes/${noteId}/members`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, role: inviteRole }),
-      });
-      if (response.status === 404) {
-        throw new Error("没有找到这个邮箱对应的账号。");
-      }
-      if (!response.ok) throw new Error("邀请协作者失败。");
-      setInviteEmail("");
-      await load();
-      toast({ body: "协作者已添加。" });
-    } catch (inviteError) {
-      setError(messageFromError(inviteError));
-    } finally {
-      setIsInviting(false);
-    }
-  }
-
-  async function updateRole(member: Member, role: MemberRole) {
-    setError(null);
-    try {
-      const response = await fetch(
-        `/api/notes/${noteId}/members/${member.id}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role }),
-        },
-      );
-      if (!response.ok) throw new Error("修改权限失败。");
-      await load();
-      toast({ body: "协作者权限已更新。" });
-    } catch (roleError) {
-      setError(messageFromError(roleError));
-    }
-  }
-
-  async function removeMember(member: Member) {
-    setError(null);
-    try {
-      const response = await fetch(
-        `/api/notes/${noteId}/members/${member.id}`,
-        { method: "DELETE" },
-      );
-      if (!response.ok) throw new Error("移除协作者失败。");
-      await load();
-      toast({ body: "协作者已移除。" });
-    } catch (removeError) {
-      setError(messageFromError(removeError));
-    }
-  }
+  const presetPreview =
+    expiryChoice === "custom" ? null : resolveShareExpiry({ preset: expiryChoice });
 
   return (
     <Dialog
@@ -235,7 +204,7 @@ export function ShareDialog({
         header={
           <DialogHeader
             title="共享与权限"
-            subtitle="链接分享面向所有人；协作者需要登录并拥有对应权限。"
+            subtitle="任何拿到链接的人都可以查看这篇笔记。"
             onOpenChange={onOpenChange}
           />
         }
@@ -257,184 +226,142 @@ export function ShareDialog({
                   <Spinner size="sm" label="正在读取共享设置" />
                   <Text type="supporting">正在读取共享设置…</Text>
                 </HStack>
-              ) : (
-                <>
-                  {canManage ? (
+              ) : canManage ? (
+                <VStack gap={3}>
+                  <Text type="label">链接分享</Text>
+                  <SegmentedControl
+                    label="链接分享范围"
+                    value={mode}
+                    onChange={(next) => setMode(next as ShareMode)}
+                    size="sm"
+                  >
+                    <SegmentedControlItem value="off" label="关闭" />
+                    <SegmentedControlItem value="public" label="公开" />
+                    <SegmentedControlItem value="password" label="密码" />
+                  </SegmentedControl>
+                  <Text type="supporting" size="sm">
+                    {mode === "off"
+                      ? "只有你自己可以访问。"
+                      : mode === "public"
+                        ? "任何拿到链接的人都可以只读查看。"
+                        : "拿到链接的人需要输入密码才能查看。"}
+                  </Text>
+
+                  {mode !== "off" ? (
                     <VStack gap={3}>
-                      <Text type="label">链接分享</Text>
+                      <Text type="label">链接有效期</Text>
                       <SegmentedControl
-                        label="链接分享范围"
-                        value={mode}
-                        onChange={(next) => setMode(next as ShareMode)}
+                        label="链接有效期"
+                        value={expiryChoice}
+                        onChange={(next) =>
+                          setExpiryChoice(next as ExpiryChoice)
+                        }
                         size="sm"
                       >
-                        <SegmentedControlItem value="off" label="关闭" />
-                        <SegmentedControlItem value="public" label="公开" />
-                        <SegmentedControlItem
-                          value="password"
-                          label="密码"
-                        />
-                      </SegmentedControl>
-                      <Text type="supporting" size="sm">
-                        {mode === "off"
-                          ? "只有你自己和已邀请的协作者可以访问。"
-                          : mode === "public"
-                            ? "任何拿到链接的人都可以只读查看。"
-                            : "拿到链接的人需要输入密码才能查看。"}
-                      </Text>
-                      {mode === "password" ? (
-                        <TextInput
-                          label="分享密码"
-                          type="password"
-                          value={password}
-                          onChange={setPassword}
-                          placeholder={
-                            settings?.hasPassword
-                              ? "输入新密码以替换旧密码"
-                              : "至少 4 个字符"
-                          }
-                        />
-                      ) : null}
-                      <HStack gap={2} wrap="wrap">
-                        <Button
-                          label="保存分享设置"
-                          variant="primary"
-                          size="sm"
-                          isLoading={isSavingShare}
-                          onClick={() => void saveShareSettings()}
-                        />
-                        {settings?.shareUrl ? (
-                          <Button
-                            label="复制链接"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void copyLink()}
-                          />
-                        ) : null}
-                      </HStack>
-                      {settings?.shareUrl ? (
-                        <Text type="supporting" size="sm">
-                          {settings.shareUrl}
-                        </Text>
-                      ) : null}
-                    </VStack>
-                  ) : (
-                    <Banner
-                      status="info"
-                      title="你是这篇笔记的协作者"
-                      description="只有所有者可以修改链接分享和协作者权限。"
-                    />
-                  )}
-
-                  <VStack gap={2}>
-                    <Text type="label">协作者</Text>
-                    {members ? (
-                      <List density="compact">
-                        {members.owner ? (
-                          <ListItem
-                            label={members.owner.name}
-                            description={members.owner.email}
-                            endContent={
-                              <Text type="supporting" size="sm">
-                                所有者
-                              </Text>
-                            }
-                          />
-                        ) : null}
-                        {members.members.map((member) => (
-                          <ListItem
-                            key={member.id}
-                            label={member.name}
-                            description={member.email}
-                            endContent={
-                              <HStack gap={2} vAlign="center">
-                                <Text type="supporting" size="sm">
-                                  {member.role === "editor"
-                                    ? "可编辑"
-                                    : "只读"}
-                                </Text>
-                                {canManage ? (
-                                  <MoreMenu
-                                    label={`管理 ${member.name} 的权限`}
-                                    size="sm"
-                                    variant="ghost"
-                                    items={[
-                                      {
-                                        label: "设为可编辑",
-                                        isDisabled:
-                                          member.role === "editor",
-                                        onClick: () =>
-                                          void updateRole(member, "editor"),
-                                      },
-                                      {
-                                        label: "设为只读",
-                                        isDisabled:
-                                          member.role === "viewer",
-                                        onClick: () =>
-                                          void updateRole(member, "viewer"),
-                                      },
-                                      { type: "divider" },
-                                      {
-                                        label: "移除协作者",
-                                        variant: "destructive",
-                                        onClick: () =>
-                                          void removeMember(member),
-                                      },
-                                    ]}
-                                  />
-                                ) : null}
-                              </HStack>
-                            }
+                        {EXPIRY_OPTIONS.map((option) => (
+                          <SegmentedControlItem
+                            key={option.value}
+                            value={option.value}
+                            label={option.label}
                           />
                         ))}
-                      </List>
-                    ) : (
-                      <Text type="supporting" size="sm">
-                        还没有协作者。
-                      </Text>
-                    )}
-                  </VStack>
-
-                  {canManage ? (
-                    <VStack gap={2}>
-                      <Text type="label">邀请协作者</Text>
-                      <HStack gap={2} vAlign="end" wrap="wrap">
-                        <TextInput
-                          label="协作者邮箱"
-                          type="email"
-                          value={inviteEmail}
-                          onChange={setInviteEmail}
-                          placeholder="name@example.com"
+                      </SegmentedControl>
+                      {expiryChoice === "custom" ? (
+                        <DateTimeInput
+                          label="过期时间"
+                          value={customExpiry as ISODateTimeString}
+                          onChange={(next) => setCustomExpiry(next ?? "")}
+                          min={toLocalDateTimeInput(new Date())}
+                          hasSeconds
+                          placeholder="选择日期"
+                          timePlaceholder="选择时间"
+                          description="精确到秒，按你当前所在时区计算。"
                         />
-                        <SegmentedControl
-                          label="协作者权限"
-                          value={inviteRole}
-                          onChange={(next) =>
-                            setInviteRole(next as MemberRole)
-                          }
-                          size="sm"
-                        >
-                          <SegmentedControlItem
-                            value="editor"
-                            label="可编辑"
+                      ) : presetPreview ? (
+                        <HStack gap={1} vAlign="center" wrap="wrap">
+                          <Text type="supporting" size="sm">
+                            保存后链接将在
+                          </Text>
+                          <Timestamp
+                            value={presetPreview.getTime()}
+                            format="date_time"
+                            type="supporting"
+                            size="sm"
                           />
-                          <SegmentedControlItem
-                            value="viewer"
-                            label="只读"
-                          />
-                        </SegmentedControl>
-                        <Button
-                          label="邀请"
-                          variant="secondary"
-                          size="sm"
-                          isLoading={isInviting}
-                          isDisabled={!inviteEmail.trim()}
-                          onClick={() => void invite()}
-                        />
-                      </HStack>
+                          <Text type="supporting" size="sm">
+                            失效
+                          </Text>
+                        </HStack>
+                      ) : null}
                     </VStack>
                   ) : null}
-                </>
+
+                  {mode === "password" ? (
+                    <TextInput
+                      label="分享密码"
+                      type="password"
+                      value={password}
+                      onChange={setPassword}
+                      placeholder={
+                        settings?.hasPassword
+                          ? "输入新密码以替换旧密码"
+                          : "至少 4 个字符"
+                      }
+                    />
+                  ) : null}
+
+                  {settings?.isExpired && settings.mode !== "off" ? (
+                    <Banner
+                      status="warning"
+                      title="链接已过期"
+                      description="保存新的有效期后，链接将重新生效。"
+                    />
+                  ) : null}
+
+                  <HStack gap={2} wrap="wrap">
+                    <Button
+                      label="保存分享设置"
+                      variant="primary"
+                      size="sm"
+                      isLoading={isSavingShare}
+                      onClick={() => void saveShareSettings()}
+                    />
+                    {settings?.shareUrl ? (
+                      <Button
+                        label="复制链接"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void copyLink()}
+                      />
+                    ) : null}
+                  </HStack>
+                  {settings?.shareUrl ? (
+                    <VStack gap={1}>
+                      <Text type="supporting" size="sm">
+                        {settings.shareUrl}
+                      </Text>
+                      {settings.expiresAt ? (
+                        <HStack gap={1} vAlign="center" wrap="wrap">
+                          <Text type="supporting" size="sm">
+                            当前有效期至
+                          </Text>
+                          <Timestamp
+                            value={settings.expiresAt}
+                            format="date_time"
+                            type="supporting"
+                            size="sm"
+                          />
+                        </HStack>
+                      ) : null}
+                    </VStack>
+                  ) : null}
+                </VStack>
+              ) : (
+                <Banner
+                  status="info"
+                  title="你是这篇笔记的协作者"
+                  description="只有所有者可以修改链接分享。"
+                />
               )}
             </VStack>
           </LayoutContent>

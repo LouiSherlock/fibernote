@@ -77,6 +77,7 @@ export function SharedNoteView({ token }: { token: string }) {
         const response = await fetch(`/api/share/${token}`, {
           cache: "no-store",
         });
+        if (response.status === 410) throw new Error("这个分享链接已过期。");
         if (!response.ok) throw new Error("分享链接不存在或已关闭。");
         const data = (await response.json()) as ShareMeta;
         if (cancelled) return;

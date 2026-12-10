@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Card } from "@astryxdesign/core/Card";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -77,12 +76,11 @@ export function AuthForm() {
   const submit = handleSubmit(onValid);
 
   return (
-    <Card padding={8} width="100%" elevation="low">
-      <form onSubmit={submit} noValidate>
+    <form onSubmit={submit} noValidate>
         <input type="hidden" {...register("mode")} />
         <VStack gap={4} hAlign="stretch">
           <VStack gap={1} hAlign="center">
-            <Heading level={2}>
+            <Heading level={1}>
               {mode === "login" ? "欢迎回来" : "创建账号"}
             </Heading>
             <Text type="supporting" justify="center">
@@ -198,6 +196,5 @@ export function AuthForm() {
           />
         </VStack>
       </form>
-    </Card>
   );
 }

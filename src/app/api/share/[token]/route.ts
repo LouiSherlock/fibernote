@@ -3,6 +3,7 @@ import { z } from "zod";
 import { user } from "@/db/auth-schema";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
+import { isShareExpired } from "@/lib/share-expiry";
 
 const tokenSchema = z.string().min(10).max(128);
 
@@ -22,6 +23,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
       shareMode: notes.shareMode,
       updatedAt: notes.updatedAt,
       deletedAt: notes.deletedAt,
+      shareExpiresAt: notes.shareExpiresAt,
     })
     .from(notes)
     .where(eq(notes.shareToken, token))
@@ -29,6 +31,9 @@ export async function GET(_request: Request, { params }: RouteParams) {
 
   if (!note || note.shareMode === "off" || note.deletedAt) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
+  }
+  if (isShareExpired(note.shareExpiresAt)) {
+    return Response.json({ error: "share_expired" }, { status: 410 });
   }
 
   const [owner] = await db

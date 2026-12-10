@@ -5,12 +5,21 @@
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
 @import "@astryxdesign/core/tailwind-theme.css";
+@import "nprogress/nprogress.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities);
 
 @layer components {
   html,
   body {
     height: 100%;
+  }
+
+  #nprogress .bar {
+    background: var(--color-text-accent);
+  }
+
+  #nprogress .peg {
+    box-shadow: 0 0 10px var(--color-text-accent), 0 0 5px var(--color-text-accent);
   }
 
   /*

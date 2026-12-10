@@ -8,6 +8,7 @@ import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import zhCN from "@astryxdesign/core/locales/zh-CN.generated.js";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import { AppTheme } from "@/components/theme/app-theme";
+import { NavigationProgress } from "@/components/navigation-progress";
 import { parseThemeMode, THEME_COOKIE } from "@/lib/theme-mode";
 
 const alibabaPuHuiTi = localFont({
@@ -42,6 +43,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           messages={{ "zh-CN": zhCN }}
         >
           <AppTheme initialMode={mode}>
+            <NavigationProgress />
             <ToastViewport position="bottomEnd" maxVisible={3}>
               {children}
             </ToastViewport>

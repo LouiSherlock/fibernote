@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
+import { isShareExpired } from "@/lib/share-expiry";
 import {
   createUnlockToken,
   verifySharePassword,
@@ -61,6 +62,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       shareToken: notes.shareToken,
       sharePasswordHash: notes.sharePasswordHash,
       deletedAt: notes.deletedAt,
+      shareExpiresAt: notes.shareExpiresAt,
     })
     .from(notes)
     .where(eq(notes.shareToken, token))
@@ -68,6 +70,9 @@ export async function POST(request: Request, { params }: RouteParams) {
 
   if (!note || note.shareMode !== "password" || note.deletedAt) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
+  }
+  if (isShareExpired(note.shareExpiresAt)) {
+    return Response.json({ error: "share_expired" }, { status: 410 });
   }
 
   const valid = await verifySharePassword(
