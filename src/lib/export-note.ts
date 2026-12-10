@@ -1,4 +1,4 @@
-import type { LocalNote } from "@/lib/local-db";
+import type { Note } from "@/lib/workspace-types";
 
 function safeFileName(title: string) {
   const value = title
@@ -10,7 +10,7 @@ function safeFileName(title: string) {
   return value || "无标题笔记";
 }
 
-function markdownDocument(note: Pick<LocalNote, "title" | "content">) {
+function markdownDocument(note: Pick<Note, "title" | "content">) {
   const title = note.title.trim();
   if (!title) return note.content;
   if (/^\s*#\s/.test(note.content)) return note.content;
@@ -18,7 +18,7 @@ function markdownDocument(note: Pick<LocalNote, "title" | "content">) {
 }
 
 export function exportNoteAsMarkdown(
-  note: Pick<LocalNote, "title" | "content">,
+  note: Pick<Note, "title" | "content">,
 ) {
   const blob = new Blob([markdownDocument(note)], {
     type: "text/markdown;charset=utf-8",

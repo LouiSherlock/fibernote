@@ -61,18 +61,12 @@ export async function POST(request: Request, { params }: RouteParams) {
       shareToken: notes.shareToken,
       sharePasswordHash: notes.sharePasswordHash,
       deletedAt: notes.deletedAt,
-      purgedAt: notes.purgedAt,
     })
     .from(notes)
     .where(eq(notes.shareToken, token))
     .limit(1);
 
-  if (
-    !note ||
-    note.shareMode !== "password" ||
-    note.deletedAt ||
-    note.purgedAt
-  ) {
+  if (!note || note.shareMode !== "password" || note.deletedAt) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 

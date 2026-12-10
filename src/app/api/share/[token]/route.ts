@@ -22,18 +22,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
       shareMode: notes.shareMode,
       updatedAt: notes.updatedAt,
       deletedAt: notes.deletedAt,
-      purgedAt: notes.purgedAt,
     })
     .from(notes)
     .where(eq(notes.shareToken, token))
     .limit(1);
 
-  if (
-    !note ||
-    note.shareMode === "off" ||
-    note.deletedAt ||
-    note.purgedAt
-  ) {
+  if (!note || note.shareMode === "off" || note.deletedAt) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 

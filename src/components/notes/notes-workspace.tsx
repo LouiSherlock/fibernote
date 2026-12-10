@@ -7,43 +7,18 @@ import { AppShell } from "@astryxdesign/core/AppShell";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Center } from "@astryxdesign/core/Center";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
-import {
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-} from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { Spinner } from "@astryxdesign/core/Spinner";
-import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import {
-  useFolders,
-  useNotesQuery,
-  useNoteStats,
-  usePendingCount,
-  useTags,
-} from "@/hooks/use-notes";
-import { useSync } from "@/hooks/use-sync";
-import { clearDeviceId } from "@/lib/device";
+import { useFolders, useNotesQuery, useNoteStats, useTags } from "@/hooks/use-notes";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
-import {
-  deleteFolder,
-  ensureDefaultFolder,
-  moveNoteToFolder,
-} from "@/lib/folder-store";
-import {
-  localDb,
-  type LocalFolder,
-  type LocalNote,
-  type LocalTag,
-} from "@/lib/local-db";
+import { deleteFolder, moveNoteToFolder } from "@/lib/folder-store";
 import { logout } from "@/lib/logout";
-import { hasPendingDocumentChanges } from "@/lib/note-document";
 import {
   createNote,
   deleteNote,
@@ -51,11 +26,10 @@ import {
   permanentlyDeleteNote,
   restoreNote,
 } from "@/lib/note-store";
-import { flushPendingSaves } from "@/lib/save-bus";
-import { syncEvents$ } from "@/lib/sync-events";
-import { cancelScheduledSync, syncNow } from "@/lib/sync-engine";
 import { deleteTag } from "@/lib/tag-store";
-import { useSyncStatus, useUi } from "@/lib/ui-store";
+import { useUi } from "@/lib/ui-store";
+import { refreshWorkspace } from "@/lib/workspace-store";
+import type { Folder, Note, Tag } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
 import { FolderDialog } from "./folder-dialog";
@@ -67,14 +41,19 @@ function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
 }
 
+function confirmLeaveEditor() {
+  if (!useUi.getState().hasUnsavedChanges) return true;
+  return window.confirm("当前笔记有未保存的修改，离开后将丢失。确定离开吗？");
+}
+
 interface TagDialogState {
   isOpen: boolean;
-  tag: LocalTag | null;
+  tag: Tag | null;
 }
 
 interface FolderDialogState {
   isOpen: boolean;
-  folder: LocalFolder | null;
+  folder: Folder | null;
 }
 
 function folderPath(folderId: string, noteId?: string | null) {
@@ -112,11 +91,7 @@ export function NotesWorkspace({
   const isNarrow = useMediaQuery("(max-width: 767px)");
 
   const [accountReady, setAccountReady] = useState(false);
-  const [bindAttempt, setBindAttempt] = useState(0);
-  const [ownerConflict, setOwnerConflict] = useState<{ unsynced: number } | null>(
-    null,
-  );
-  const switchResolution = useRef<((confirmed: boolean) => void) | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const [search, setSearch] = useState("");
   const [tagDialog, setTagDialog] = useState<TagDialogState>({
@@ -127,44 +102,19 @@ export function NotesWorkspace({
     isOpen: false,
     folder: null,
   });
-  const [folderToDelete, setFolderToDelete] = useState<LocalFolder | null>(null);
+  const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
   const [isDeletingFolder, setIsDeletingFolder] = useState(false);
-  const [tagToDelete, setTagToDelete] = useState<LocalTag | null>(null);
+  const [tagToDelete, setTagToDelete] = useState<Tag | null>(null);
   const [isDeletingTag, setIsDeletingTag] = useState(false);
-  const [noteToDelete, setNoteToDelete] = useState<LocalNote | null>(null);
+  const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
   const [isDeletingNote, setIsDeletingNote] = useState(false);
-  const [noteToPurge, setNoteToPurge] = useState<LocalNote | null>(null);
+  const [noteToPurge, setNoteToPurge] = useState<Note | null>(null);
   const [isPurgingNote, setIsPurgingNote] = useState(false);
   const [isEmptyTrashOpen, setIsEmptyTrashOpen] = useState(false);
   const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
-
-  const [isSignOutOpen, setIsSignOutOpen] = useState(false);
-  const [signOutPending, setSignOutPending] = useState(0);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const pendingSelection = useRef<string | null>(null);
-
-  useSync(accountReady);
-
-  useEffect(() => {
-    const subscription = syncEvents$.subscribe((event) => {
-      if (event.type === "conflict-copy") {
-        toast({
-          body: `检测到冲突，已生成副本“${event.title}”。`,
-        });
-      } else if (event.type === "recovered") {
-        toast({
-          body: `已从同步拒绝中恢复“${event.title}”。`,
-        });
-      } else {
-        toast({
-          body: `一项${event.entity === "note" ? "笔记" : event.entity === "tag" ? "标签" : "文件夹"}同步被拒绝${event.reason ? `（${event.reason}）` : ""}。`,
-          type: "error",
-        });
-      }
-    });
-    return () => subscription.unsubscribe();
-  }, [toast]);
 
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
@@ -177,8 +127,6 @@ export function NotesWorkspace({
   const filterByTag = useUi((state) => state.filterByTag);
   const setError = useUi((state) => state.setError);
 
-  const status = useSyncStatus((state) => state.status);
-  const lastSyncedAt = useSyncStatus((state) => state.lastSyncedAt);
   const folders = useFolders();
   const tags = useTags();
   const defaultFolder = folders.find((folder) => folder.isDefault);
@@ -198,10 +146,23 @@ export function NotesWorkspace({
     isTrashView,
   );
   const stats = useNoteStats();
-  const pendingCount = usePendingCount();
 
   const selectedTagName =
     tags.find((tag) => tag.id === activeTagId)?.name ?? null;
+
+  useEffect(() => {
+    let cancelled = false;
+    refreshWorkspace()
+      .then(() => {
+        if (!cancelled) setAccountReady(true);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setError(messageFromError(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadAttempt, setError]);
 
   // The URL is the source of truth when the page is opened or refreshed.
   useEffect(() => {
@@ -224,16 +185,6 @@ export function NotesWorkspace({
   // refresh, bookmark, or browser back button restores the same view.
   useEffect(() => {
     if (!accountReady) return;
-    // A fresh browser may not have pulled the folder/tag yet. Keep the URL
-    // from the bookmark until the first sync has had a chance to arrive.
-    if (initialTagId && !activeTagId && !lastSyncedAt) return;
-    if (
-      initialFolderId &&
-      !folders.some((folder) => folder.id === initialFolderId) &&
-      !lastSyncedAt
-    ) {
-      return;
-    }
     if (isTrashView) {
       if (pathname !== "/trash") router.replace("/trash");
       return;
@@ -250,109 +201,22 @@ export function NotesWorkspace({
     accountReady,
     activeFolderId,
     activeTagId,
-    folders,
-    initialFolderId,
-    initialTagId,
     isTrashView,
-    lastSyncedAt,
     pathname,
     router,
     selectedId,
   ]);
 
-  // Bind this browser profile to exactly one account. If another account left
-  // unsynced work behind, ask before clearing it instead of using a blocking
-  // native confirm while a server action is running.
-  useEffect(() => {
-    let cancelled = false;
-
-    async function bindLocalData() {
-      try {
-        const owner = await localDb.meta.get("ownerId");
-        if (owner && owner.value !== accountId) {
-          const unsynced = await localDb.outbox.count();
-          if (unsynced > 0) {
-            const confirmed = await new Promise<boolean>((resolve) => {
-              switchResolution.current = resolve;
-              setOwnerConflict({ unsynced });
-            });
-            if (cancelled) return;
-            if (!confirmed) {
-              setError(
-                "账号切换已取消。本机仍保留着上一个账号的数据，请退出登录后重新进入。",
-              );
-              return;
-            }
-          }
-
-          await localDb.transaction(
-            "rw",
-            [
-              localDb.notes,
-              localDb.tags,
-              localDb.folders,
-              localDb.documents,
-              localDb.outbox,
-              localDb.meta,
-            ],
-            async () => {
-              cancelScheduledSync();
-              await localDb.notes.clear();
-              await localDb.tags.clear();
-              await localDb.folders.clear();
-              await localDb.documents.clear();
-              await localDb.outbox.clear();
-              await localDb.meta.clear();
-              await localDb.meta.put({ key: "ownerId", value: accountId });
-            },
-          );
-          clearDeviceId();
-          pendingSelection.current = null;
-          useUi.getState().reset();
-          useSyncStatus.getState().set("idle");
-          const defaultFolderId = await ensureDefaultFolder(accountId);
-          useUi.getState().selectFolder(defaultFolderId);
-          if (!cancelled) setAccountReady(true);
-          return;
-        }
-
-        const defaultFolderId = await ensureDefaultFolder(accountId);
-        if (!useUi.getState().selectedFolderId) {
-          useUi.getState().selectFolder(defaultFolderId);
-        }
-        if (!cancelled) setAccountReady(true);
-      } catch (error) {
-        if (!cancelled) setError(messageFromError(error));
-      }
-    }
-
-    void bindLocalData();
-    return () => {
-      cancelled = true;
-      switchResolution.current?.(false);
-      switchResolution.current = null;
-    };
-  }, [accountId, bindAttempt, setError]);
-
   useEffect(() => {
     if (!accountReady || isTrashView || selectedTagId || !defaultFolder) return;
     if (!folders.some((folder) => folder.id === selectedFolderId)) {
-      if (
-        initialFolderId &&
-        !lastSyncedAt &&
-        !folders.some((folder) => folder.id === initialFolderId)
-      ) {
-        return;
-      }
       selectFolder(defaultFolder.id);
     }
   }, [
     accountReady,
     defaultFolder,
     folders,
-    initialFolderId,
     isTrashView,
-    lastSyncedAt,
     selectFolder,
     selectedFolderId,
     selectedTagId,
@@ -364,13 +228,6 @@ export function NotesWorkspace({
     if (!accountReady || isLoading) return;
     if (isTrashView) {
       if (selectedId) select(null);
-      return;
-    }
-    if (
-      initialNoteId &&
-      !lastSyncedAt &&
-      !notes.some((note) => note.id === initialNoteId)
-    ) {
       return;
     }
     const selectionExists = notes.some((note) => note.id === selectedId);
@@ -387,24 +244,16 @@ export function NotesWorkspace({
     select(notes[0]?.id ?? null);
   }, [
     accountReady,
-    initialNoteId,
     isLoading,
     isNarrow,
     isTrashView,
-    lastSyncedAt,
     notes,
     select,
     selectedId,
   ]);
 
-  function resolveOwnerConflict(confirmed: boolean) {
-    const resolve = switchResolution.current;
-    switchResolution.current = null;
-    setOwnerConflict(null);
-    resolve?.(confirmed);
-  }
-
   async function addNote() {
+    if (!confirmLeaveEditor()) return;
     try {
       const targetFolderId = activeFolderId ?? defaultFolder?.id;
       if (!targetFolderId) throw new Error("正在准备默认空间，请稍后重试。");
@@ -423,6 +272,7 @@ export function NotesWorkspace({
   }
 
   function handleFilter(tagId: string | null) {
+    if (!confirmLeaveEditor()) return;
     filterByTag(tagId);
     select(null);
     const target = tagId
@@ -433,6 +283,7 @@ export function NotesWorkspace({
   }
 
   function handleSelectFolder(folderId: string) {
+    if (!confirmLeaveEditor()) return;
     selectFolder(folderId);
     setSearch("");
     select(null);
@@ -441,6 +292,7 @@ export function NotesWorkspace({
   }
 
   function handleShowTrash() {
+    if (!confirmLeaveEditor()) return;
     showTrash();
     setSearch("");
     select(null);
@@ -459,6 +311,7 @@ export function NotesWorkspace({
   }
 
   function openNote(noteId: string) {
+    if (noteId !== selectedId && !confirmLeaveEditor()) return;
     select(noteId);
     if (activeTagId) {
       router.push(tagPath(activeTagId, noteId));
@@ -468,6 +321,7 @@ export function NotesWorkspace({
   }
 
   function closeNote() {
+    if (!confirmLeaveEditor()) return;
     select(null);
     if (activeTagId) {
       router.push(tagPath(activeTagId));
@@ -476,7 +330,7 @@ export function NotesWorkspace({
     }
   }
 
-  async function restoreTrashedNote(note: LocalNote) {
+  async function restoreTrashedNote(note: Note) {
     try {
       await restoreNote(note.id);
       toast({ body: `笔记“${note.title.trim() || "无标题"}”已恢复。` });
@@ -487,7 +341,7 @@ export function NotesWorkspace({
     }
   }
 
-  async function handleMoveNote(note: LocalNote, folderId: string) {
+  async function handleMoveNote(note: Note, folderId: string) {
     try {
       await moveNoteToFolder(note.id, folderId);
       if (selectedId === note.id) {
@@ -521,7 +375,7 @@ export function NotesWorkspace({
     }
   }
 
-  function exportNote(note: LocalNote) {
+  function exportNote(note: Note) {
     try {
       exportNoteAsMarkdown(note);
       toast({ body: "已导出 Markdown 文件。" });
@@ -604,21 +458,24 @@ export function NotesWorkspace({
     }
   }
 
-  async function handleSync() {
-    await flushPendingSaves();
-    const result = await syncNow();
-    if (result === "idle") {
-      toast({ body: "已保存并同步。" });
-    } else if (result === "error") {
-      toast({ body: "已保存在本机，但同步失败。", type: "error" });
-    } else if (result === "offline") {
-      toast({ body: "已保存在本机，当前离线。" });
-    } else if (result === "syncing") {
-      toast({ body: "另一个标签页正在同步，请稍候。" });
+  async function refreshAll() {
+    try {
+      await refreshWorkspace();
+      setError(null);
+      toast({ body: "已从服务器刷新。" });
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "刷新失败，请检查网络。", type: "error" });
     }
   }
 
   async function signOutNow() {
+    if (
+      useUi.getState().hasUnsavedChanges &&
+      !window.confirm("当前笔记有未保存的修改，退出后将丢失。确定退出吗？")
+    ) {
+      return;
+    }
     setIsSigningOut(true);
     try {
       await logout();
@@ -626,46 +483,6 @@ export function NotesWorkspace({
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "退出登录失败，请重试。", type: "error" });
-    } finally {
-      setIsSigningOut(false);
-    }
-  }
-
-  function requestSignOut() {
-    void (async () => {
-      await flushPendingSaves();
-      const pendingDocs = await hasPendingDocumentChanges();
-      const pending = (await localDb.outbox.count()) + (pendingDocs ? 1 : 0);
-      if (pending > 0) {
-        setSignOutPending(pending);
-        setIsSignOutOpen(true);
-        return;
-      }
-      await signOutNow();
-    })();
-  }
-
-  async function syncThenSignOut() {
-    setIsSigningOut(true);
-    try {
-      await flushPendingSaves();
-      await syncNow();
-      const pendingDocs = await hasPendingDocumentChanges();
-      const remaining =
-        (await localDb.outbox.count()) + (pendingDocs ? 1 : 0);
-      if (remaining > 0) {
-        setSignOutPending(remaining);
-        toast({
-          body: `仍有 ${remaining} 项修改未能同步，请联网后重试。`,
-          type: "error",
-        });
-        return;
-      }
-      await logout();
-      router.replace("/login");
-    } catch (error) {
-      setError(messageFromError(error));
-      toast({ body: "同步或退出失败，请重试。", type: "error" });
     } finally {
       setIsSigningOut(false);
     }
@@ -679,170 +496,44 @@ export function NotesWorkspace({
       isDismissable
       onDismiss={() => setError(null)}
     />
-  ) : status === "error" ? (
-    <Banner
-      status="warning"
-      title="同步失败"
-      description="改动仍保存在本机，会在网络恢复或下次同步时重试。"
-      endContent={
-        <Button
-          label="重试"
-          variant="secondary"
-          size="sm"
-          onClick={() => void handleSync()}
-        />
-      }
-    />
   ) : undefined;
-
-  const ownerConflictDialog = (
-    <Dialog
-      isOpen={ownerConflict !== null}
-      onOpenChange={(open) => {
-        if (!open) resolveOwnerConflict(false);
-      }}
-      purpose="required"
-      width={460}
-    >
-      <Layout
-        height="auto"
-        header={
-          <DialogHeader
-            title="本机还留有其他账号的数据"
-            subtitle="这些修改属于上一个登录的账号，继续前需要先处理。"
-            onOpenChange={(open) => {
-              if (!open) resolveOwnerConflict(false);
-            }}
-          />
-        }
-        content={
-          <LayoutContent padding={5} isScrollable={false}>
-            <VStack gap={3}>
-              <Banner
-                status="warning"
-                title={`${ownerConflict?.unsynced ?? 0} 项修改尚未同步`}
-                description="确认后会清空本机缓存，这些修改将无法恢复。服务器上已有的笔记不会受到影响。"
-              />
-              <Text type="supporting" size="sm">
-                如果你仍需保留这些修改，请取消并回到原账号完成同步。
-              </Text>
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter padding={5}>
-            <HStack gap={2} hAlign="end" wrap="wrap">
-              <Button
-                label="取消"
-                variant="ghost"
-                onClick={() => resolveOwnerConflict(false)}
-              />
-              <Button
-                label="清空并继续"
-                variant="destructive"
-                onClick={() => resolveOwnerConflict(true)}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
-  );
-
-  const signOutDialog = (
-    <Dialog
-      isOpen={isSignOutOpen}
-      onOpenChange={setIsSignOutOpen}
-      purpose="required"
-      width={460}
-    >
-      <Layout
-        height="auto"
-        header={
-          <DialogHeader
-            title="还有修改未同步"
-            subtitle={`${signOutPending} 项修改还没有上传到云端。`}
-            onOpenChange={setIsSignOutOpen}
-          />
-        }
-        content={
-          <LayoutContent padding={5} isScrollable={false}>
-            <Text type="body">
-              立即同步可以保留这些修改；直接退出会清除本机缓存，未上传的内容将无法恢复。
-            </Text>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter padding={5}>
-            <HStack gap={2} hAlign="end" wrap="wrap">
-              <Button
-                label="取消"
-                variant="ghost"
-                isDisabled={isSigningOut}
-                onClick={() => setIsSignOutOpen(false)}
-              />
-              <Button
-                label="同步并退出"
-                variant="secondary"
-                isLoading={isSigningOut}
-                onClick={() => void syncThenSignOut()}
-              />
-              <Button
-                label="直接退出"
-                variant="destructive"
-                isDisabled={isSigningOut}
-                onClick={() => void signOutNow()}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
-  );
 
   if (!accountReady) {
     return (
-      <>
-        <Center axis="both" padding={6} minHeight="100dvh">
-          <VStack gap={4} maxWidth="34rem" hAlign="stretch">
-            {errorMessage ? (
-              <>
-                <Banner
-                  status="error"
-                  title="无法载入这个账号的笔记"
-                  description={errorMessage}
+      <Center axis="both" padding={6} minHeight="100dvh">
+        <VStack gap={4} maxWidth="34rem" hAlign="stretch">
+          {errorMessage ? (
+            <>
+              <Banner
+                status="error"
+                title="无法载入笔记"
+                description={errorMessage}
+              />
+              <HStack gap={2} wrap="wrap">
+                <Button
+                  label="重新加载"
+                  variant="primary"
+                  onClick={() => {
+                    setError(null);
+                    setLoadAttempt((attempt) => attempt + 1);
+                  }}
                 />
-                <HStack gap={2} wrap="wrap">
-                  <Button
-                    label="重新检查"
-                    variant="primary"
-                    onClick={() => {
-                      setError(null);
-                      setAccountReady(false);
-                      setBindAttempt((attempt) => attempt + 1);
-                    }}
-                  />
-                  <Button
-                    label="退出登录"
-                    variant="secondary"
-                    onClick={requestSignOut}
-                  />
-                </HStack>
-              </>
-            ) : (
-              <VStack gap={3} hAlign="center" paddingBlock={8}>
-                <Spinner size="lg" label="正在准备笔记空间" />
-                <Heading level={1}>正在准备你的笔记空间</Heading>
-                <Text type="supporting" justify="center">
-                  正在隔离本机的账号数据，随后会自动同步云端笔记。
-                </Text>
-              </VStack>
-            )}
-          </VStack>
-        </Center>
-        {ownerConflictDialog}
-        {signOutDialog}
-      </>
+                <Button
+                  label="退出登录"
+                  variant="secondary"
+                  isLoading={isSigningOut}
+                  onClick={() => void signOutNow()}
+                />
+              </HStack>
+            </>
+          ) : (
+            <VStack gap={3} hAlign="center" paddingBlock={8}>
+              <Spinner size="lg" label="正在载入笔记" />
+              <Heading level={1}>正在载入你的笔记</Heading>
+            </VStack>
+          )}
+        </VStack>
+      </Center>
     );
   }
 
@@ -911,7 +602,7 @@ export function NotesWorkspace({
             ? "换一个关键词，或清空搜索继续浏览。"
             : selectedTagName
               ? "新建一篇笔记，或从其他笔记里添加这个标签。"
-              : "新建一篇笔记，或在左侧选择已有笔记。内容会先保存在本机，联网后再同步。"
+              : "新建一篇笔记，或在左侧选择已有笔记。编辑后点击“保存”即可写入云端。"
         }
         actions={
           <HStack gap={2} wrap="wrap" hAlign="center">
@@ -944,11 +635,9 @@ export function NotesWorkspace({
           <AppTopNav
             accountName={accountName}
             accountEmail={accountEmail}
-            status={status}
-            pendingCount={pendingCount}
             isNarrow={isNarrow}
-            onSync={() => void handleSync()}
-            onSignOut={requestSignOut}
+            onRefresh={() => void refreshAll()}
+            onSignOut={() => void signOutNow()}
           />
         }
         sideNav={
@@ -1043,8 +732,6 @@ export function NotesWorkspace({
         }}
       />
 
-      {signOutDialog}
-
       <AlertDialog
         isOpen={noteToDelete !== null}
         onOpenChange={(open) => {
@@ -1077,7 +764,7 @@ export function NotesWorkspace({
           if (!open) setNoteToPurge(null);
         }}
         title={`永久删除笔记“${noteToPurge?.title.trim() || "无标题"}”？`}
-        description="永久删除会同步到所有设备，笔记内容将无法恢复。"
+        description="笔记内容将无法恢复。"
         actionLabel="永久删除"
         cancelLabel="取消"
         isActionLoading={isPurgingNote}
@@ -1088,7 +775,7 @@ export function NotesWorkspace({
         isOpen={isEmptyTrashOpen}
         onOpenChange={setIsEmptyTrashOpen}
         title="清空回收站？"
-        description="回收站中的所有笔记都会永久删除，并同步到所有设备。此操作无法撤销。"
+        description="回收站中的所有笔记都会永久删除。此操作无法撤销。"
         actionLabel="清空回收站"
         cancelLabel="取消"
         isActionLoading={isEmptyingTrash}

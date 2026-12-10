@@ -27,8 +27,6 @@
     "@stylexjs/stylex": "^0.19.2",
     "@uiw/react-codemirror": "^4.25.14",
     "better-auth": "^1.7.30",
-    "dexie": "^4.4.7",
-    "dexie-react-hooks": "^4.4.0",
     "drizzle-orm": "^0.45.4",
     "katex": "^0.19.1",
     "lucide-react": "^1.89.0",
@@ -38,10 +36,6 @@
     "react-dom": "19.3.1",
     "react-hook-form": "^7.93.0",
     "react-katex": "^3.1.0",
-    "rxjs": "^7.8.2",
-    "y-codemirror.next": "^0.3.6",
-    "y-protocols": "^1.0.7",
-    "yjs": "^13.6.33",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
@@ -58,5 +52,12 @@
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^4.1.12"
+  },
+  "allowScripts": {
+    "@astryxdesign/cli@0.7.22": true,
+    "@astryxdesign/core@0.7.22": true,
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true
   }
 }

@@ -1,0 +1,48 @@
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number,
+  ) {
+    super(messageFor(code));
+  }
+}
+
+const MESSAGES: Record<string, string> = {
+  duplicate_name: "名称已存在，请换一个名字。",
+  folder_not_found: "目标文件夹不存在，请重新选择。",
+  tag_not_found: "标签不存在或已被删除。",
+  note_not_found: "笔记不存在或已被删除。",
+  note_deleted: "这篇笔记已被移入回收站，无法保存。",
+  not_in_trash: "只有回收站中的笔记可以永久删除。",
+  default_folder: "默认空间不能修改或删除。",
+  forbidden: "没有权限执行这个操作。",
+};
+
+function messageFor(code: string) {
+  return MESSAGES[code] ?? "操作失败，请重试。";
+}
+
+export async function apiRequest<T = void>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const response = await fetch(path, {
+    method: init.method ?? "GET",
+    headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    cache: "no-store",
+  });
+
+  if (response.status === 401) {
+    window.location.assign("/login");
+    throw new ApiError("unauthorized", 401);
+  }
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new ApiError(data?.error ?? "server_error", response.status);
+  }
+
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}

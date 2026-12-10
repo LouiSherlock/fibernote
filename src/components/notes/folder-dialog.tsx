@@ -8,12 +8,12 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { LocalFolder } from "@/lib/local-db";
+import type { Folder } from "@/lib/workspace-types";
 import { createFolder, renameFolder } from "@/lib/folder-store";
 
 interface FolderDialogProps {
   isOpen: boolean;
-  folder: LocalFolder | null;
+  folder: Folder | null;
   onOpenChange: (isOpen: boolean) => void;
   onSaved: (message: string, folderId: string) => void;
 }

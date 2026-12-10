@@ -1,10 +1,9 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { user } from "@/db/auth-schema";
-import { noteMembers, notes } from "@/db/schema";
+import { noteMembers } from "@/db/schema";
 import { db } from "@/lib/db";
 import { requireNoteAccess } from "@/lib/note-access";
-import { nextSyncSeq } from "@/lib/sync-seq";
 
 const noteIdSchema = z.string().uuid();
 const inviteSchema = z.object({
@@ -82,32 +81,25 @@ export async function POST(request: Request, { params }: RouteParams) {
   }
 
   const now = new Date();
-  await db.transaction(async (tx) => {
-    await tx
-      .insert(noteMembers)
-      .values({
-        noteId: id,
-        userId: target.id,
+  await db
+    .insert(noteMembers)
+    .values({
+      noteId: id,
+      userId: target.id,
+      role: parsed.data.role,
+      invitedBy: access.user.id,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [noteMembers.noteId, noteMembers.userId],
+      set: {
         role: parsed.data.role,
         invitedBy: access.user.id,
-        createdAt: now,
+        revokedAt: null,
         updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [noteMembers.noteId, noteMembers.userId],
-        set: {
-          role: parsed.data.role,
-          invitedBy: access.user.id,
-          revokedAt: null,
-          updatedAt: now,
-        },
-      });
-    const seq = await nextSyncSeq(tx);
-    await tx
-      .update(notes)
-      .set({ seq })
-      .where(eq(notes.id, id));
-  });
+      },
+    });
 
   return Response.json({
     member: { ...target, role: parsed.data.role },

@@ -1,10 +1,11 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
-import { localDb, type LocalFolder, type LocalNote } from "@/lib/local-db";
+import { useMemo } from "react";
+import { useWorkspace } from "@/lib/workspace-store";
+import type { Folder, Note, Tag } from "@/lib/workspace-types";
 
 export interface NotesQuery {
-  notes: LocalNote[];
+  notes: Note[];
   isLoading: boolean;
 }
 
@@ -14,57 +15,54 @@ export function useNotesQuery(
   tagId: string | null = null,
   isTrash = false,
 ): NotesQuery {
-  const result = useLiveQuery(async () => {
-    const query = search.trim().toLowerCase();
-    const notes = await localDb.notes.orderBy("updatedAt").reverse().toArray();
-    return notes.filter(
-      (note) =>
-        Boolean(note.deletedAt) === isTrash &&
-        (!isTrash || !note.purgePending) &&
-        (!isTrash ||
-          !note.accessRole ||
-          note.accessRole === "owner") &&
-        (isTrash || !folderId || note.folderId === folderId) &&
-        (!tagId || note.tagIds.includes(tagId)) &&
-        (!query ||
-          note.title.toLowerCase().includes(query) ||
-          note.content.toLowerCase().includes(query)),
-    );
-  }, [search, folderId, tagId, isTrash]);
+  const allNotes = useWorkspace((state) => state.notes);
+  const isLoaded = useWorkspace((state) => state.isLoaded);
 
-  return { notes: result ?? [], isLoading: result === undefined };
+  const notes = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return allNotes
+      .filter(
+        (note) =>
+          Boolean(note.deletedAt) === isTrash &&
+          (!isTrash || note.accessRole === "owner") &&
+          (isTrash || !folderId || note.folderId === folderId) &&
+          (!tagId || note.tagIds.includes(tagId)) &&
+          (!query ||
+            note.title.toLowerCase().includes(query) ||
+            note.content.toLowerCase().includes(query)),
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [allNotes, search, folderId, tagId, isTrash]);
+
+  return { notes, isLoading: !isLoaded };
 }
 
-export function useFolders(): LocalFolder[] {
-  return (
-    useLiveQuery(async () => {
-      const folders = await localDb.folders.toArray();
-      return folders
-        .filter((folder) => !folder.deletedAt)
-        .sort(
-          (a, b) =>
-            Number(b.isDefault) - Number(a.isDefault) ||
-            a.name.localeCompare(b.name, "zh-CN"),
-        );
-    }, []) ?? []
+export function useFolders(): Folder[] {
+  const folders = useWorkspace((state) => state.folders);
+  return useMemo(
+    () =>
+      [...folders].sort(
+        (a, b) =>
+          Number(b.isDefault) - Number(a.isDefault) ||
+          a.name.localeCompare(b.name, "zh-CN"),
+      ),
+    [folders],
   );
 }
 
 export function useNote(id: string | null) {
-  return useLiveQuery(
-    () => (id ? localDb.notes.get(id) : undefined),
-    [id],
+  const notes = useWorkspace((state) => state.notes);
+  return useMemo(
+    () => (id ? notes.find((note) => note.id === id) : undefined),
+    [notes, id],
   );
 }
 
-export function useTags() {
-  return (
-    useLiveQuery(async () => {
-      const tags = await localDb.tags.orderBy("name").toArray();
-      return tags
-        .filter((tag) => !tag.deletedAt)
-        .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
-    }, []) ?? []
+export function useTags(): Tag[] {
+  const tags = useWorkspace((state) => state.tags);
+  return useMemo(
+    () => [...tags].sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
+    [tags],
   );
 }
 
@@ -77,20 +75,17 @@ export interface NoteStats {
 }
 
 export function useNoteStats(): NoteStats {
-  const result = useLiveQuery(async () => {
-    const notes = await localDb.notes.toArray();
+  const notes = useWorkspace((state) => state.notes);
+  const isLoaded = useWorkspace((state) => state.isLoaded);
+
+  return useMemo(() => {
     const tagCounts: Record<string, number> = {};
     const folderCounts: Record<string, number> = {};
     let total = 0;
     let trashTotal = 0;
     for (const note of notes) {
       if (note.deletedAt) {
-        if (
-          !note.purgePending &&
-          (!note.accessRole || note.accessRole === "owner")
-        ) {
-          trashTotal += 1;
-        }
+        if (note.accessRole === "owner") trashTotal += 1;
         continue;
       }
       total += 1;
@@ -99,18 +94,6 @@ export function useNoteStats(): NoteStats {
         tagCounts[tagId] = (tagCounts[tagId] ?? 0) + 1;
       }
     }
-    return { total, trashTotal, folderCounts, tagCounts };
-  }, []);
-
-  return {
-    total: result?.total ?? 0,
-    trashTotal: result?.trashTotal ?? 0,
-    folderCounts: result?.folderCounts ?? {},
-    tagCounts: result?.tagCounts ?? {},
-    isLoading: result === undefined,
-  };
-}
-
-export function usePendingCount() {
-  return useLiveQuery(() => localDb.outbox.count(), []) ?? 0;
+    return { total, trashTotal, folderCounts, tagCounts, isLoading: !isLoaded };
+  }, [notes, isLoaded]);
 }

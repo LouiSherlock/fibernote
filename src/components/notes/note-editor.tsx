@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
+import { redo, undo } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
-import { yCollab } from "y-codemirror.next";
 import {
   Bold,
   Code2,
@@ -22,7 +22,7 @@ import {
   Undo2,
   Workflow,
 } from "lucide-react";
-import { tags } from "@lezer/highlight";
+import { tags as highlightTags } from "@lezer/highlight";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -46,25 +46,15 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useNote, useTags } from "@/hooks/use-notes";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
-import { localDb, type LocalTag } from "@/lib/local-db";
-import {
-  forgetNoteDocument,
-  openNoteDocument,
-  releaseNoteDocument,
-  type DocumentSyncStatus,
-  type NoteDocumentSession,
-} from "@/lib/note-document";
 import { deleteNote, saveNote } from "@/lib/note-store";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
-import { registerSaveFlush } from "@/lib/save-bus";
 import { useUi } from "@/lib/ui-store";
+import type { Note, NoteRole, Tag } from "@/lib/workspace-types";
 import {
   noteMarkdownComponents,
   noteMarkdownPlugins,
 } from "./note-markdown";
 import { ShareDialog } from "./share-dialog";
-
-const SAVE_DEBOUNCE_MS = 1500;
 
 interface MarkdownSnippet {
   prefix: string;
@@ -72,6 +62,26 @@ interface MarkdownSnippet {
   placeholder: string;
   mode?: "wrap" | "line" | "block";
 }
+
+interface ToolbarSnippet extends MarkdownSnippet {
+  label: string;
+  icon: typeof Bold;
+}
+
+const TOOLBAR_SNIPPETS: ToolbarSnippet[] = [
+  { label: "一级标题", icon: Heading1, prefix: "# ", suffix: "", placeholder: "标题", mode: "line" },
+  { label: "粗体", icon: Bold, prefix: "**", suffix: "**", placeholder: "粗体文字" },
+  { label: "斜体", icon: Italic, prefix: "*", suffix: "*", placeholder: "斜体文字" },
+  { label: "删除线", icon: Strikethrough, prefix: "~~", suffix: "~~", placeholder: "删除线文字" },
+  { label: "无序列表", icon: List, prefix: "- ", suffix: "", placeholder: "列表项", mode: "line" },
+  { label: "有序列表", icon: ListOrdered, prefix: "1. ", suffix: "", placeholder: "列表项", mode: "line" },
+  { label: "引用", icon: Quote, prefix: "> ", suffix: "", placeholder: "引用文字", mode: "line" },
+  { label: "代码块", icon: Code2, prefix: "```text\n", suffix: "\n```", placeholder: "代码", mode: "block" },
+  { label: "插入链接", icon: Link2, prefix: "[", suffix: "](https://)", placeholder: "链接文字" },
+  { label: "行内数学公式", icon: Sigma, prefix: "$", suffix: "$", placeholder: "x^2 + y^2 = z^2" },
+  { label: "块级数学公式", icon: SquareRadical, prefix: "$$\n", suffix: "\n$$", placeholder: "\\sum_{i=1}^{n} x_i", mode: "block" },
+  { label: "Mermaid 流程图", icon: Workflow, prefix: "```mermaid\n", suffix: "\n```", placeholder: "flowchart TD\n  A[开始] --> B[结束]", mode: "block" },
+];
 
 function applyMarkdownSnippet(view: EditorView, snippet: MarkdownSnippet) {
   const { from, to } = view.state.selection.main;
@@ -123,26 +133,26 @@ function applyMarkdownSnippet(view: EditorView, snippet: MarkdownSnippet) {
 }
 
 const noteHighlightStyle = HighlightStyle.define([
-  { tag: tags.heading, color: "var(--color-text-primary)", fontWeight: "700" },
-  { tag: tags.strong, color: "var(--color-text-primary)", fontWeight: "700" },
-  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: highlightTags.heading, color: "var(--color-text-primary)", fontWeight: "700" },
+  { tag: highlightTags.strong, color: "var(--color-text-primary)", fontWeight: "700" },
+  { tag: highlightTags.emphasis, fontStyle: "italic" },
   {
-    tag: tags.strikethrough,
+    tag: highlightTags.strikethrough,
     textDecoration: "line-through",
     color: "var(--color-text-secondary)",
   },
-  { tag: tags.link, color: "var(--color-text-accent)" },
-  { tag: tags.url, color: "var(--color-text-accent)" },
+  { tag: highlightTags.link, color: "var(--color-text-accent)" },
+  { tag: highlightTags.url, color: "var(--color-text-accent)" },
   {
-    tag: tags.monospace,
+    tag: highlightTags.monospace,
     color: "var(--color-text-secondary)",
     fontFamily: "var(--font-family-body)",
   },
   {
-    tag: [tags.meta, tags.processingInstruction, tags.punctuation],
+    tag: [highlightTags.meta, highlightTags.processingInstruction, highlightTags.punctuation],
     color: "var(--color-text-secondary)",
   },
-  { tag: tags.quote, color: "var(--color-text-secondary)" },
+  { tag: highlightTags.quote, color: "var(--color-text-secondary)" },
 ]);
 
 const markdownExtensions = [
@@ -153,39 +163,35 @@ const markdownExtensions = [
 const editorSetup = {
   lineNumbers: false,
   foldGutter: false,
-  history: false,
-  historyKeymap: false,
   highlightActiveLine: false,
   highlightActiveLineGutter: false,
   bracketMatching: true,
   syntaxHighlighting: false,
 } as const;
 
-type SaveState =
-  | "pending"
-  | "saving"
-  | "saved"
-  | "error"
-  | "offline"
-  | "loading";
-
 interface NoteDraft {
   title: string;
+  content: string;
   tagIds: string[];
 }
 
-const EMPTY_DRAFT: NoteDraft = { title: "", tagIds: [] };
+const EMPTY_DRAFT: NoteDraft = { title: "", content: "", tagIds: [] };
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "无法保存笔记，请重试。";
+function draftFrom(note: Note): NoteDraft {
+  return { title: note.title, content: note.content, tagIds: note.tagIds };
 }
 
 function sameDraft(a: NoteDraft, b: NoteDraft) {
   return (
     a.title === b.title &&
+    a.content === b.content &&
     a.tagIds.length === b.tagIds.length &&
     a.tagIds.every((id, index) => id === b.tagIds[index])
   );
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "无法保存笔记，请重试。";
 }
 
 interface NoteEditorProps {
@@ -205,276 +211,123 @@ export function NoteEditor({
   const tags = useTags();
   const select = useUi((state) => state.select);
   const setError = useUi((state) => state.setError);
+  const setUnsavedChanges = useUi((state) => state.setUnsavedChanges);
   const toast = useToast();
 
-  // The draft only exists while the local edit differs from the stored note.
-  // When it is null, the editor reads straight from IndexedDB, so a pull from
-  // another device becomes visible without a state-syncing effect.
-  const [draft, setDraft] = useState<NoteDraft | null>(null);
-  const draftRef = useRef<NoteDraft | null>(null);
+  const [draft, setDraft] = useState<NoteDraft | null>(() =>
+    note ? draftFrom(note) : null,
+  );
+  const [saved, setSaved] = useState<NoteDraft | null>(() =>
+    note ? draftFrom(note) : null,
+  );
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [isPreview, setIsPreview] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [savedAt, setSavedAt] = useState<string | null>(null);
-  const [historyDepth, setHistoryDepth] = useState({ undo: 0, redo: 0 });
-  const editorViewRef = useRef<EditorView | null>(null);
-  const discardOnUnmount = useRef(false);
-
-  const [session, setSession] = useState<NoteDocumentSession | null>(null);
-  const sessionRef = useRef<NoteDocumentSession | null>(null);
-  const [editorInitialText, setEditorInitialText] = useState("");
-  const [documentText, setDocumentText] = useState("");
-  const [documentStatus, setDocumentStatus] =
-    useState<DocumentSyncStatus>("loading");
-  const [documentError, setDocumentError] = useState<string | null>(null);
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const initialContentRef = useRef<string | null>(null);
-  const noteId = note?.id ?? null;
+  const editorViewRef = useRef<EditorView | null>(null);
 
   useEffect(() => {
-    if (note && initialContentRef.current === null) {
-      initialContentRef.current = note.content;
-    }
-  }, [note]);
+    if (!note || draft) return;
+    const initial = draftFrom(note);
+    setDraft(initial);
+    setSaved(initial);
+  }, [note, draft]);
 
-  const stored = useMemo<NoteDraft>(
-    () =>
-      note
-        ? {
-            title: note.title,
-            tagIds: note.tagIds,
-          }
-        : EMPTY_DRAFT,
-    [note],
-  );
-  const storedRef = useRef<NoteDraft>(stored);
-  useEffect(() => {
-    storedRef.current = stored;
-  }, [stored]);
-  const value = draft ?? stored;
-  const accessRole =
-    note?.accessRole ??
-    (note?.ownerId && note.ownerId !== accountId ? "viewer" : "owner");
+  const value = draft ?? (note ? draftFrom(note) : EMPTY_DRAFT);
+  const accessRole: NoteRole =
+    note?.accessRole ?? (note?.ownerId && note.ownerId !== accountId ? "viewer" : "owner");
   const isOwner = accessRole === "owner";
-  const canEditMeta = accessRole !== "viewer";
-  const canEditBody = accessRole !== "viewer";
-  const visibleContent = session ? documentText : (note?.content ?? "");
+  const canEdit = accessRole !== "viewer";
+  const isDirty = draft !== null && saved !== null && !sameDraft(draft, saved);
   const previewContent = useMemo(
-    () => normalizeMathDelimiters(visibleContent),
-    [visibleContent],
-  );
-  const editorExtensions = useMemo(() => {
-    if (!session) return markdownExtensions;
-    return [
-      ...markdownExtensions,
-      yCollab(session.text, session.awareness, {
-        undoManager: session.undoManager,
-      }),
-    ];
-  }, [session]);
-
-  const syncHistoryDepth = useCallback(() => {
-    const undoManager = sessionRef.current?.undoManager;
-    if (!undoManager) return;
-    setHistoryDepth({
-      undo: undoManager.undoStack.length,
-      redo: undoManager.redoStack.length,
-    });
-  }, []);
-
-  const handleEditorCreate = useCallback(
-    (view: EditorView) => {
-      editorViewRef.current = view;
-      syncHistoryDepth();
-    },
-    [syncHistoryDepth],
+    () => normalizeMathDelimiters(value.content),
+    [value.content],
   );
 
-  const handleEditorChange = useCallback(() => {
-    syncHistoryDepth();
-  }, [syncHistoryDepth]);
-
-  // The Yjs document is opened once per editor mount. It is loaded from
-  // IndexedDB first and then reconciled with the HTTP snapshot.
   useEffect(() => {
-    if (!noteId || initialContentRef.current === null) return;
-    let cancelled = false;
-    let openedSession: NoteDocumentSession | null = null;
+    setUnsavedChanges(isDirty);
+  }, [isDirty, setUnsavedChanges]);
 
-    void openNoteDocument(id, initialContentRef.current).then((result) => {
-      if (cancelled) {
-        if (result.status === "ready") releaseNoteDocument(result.session);
-        return;
-      }
-      if (result.status === "needs-network") {
-        setDocumentStatus("offline");
-        setDocumentError("首次打开这篇笔记需要联网建立文档，之后即可离线编辑。");
-        return;
-      }
-      if (result.status === "denied") {
-        setDocumentStatus("error");
-        setDocumentError(result.message);
-        return;
-      }
-      openedSession = result.session;
-      sessionRef.current = result.session;
-      setSession(result.session);
-      setEditorInitialText(result.session.text.toString());
-      setDocumentText(result.session.text.toString());
-      setDocumentStatus(result.session.status$.value);
-      setDocumentError(null);
-    }).catch((error: unknown) => {
-      if (cancelled) return;
-      setDocumentStatus("error");
-      setDocumentError(errorMessage(error));
-    });
-
-    return () => {
-      cancelled = true;
-      sessionRef.current = null;
-      if (openedSession) releaseNoteDocument(openedSession);
-    };
-  }, [id, noteId]);
+  useEffect(() => () => setUnsavedChanges(false), [setUnsavedChanges]);
 
   useEffect(() => {
-    if (!session) return;
-    const textSubscription = session.text$.subscribe(setDocumentText);
-    const statusSubscription = session.status$.subscribe(setDocumentStatus);
-    return () => {
-      textSubscription.unsubscribe();
-      statusSubscription.unsubscribe();
-    };
-  }, [session]);
-
-  function applyDraft(next: NoteDraft) {
-    if (note && sameDraft(next, stored)) {
-      draftRef.current = null;
-      setDraft(null);
-      setSaveState("saved");
-      return;
+    if (!isDirty) return;
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
     }
-    draftRef.current = next;
-    setDraft(next);
-    setSaveState("pending");
-    setError(null);
-  }
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [isDirty]);
 
   function updateDraft(patch: Partial<NoteDraft>) {
-    applyDraft({ ...(draftRef.current ?? stored), ...patch });
+    setDraft((current) => ({ ...(current ?? value), ...patch }));
   }
 
-  const persist = useCallback(
-    async (snapshot: NoteDraft) => {
-      setSaveState("saving");
-      try {
-        await saveNote({
-          id,
-          title: snapshot.title,
-          tagIds: snapshot.tagIds,
-        });
-        setSavedAt(new Date().toISOString());
-        setError(null);
-        if (draftRef.current && sameDraft(draftRef.current, snapshot)) {
-          draftRef.current = null;
-          setDraft(null);
-          setSaveState("saved");
-        } else {
-          setSaveState("pending");
-        }
-      } catch (error) {
-        setSaveState("error");
-        setError(errorMessage(error));
-      }
-    },
-    [id, setError],
-  );
+  const save = useCallback(async () => {
+    if (!draft || !saved || !canEdit || isSaving || sameDraft(draft, saved)) {
+      return;
+    }
+    const snapshot = draft;
+    setIsSaving(true);
+    try {
+      await saveNote({
+        id,
+        title: snapshot.title,
+        content: snapshot.content,
+        tagIds: snapshot.tagIds,
+      });
+      setSaved(snapshot);
+      setSavedAt(new Date().toISOString());
+      setError(null);
+      toast({ body: "笔记已保存。" });
+    } catch (error) {
+      setError(errorMessage(error));
+      toast({ body: "保存失败，请重试。", type: "error" });
+    } finally {
+      setIsSaving(false);
+    }
+  }, [draft, saved, canEdit, isSaving, id, setError, toast]);
 
   useEffect(() => {
-    if (!draft) return;
-    const snapshot = draft;
-    if (noteId && sameDraft(snapshot, storedRef.current)) return;
-
-    const timeoutId = window.setTimeout(() => {
-      const latestDraft = draftRef.current;
-      if (!latestDraft) return;
-      void persist(latestDraft);
-    }, SAVE_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [draft, noteId, persist]);
-
-  // The top-nav Save button asks the editor to commit a draft that is still in
-  // the debounce window before syncing.
-  useEffect(
-    () =>
-      registerSaveFlush(async () => {
-        const snapshot = draftRef.current;
-        if (snapshot) await persist(snapshot);
-        await sessionRef.current?.flush();
-      }),
-    [persist],
-  );
-
-  // A note closed inside the debounce window still saves its metadata. A note
-  // removed from the list (or another device) is skipped so the editor cannot
-  // resurrect it. Body content lives in the Yjs session and is persisted there.
-  useEffect(
-    () => () => {
-      if (discardOnUnmount.current) return;
-      const latestDraft = draftRef.current;
-      if (!latestDraft) return;
-      void localDb.notes
-        .get(id)
-        .then((existing) => {
-          if (!existing || existing.deletedAt) return;
-          return saveNote({
-            id,
-            title: latestDraft.title,
-            tagIds: latestDraft.tagIds,
-          });
-        })
-        .catch((error: unknown) => {
-          setError(errorMessage(error));
-        });
-    },
-    [id, setError],
-  );
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void save();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [save]);
 
   if (!note) {
     return (
       <VStack padding={8} gap={2}>
         <Text type="large">正在打开笔记…</Text>
-        <Text type="supporting">笔记保存在本机，可离线继续编辑。</Text>
       </VStack>
     );
   }
 
-  function toggleTag(tag: LocalTag) {
-    if (!canEditMeta) return;
-    const current = draftRef.current ?? stored;
+  function toggleTag(tag: Tag) {
+    if (!canEdit) return;
     updateDraft({
-      tagIds: current.tagIds.includes(tag.id)
-        ? current.tagIds.filter((tagId) => tagId !== tag.id)
-        : [...current.tagIds, tag.id],
+      tagIds: value.tagIds.includes(tag.id)
+        ? value.tagIds.filter((tagId) => tagId !== tag.id)
+        : [...value.tagIds, tag.id],
     });
   }
 
   async function removeNote() {
     setIsDeleting(true);
     try {
-      discardOnUnmount.current = true;
-      const currentSession = sessionRef.current;
-      sessionRef.current = null;
-      setSession(null);
-      if (currentSession) forgetNoteDocument(currentSession);
       await deleteNote(id);
+      setUnsavedChanges(false);
       setIsDeleteOpen(false);
       select(null);
       setError(null);
       toast({ body: "笔记已移入回收站。" });
     } catch (error) {
-      discardOnUnmount.current = false;
       setError(errorMessage(error));
       toast({ body: "删除笔记失败，请重试。", type: "error" });
     } finally {
@@ -484,7 +337,7 @@ export function NoteEditor({
 
   async function copyMarkdown() {
     try {
-      await navigator.clipboard.writeText(visibleContent);
+      await navigator.clipboard.writeText(value.content);
       toast({ body: "已复制笔记的 Markdown 内容。" });
     } catch {
       toast({ body: "复制失败，请检查浏览器权限。", type: "error" });
@@ -493,28 +346,19 @@ export function NoteEditor({
 
   function exportMarkdown() {
     try {
-      exportNoteAsMarkdown({ title: value.title, content: visibleContent });
+      exportNoteAsMarkdown({ title: value.title, content: value.content });
       toast({ body: "已导出 Markdown 文件。" });
     } catch {
       toast({ body: "导出失败，请重试。", type: "error" });
     }
   }
 
-  function retrySave() {
-    if (draftRef.current) {
-      setSaveState("pending");
-      setDraft({ ...draftRef.current });
-    }
-    void sessionRef.current?.flush();
-  }
-
   function runHistoryCommand(command: "undo" | "redo") {
-    const undoManager = sessionRef.current?.undoManager;
-    if (!undoManager) return;
-    if (command === "undo") undoManager.undo();
-    else undoManager.redo();
-    syncHistoryDepth();
-    editorViewRef.current?.focus();
+    const view = editorViewRef.current;
+    if (!view) return;
+    if (command === "undo") undo(view);
+    else redo(view);
+    view.focus();
   }
 
   function insertSnippet(snippet: MarkdownSnippet) {
@@ -522,33 +366,11 @@ export function NoteEditor({
     if (view) applyMarkdownSnippet(view, snippet);
   }
 
-  const effectiveSaveState: SaveState =
-    documentStatus === "loading"
-      ? "loading"
-      : documentError
-        ? "error"
-        : documentStatus === "error" || saveState === "error"
-          ? "error"
-          : documentStatus === "saving" || saveState === "saving"
-            ? "saving"
-            : documentStatus === "dirty" || saveState === "pending"
-              ? "pending"
-              : documentStatus === "offline"
-                ? "offline"
-                : "saved";
-
-  const saveMeta =
-    effectiveSaveState === "loading"
-      ? { label: "正在载入文档…", variant: "accent" as const }
-      : effectiveSaveState === "pending"
-        ? { label: "有未保存的更改", variant: "neutral" as const }
-        : effectiveSaveState === "saving"
-          ? { label: "正在保存…", variant: "accent" as const }
-          : effectiveSaveState === "offline"
-            ? { label: "离线，稍后同步", variant: "neutral" as const }
-            : effectiveSaveState === "error"
-              ? { label: "保存失败", variant: "error" as const }
-              : { label: "已自动保存", variant: "success" as const };
+  const saveStatus = isSaving
+    ? { label: "正在保存…", variant: "accent" as const }
+    : isDirty
+      ? { label: "有未保存的更改", variant: "neutral" as const }
+      : { label: "已保存", variant: "success" as const };
 
   const lastUpdated =
     savedAt && savedAt > note.updatedAt ? savedAt : note.updatedAt;
@@ -589,6 +411,14 @@ export function NoteEditor({
                 <SegmentedControlItem value="edit" label="编辑" />
                 <SegmentedControlItem value="preview" label="预览" />
               </SegmentedControl>
+              <Button
+                label="保存"
+                variant="primary"
+                size="sm"
+                isLoading={isSaving}
+                isDisabled={!isDirty || !canEdit}
+                onClick={() => void save()}
+              />
               <MoreMenu
                 label="更多笔记操作"
                 size="sm"
@@ -613,11 +443,7 @@ export function NoteEditor({
                                     id: tag.id,
                                     label: tag.name,
                                     icon: value.tagIds.includes(tag.id) ? (
-                                      <Icon
-                                        icon="check"
-                                        color="accent"
-                                        size="sm"
-                                      />
+                                      <Icon icon="check" color="accent" size="sm" />
                                     ) : undefined,
                                     onClick: () => toggleTag(tag),
                                   })),
@@ -663,12 +489,10 @@ export function NoteEditor({
             label="笔记标题"
             isLabelHidden
             value={value.title}
-            onChange={(next) =>
-              updateDraft({ title: next.slice(0, 500) })
-            }
+            onChange={(next) => updateDraft({ title: next.slice(0, 500) })}
             placeholder="无标题笔记"
             size="lg"
-            isDisabled={!canEditMeta}
+            isDisabled={!canEdit}
           />
 
           <HStack gap={3} vAlign="center" wrap="wrap">
@@ -679,22 +503,14 @@ export function NoteEditor({
               size="sm"
             />
             <Text type="supporting" size="sm">
-              {visibleContent.trim().length.toLocaleString("zh-CN")} 字
+              {value.content.trim().length.toLocaleString("zh-CN")} 字
             </Text>
             <HStack gap={1} vAlign="center">
-              <StatusDot variant={saveMeta.variant} label={saveMeta.label} />
+              <StatusDot variant={saveStatus.variant} label={saveStatus.label} />
               <Text type="supporting" size="sm">
-                {saveMeta.label}
+                {saveStatus.label}
               </Text>
             </HStack>
-            {effectiveSaveState === "error" && (
-              <Button
-                label="重试"
-                variant="ghost"
-                size="sm"
-                onClick={retrySave}
-              />
-            )}
           </HStack>
         </VStack>
       </LayoutHeader>
@@ -707,7 +523,7 @@ export function NoteEditor({
         paddingBlock={4}
       >
         <VStack className="min-h-0 flex-1" height="100%" gap={0}>
-          {isPreview || !canEditBody ? null : (
+          {isPreview || !canEdit ? null : (
             <Toolbar
               label="Markdown 编辑工具栏"
               size="sm"
@@ -721,7 +537,6 @@ export function NoteEditor({
                     icon={<Icon icon={Undo2} color="inherit" />}
                     variant="ghost"
                     size="sm"
-                    isDisabled={historyDepth.undo === 0}
                     onClick={() => runHistoryCommand("undo")}
                   />
                   <IconButton
@@ -730,218 +545,39 @@ export function NoteEditor({
                     icon={<Icon icon={Redo2} color="inherit" />}
                     variant="ghost"
                     size="sm"
-                    isDisabled={historyDepth.redo === 0}
                     onClick={() => runHistoryCommand("redo")}
                   />
-                  <IconButton
-                    label="一级标题"
-                    tooltip="一级标题"
-                    icon={<Icon icon={Heading1} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "# ",
-                        suffix: "",
-                        placeholder: "标题",
-                        mode: "line",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="粗体"
-                    tooltip="粗体 (Ctrl+B)"
-                    icon={<Icon icon={Bold} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "**",
-                        suffix: "**",
-                        placeholder: "粗体文字",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="斜体"
-                    tooltip="斜体 (Ctrl+I)"
-                    icon={<Icon icon={Italic} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "*",
-                        suffix: "*",
-                        placeholder: "斜体文字",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="删除线"
-                    tooltip="删除线"
-                    icon={<Icon icon={Strikethrough} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "~~",
-                        suffix: "~~",
-                        placeholder: "删除线文字",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="无序列表"
-                    tooltip="无序列表"
-                    icon={<Icon icon={List} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "- ",
-                        suffix: "",
-                        placeholder: "列表项",
-                        mode: "line",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="有序列表"
-                    tooltip="有序列表"
-                    icon={<Icon icon={ListOrdered} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "1. ",
-                        suffix: "",
-                        placeholder: "列表项",
-                        mode: "line",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="引用"
-                    tooltip="引用"
-                    icon={<Icon icon={Quote} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "> ",
-                        suffix: "",
-                        placeholder: "引用文字",
-                        mode: "line",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="代码块"
-                    tooltip="代码块"
-                    icon={<Icon icon={Code2} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "```text\n",
-                        suffix: "\n```",
-                        placeholder: "代码",
-                        mode: "block",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="插入链接"
-                    tooltip="插入链接"
-                    icon={<Icon icon={Link2} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "[",
-                        suffix: "](https://)",
-                        placeholder: "链接文字",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="行内数学公式"
-                    tooltip="行内数学公式"
-                    icon={<Icon icon={Sigma} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "$",
-                        suffix: "$",
-                        placeholder: "x^2 + y^2 = z^2",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="块级数学公式"
-                    tooltip="块级数学公式"
-                    icon={<Icon icon={SquareRadical} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "$$\n",
-                        suffix: "\n$$",
-                        placeholder: "\\sum_{i=1}^{n} x_i",
-                        mode: "block",
-                      })
-                    }
-                  />
-                  <IconButton
-                    label="Mermaid 流程图"
-                    tooltip="Mermaid 流程图"
-                    icon={<Icon icon={Workflow} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      insertSnippet({
-                        prefix: "```mermaid\n",
-                        suffix: "\n```",
-                        placeholder: "flowchart TD\n  A[开始] --> B[结束]",
-                        mode: "block",
-                      })
-                    }
-                  />
+                  {TOOLBAR_SNIPPETS.map((snippet) => (
+                    <IconButton
+                      key={snippet.label}
+                      label={snippet.label}
+                      tooltip={snippet.label}
+                      icon={<Icon icon={snippet.icon} color="inherit" />}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => insertSnippet(snippet)}
+                    />
+                  ))}
                 </HStack>
               }
             />
           )}
 
-          {session ? (
+          {isPreview ? null : (
             <CodeMirror
               aria-label="笔记 Markdown 内容"
-              className={
-                isPreview ? "note-editor hidden" : "note-editor min-h-0 flex-1"
-              }
+              className="note-editor min-h-0 flex-1"
               height="100%"
-              value={editorInitialText}
-              extensions={editorExtensions}
-              editable={canEditBody}
+              value={value.content}
+              extensions={markdownExtensions}
+              editable={canEdit}
               basicSetup={editorSetup}
               placeholder="写点什么… 支持 Markdown、数学公式和 Mermaid"
-              onCreateEditor={handleEditorCreate}
-              onChange={handleEditorChange}
+              onCreateEditor={(view) => {
+                editorViewRef.current = view;
+              }}
+              onChange={(next) => updateDraft({ content: next })}
             />
-          ) : (
-            <VStack padding={6} gap={2} height="100%">
-              <Text type="large">
-                {documentError ??
-                  (documentStatus === "offline"
-                    ? "首次打开需要联网"
-                    : "正在载入笔记文档…")}
-              </Text>
-              <Text type="supporting">
-                {documentError
-                  ? "已有内容仍保存在本机，不会因为读取失败而丢失。"
-                  : "文档会在本机缓存，之后可以离线继续编辑。"}
-              </Text>
-            </VStack>
           )}
 
           {isPreview ? (

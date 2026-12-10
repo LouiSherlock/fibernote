@@ -3,7 +3,6 @@ import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { verifyUnlockToken } from "@/lib/share-link";
-import { createDocument, NOTE_TEXT_KEY } from "@/lib/yjs-document";
 
 const tokenSchema = z.string().min(10).max(128);
 
@@ -26,24 +25,16 @@ export async function GET(request: Request, { params }: RouteParams) {
       id: notes.id,
       title: notes.title,
       content: notes.content,
-      yjsState: notes.yjsState,
       shareMode: notes.shareMode,
-      shareToken: notes.shareToken,
       shareUpdatedAt: notes.shareUpdatedAt,
       deletedAt: notes.deletedAt,
-      purgedAt: notes.purgedAt,
       updatedAt: notes.updatedAt,
     })
     .from(notes)
     .where(eq(notes.shareToken, token))
     .limit(1);
 
-  if (
-    !note ||
-    note.shareMode === "off" ||
-    note.deletedAt ||
-    note.purgedAt
-  ) {
+  if (!note || note.shareMode === "off" || note.deletedAt) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 
@@ -64,14 +55,10 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
   }
 
-  const doc = createDocument(note.yjsState, note.content);
-  const content = doc.getText(NOTE_TEXT_KEY).toString();
-  doc.destroy();
-
   return Response.json(
     {
       title: note.title,
-      content,
+      content: note.content,
       updatedAt: note.updatedAt.toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } },

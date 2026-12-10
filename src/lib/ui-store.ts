@@ -1,41 +1,20 @@
 import { create } from "zustand";
 
-export type SyncStatus = "idle" | "syncing" | "error" | "offline";
-
 interface UiState {
   selectedId: string | null;
   selectedFolderId: string | null;
   selectedTagId: string | null;
   isTrashView: boolean;
   errorMessage: string | null;
+  hasUnsavedChanges: boolean;
   select: (id: string | null) => void;
   selectFolder: (id: string | null) => void;
   showTrash: () => void;
   filterByTag: (id: string | null) => void;
   setError: (message: string | null) => void;
+  setUnsavedChanges: (value: boolean) => void;
   reset: () => void;
 }
-
-interface SyncState {
-  status: SyncStatus;
-  lastSyncedAt: string | null;
-  lastError: string | null;
-  set: (status: SyncStatus, error?: string | null) => void;
-  markSynced: () => void;
-}
-
-export const useSyncStatus = create<SyncState>((set) => ({
-  status: "idle",
-  lastSyncedAt: null,
-  lastError: null,
-  set: (status, error = null) => set({ status, lastError: error }),
-  markSynced: () =>
-    set({
-      status: "idle",
-      lastSyncedAt: new Date().toISOString(),
-      lastError: null,
-    }),
-}));
 
 export const useUi = create<UiState>((set) => ({
   selectedId: null,
@@ -43,6 +22,7 @@ export const useUi = create<UiState>((set) => ({
   selectedTagId: null,
   isTrashView: false,
   errorMessage: null,
+  hasUnsavedChanges: false,
   select: (selectedId) => set({ selectedId }),
   selectFolder: (selectedFolderId) =>
     set({ selectedFolderId, selectedTagId: null, isTrashView: false }),
@@ -50,6 +30,7 @@ export const useUi = create<UiState>((set) => ({
   filterByTag: (selectedTagId) =>
     set({ selectedTagId, isTrashView: false }),
   setError: (errorMessage) => set({ errorMessage }),
+  setUnsavedChanges: (hasUnsavedChanges) => set({ hasUnsavedChanges }),
   reset: () =>
     set({
       selectedId: null,
@@ -57,5 +38,6 @@ export const useUi = create<UiState>((set) => ({
       selectedTagId: null,
       isTrashView: false,
       errorMessage: null,
+      hasUnsavedChanges: false,
     }),
 }));

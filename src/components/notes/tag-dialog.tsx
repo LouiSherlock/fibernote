@@ -8,12 +8,12 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { LocalTag } from "@/lib/local-db";
+import type { Tag } from "@/lib/workspace-types";
 import { createTag, saveTag } from "@/lib/tag-store";
 
 interface TagDialogProps {
   isOpen: boolean;
-  tag: LocalTag | null;
+  tag: Tag | null;
   onOpenChange: (isOpen: boolean) => void;
   onSaved: (message: string, tagId: string) => void;
 }

@@ -19,9 +19,9 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { LocalFolder, LocalNote } from "@/lib/local-db";
+import type { Folder, Note } from "@/lib/workspace-types";
 
-function excerpt(note: LocalNote) {
+function excerpt(note: Note) {
   const plain = note.content
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/[#>*_~`[\]()!-]/g, " ")
@@ -32,11 +32,11 @@ function excerpt(note: LocalNote) {
 }
 
 interface NotesListPanelProps {
-  notes: LocalNote[];
+  notes: Note[];
   isLoading: boolean;
   search: string;
   selectedId: string | null;
-  folders: LocalFolder[];
+  folders: Folder[];
   folderName: string;
   isTrashView: boolean;
   selectedTagName: string | null;
@@ -45,11 +45,11 @@ interface NotesListPanelProps {
   onSelect: (id: string) => void;
   onCreate: () => void;
   onClearFilter: () => void;
-  onExport: (note: LocalNote) => void;
-  onDelete: (note: LocalNote) => void;
-  onMoveNote: (note: LocalNote, folderId: string) => void;
-  onRestore: (note: LocalNote) => void;
-  onPermanentlyDelete: (note: LocalNote) => void;
+  onExport: (note: Note) => void;
+  onDelete: (note: Note) => void;
+  onMoveNote: (note: Note, folderId: string) => void;
+  onRestore: (note: Note) => void;
+  onPermanentlyDelete: (note: Note) => void;
   onEmptyTrash: () => void;
 }
 

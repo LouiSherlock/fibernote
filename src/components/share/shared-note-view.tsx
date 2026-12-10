@@ -51,7 +51,7 @@ export function SharedNoteView({ token }: { token: string }) {
 
   const loadDocument = useCallback(
     async (unlock?: string | null) => {
-      const response = await fetch(`/api/share/${token}/document`, {
+      const response = await fetch(`/api/share/${token}/content`, {
         cache: "no-store",
         headers: unlock ? { Authorization: `Bearer ${unlock}` } : undefined,
       });

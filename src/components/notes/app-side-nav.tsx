@@ -11,11 +11,11 @@ import {
 } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { LocalFolder, LocalTag } from "@/lib/local-db";
+import type { Folder, Tag } from "@/lib/workspace-types";
 
 interface AppSideNavProps {
-  folders: LocalFolder[];
-  tags: LocalTag[];
+  folders: Folder[];
+  tags: Tag[];
   selectedFolderId: string;
   isTrashView: boolean;
   selectedTagId: string | null;
@@ -25,12 +25,12 @@ interface AppSideNavProps {
   onSelectFolder: (folderId: string) => void;
   onShowTrash: () => void;
   onCreateFolder: () => void;
-  onRenameFolder: (folder: LocalFolder) => void;
-  onDeleteFolder: (folder: LocalFolder) => void;
+  onRenameFolder: (folder: Folder) => void;
+  onDeleteFolder: (folder: Folder) => void;
   onFilter: (tagId: string | null) => void;
   onCreateTag: () => void;
-  onRenameTag: (tag: LocalTag) => void;
-  onDeleteTag: (tag: LocalTag) => void;
+  onRenameTag: (tag: Tag) => void;
+  onDeleteTag: (tag: Tag) => void;
 }
 
 export function AppSideNav({
