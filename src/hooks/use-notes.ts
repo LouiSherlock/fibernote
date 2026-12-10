@@ -21,6 +21,9 @@ export function useNotesQuery(
       (note) =>
         Boolean(note.deletedAt) === isTrash &&
         (!isTrash || !note.purgePending) &&
+        (!isTrash ||
+          !note.accessRole ||
+          note.accessRole === "owner") &&
         (isTrash || !folderId || note.folderId === folderId) &&
         (!tagId || note.tagIds.includes(tagId)) &&
         (!query ||
@@ -82,7 +85,12 @@ export function useNoteStats(): NoteStats {
     let trashTotal = 0;
     for (const note of notes) {
       if (note.deletedAt) {
-        if (!note.purgePending) trashTotal += 1;
+        if (
+          !note.purgePending &&
+          (!note.accessRole || note.accessRole === "owner")
+        ) {
+          trashTotal += 1;
+        }
         continue;
       }
       total += 1;

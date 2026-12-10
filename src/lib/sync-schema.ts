@@ -81,29 +81,19 @@ export const syncOperationSchema = z.union([
 
 export const pushRequestSchema = z.object({
   deviceId: z.string().uuid(),
-  operations: z.array(syncOperationSchema).max(100),
-}).superRefine(({ operations }, context) => {
-  const seen = new Set<string>();
-  for (const [index, operation] of operations.entries()) {
-    const key =
-      operation.entity === "tag"
-        ? `tag:${operation.tagId}`
-        : operation.entity === "note"
-          ? `note:${operation.noteId}`
-          : `folder:${operation.folderId}`;
-    if (seen.has(key)) {
-      context.addIssue({
-        code: "custom",
-        message: "An entity can only appear once per push batch.",
-        path: ["operations", index],
-      });
-    }
-    seen.add(key);
-  }
+  operations: z.array(z.unknown()).max(100),
 });
+
+const noteAccessRoleSchema = z.enum([
+  "owner",
+  "editor",
+  "viewer",
+  "revoked",
+]);
 
 const serverNoteSchema = z.object({
   id: z.string().uuid(),
+  ownerId: z.string(),
   folderId: z.string().uuid(),
   title: z.string(),
   content: z.string(),
@@ -113,6 +103,7 @@ const serverNoteSchema = z.object({
   seq: z.number().int().min(1),
   deletedAt: z.string().datetime().nullable(),
   purgedAt: z.string().datetime().nullable(),
+  accessRole: noteAccessRoleSchema.optional(),
   updatedAt: z.string().datetime(),
 });
 
@@ -150,6 +141,8 @@ const opResultSchema = z.object({
       "default_folder",
       "not_deleted",
       "purged",
+      "invalid",
+      "forbidden",
     ])
     .optional(),
 });
@@ -177,8 +170,11 @@ export type NoteOperation = z.infer<typeof noteOperationSchema>;
 export type TagOperation = z.infer<typeof tagOperationSchema>;
 export type FolderOperation = z.infer<typeof folderOperationSchema>;
 
+export type NoteAccessRole = z.infer<typeof noteAccessRoleSchema>;
+
 export type ServerNote = {
   id: string;
+  ownerId: string;
   folderId: string;
   title: string;
   content: string;
@@ -188,6 +184,7 @@ export type ServerNote = {
   seq: number;
   deletedAt: string | null;
   purgedAt: string | null;
+  accessRole?: NoteAccessRole;
   updatedAt: string;
 };
 
@@ -224,7 +221,9 @@ export type OpResult = {
     | "duplicate_default"
     | "default_folder"
     | "not_deleted"
-    | "purged";
+    | "purged"
+    | "invalid"
+    | "forbidden";
 };
 
 export type PushResponse = { results: OpResult[] };

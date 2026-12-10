@@ -1,11 +1,13 @@
 import {
   bigint,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
   pgSequence,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -13,6 +15,15 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { user } from "./auth-schema";
+
+const bytea = customType<{
+  data: Uint8Array;
+  driverData: Buffer;
+}>({
+  dataType() {
+    return "bytea";
+  },
+});
 
 export const syncSeq = pgSequence("sync_seq");
 
@@ -68,6 +79,16 @@ export const notes = pgTable(
       .default(sql`nextval('sync_seq')`),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     purgedAt: timestamp("purged_at", { withTimezone: true }),
+    yjsState: bytea("yjs_state"),
+    documentVersion: integer("document_version").notNull().default(0),
+    shareMode: text("share_mode", {
+      enum: ["off", "public", "password"],
+    })
+      .notNull()
+      .default("off"),
+    shareToken: text("share_token"),
+    sharePasswordHash: text("share_password_hash"),
+    shareUpdatedAt: timestamp("share_updated_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -75,7 +96,10 @@ export const notes = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("notes_user_seq_idx").on(table.userId, table.seq)],
+  (table) => [
+    index("notes_user_seq_idx").on(table.userId, table.seq),
+    uniqueIndex("notes_share_token_idx").on(table.shareToken),
+  ],
 );
 
 export const tags = pgTable(
@@ -104,6 +128,33 @@ export const tags = pgTable(
     uniqueIndex("tags_user_active_name_idx")
       .on(table.userId, sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} is null`),
+  ],
+);
+
+export const noteMembers = pgTable(
+  "note_members",
+  {
+    noteId: uuid("note_id")
+      .notNull()
+      .references(() => notes.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["editor", "viewer"] }).notNull(),
+    invitedBy: text("invited_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.noteId, table.userId] }),
+    index("note_members_user_idx").on(table.userId, table.noteId),
   ],
 );
 

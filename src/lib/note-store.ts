@@ -59,7 +59,7 @@ export async function saveNote(input: {
   id: string;
   folderId?: string;
   title: string;
-  content: string;
+  content?: string;
   tagIds?: string[];
 }) {
   await localDb.transaction(
@@ -71,15 +71,28 @@ export async function saveNote(input: {
     localDb.outbox,
     async () => {
       const existing = await localDb.notes.get(input.id);
+      const ownerId = (await localDb.meta.get("ownerId"))?.value;
+      if (!ownerId) throw new Error("请先初始化默认空间。");
+      if (existing?.accessRole === "viewer") {
+        throw new Error("这篇共享笔记是只读的。");
+      }
+
+      const isShared = Boolean(
+        existing?.accessRole && existing.accessRole !== "owner",
+      );
       const defaultFolderId = (await localDb.meta.get("defaultFolderId"))?.value;
-      const folderId = input.folderId ?? existing?.folderId ?? defaultFolderId;
+      const folderId = isShared
+        ? existing!.folderId
+        : (input.folderId ?? existing?.folderId ?? defaultFolderId);
       if (!folderId) throw new Error("请先初始化默认空间。");
       const folder = await localDb.folders.get(folderId);
       if (!folder || folder.deletedAt) {
         throw new Error("目标文件夹不存在，请重新选择文件夹。");
       }
 
-      const requestedTagIds = input.tagIds ?? existing?.tagIds ?? [];
+      const requestedTagIds = isShared
+        ? existing!.tagIds
+        : (input.tagIds ?? existing?.tagIds ?? []);
 
       // A tag may have been deleted on another device while this note was
       // being edited. Saving a dangling tag id would make the server reject
@@ -92,9 +105,11 @@ export async function saveNote(input: {
 
       const note: LocalNote = {
         id: input.id,
+        ownerId: existing?.ownerId ?? ownerId,
+        accessRole: existing?.accessRole ?? "owner",
         folderId,
         title: input.title.slice(0, 500),
-        content: input.content.slice(0, 1_000_000),
+        content: (input.content ?? existing?.content ?? "").slice(0, 1_000_000),
         contentType: "markdown",
         tagIds,
         version: existing?.version ?? 0,
@@ -109,41 +124,52 @@ export async function saveNote(input: {
 }
 
 export async function deleteNote(id: string) {
-  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
-    const note = await localDb.notes.get(id);
-    if (!note || note.deletedAt) return;
+  await localDb.transaction(
+    "rw",
+    localDb.notes,
+    localDb.documents,
+    localDb.outbox,
+    async () => {
+      const note = await localDb.notes.get(id);
+      if (!note || note.deletedAt) return;
+      if (note.accessRole && note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以删除这篇共享笔记。");
+      }
 
-    const operations = await localDb.outbox
-      .where("noteId")
-      .equals(id)
-      .toArray();
-    const pending = operations.filter((operation) => operation.inFlight === 0);
-    if (pending.length > 0) {
-      await localDb.outbox.bulkDelete(
-        pending.map((operation) => operation.operationId),
+      const operations = await localDb.outbox
+        .where("noteId")
+        .equals(id)
+        .toArray();
+      const pending = operations.filter(
+        (operation) => operation.inFlight === 0,
       );
-    }
+      if (pending.length > 0) {
+        await localDb.outbox.bulkDelete(
+          pending.map((operation) => operation.operationId),
+        );
+      }
 
-    const now = new Date().toISOString();
-    if (
-      note.version === 0 &&
-      operations.every((operation) => operation.inFlight === 0)
-    ) {
+      const now = new Date().toISOString();
       await localDb.notes.update(id, { deletedAt: now, updatedAt: now });
-      return;
-    }
+      if (
+        note.version === 0 &&
+        operations.every((operation) => operation.inFlight === 0)
+      ) {
+        await localDb.documents.delete(id);
+        return;
+      }
 
-    await localDb.notes.update(id, { deletedAt: now, updatedAt: now });
-    await localDb.outbox.add({
-      operationId: crypto.randomUUID(),
-      entity: "note",
-      noteId: id,
-      action: "delete",
-      baseVersion: note.version,
-      createdAt: Date.now(),
-      inFlight: 0,
-    });
-  });
+      await localDb.outbox.add({
+        operationId: crypto.randomUUID(),
+        entity: "note",
+        noteId: id,
+        action: "delete",
+        baseVersion: note.version,
+        createdAt: Date.now(),
+        inFlight: 0,
+      });
+    },
+  );
   requestSync();
 }
 
@@ -158,6 +184,9 @@ export async function restoreNote(id: string) {
     async () => {
       const note = await localDb.notes.get(id);
       if (!note?.deletedAt) return;
+      if (note.accessRole && note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以恢复这篇共享笔记。");
+      }
 
       const operations = await localDb.outbox
         .where("noteId")
@@ -239,6 +268,7 @@ async function enqueueNotePurge(note: LocalNote) {
     note.version === 0 &&
     operations.every((operation) => operation.inFlight === 0)
   ) {
+    await localDb.documents.delete(note.id);
     await localDb.notes.delete(note.id);
     return;
   }
@@ -256,22 +286,39 @@ async function enqueueNotePurge(note: LocalNote) {
 }
 
 export async function permanentlyDeleteNote(id: string) {
-  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
-    const note = await localDb.notes.get(id);
-    if (!note?.deletedAt) throw new Error("只能永久删除回收站中的笔记。");
-    await enqueueNotePurge(note);
-  });
+  await localDb.transaction(
+    "rw",
+    localDb.notes,
+    localDb.documents,
+    localDb.outbox,
+    async () => {
+      const note = await localDb.notes.get(id);
+      if (!note?.deletedAt) throw new Error("只能永久删除回收站中的笔记。");
+      if (note.accessRole && note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以永久删除这篇共享笔记。");
+      }
+      await enqueueNotePurge(note);
+    },
+  );
   requestSync();
 }
 
 export async function emptyTrash() {
-  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
-    const trashedNotes = (await localDb.notes.toArray()).filter(
-      (note) => note.deletedAt,
-    );
-    for (const note of trashedNotes) {
-      await enqueueNotePurge(note);
-    }
-  });
+  await localDb.transaction(
+    "rw",
+    localDb.notes,
+    localDb.documents,
+    localDb.outbox,
+    async () => {
+      const trashedNotes = (await localDb.notes.toArray()).filter(
+        (note) =>
+          note.deletedAt &&
+          (!note.accessRole || note.accessRole === "owner"),
+      );
+      for (const note of trashedNotes) {
+        await enqueueNotePurge(note);
+      }
+    },
+  );
   requestSync();
 }

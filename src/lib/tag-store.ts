@@ -146,7 +146,9 @@ export async function deleteTag(id: string) {
           updatedAt: new Date().toISOString(),
         };
         await localDb.notes.put(updated);
-        await enqueueNoteUpsert(updated);
+        if (!note.accessRole || note.accessRole === "owner") {
+          await enqueueNoteUpsert(updated);
+        }
       }
 
       if (tag.version === 0 && operations.every((operation) => operation.inFlight === 0)) {

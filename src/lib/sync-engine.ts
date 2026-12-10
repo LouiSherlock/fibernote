@@ -1,7 +1,13 @@
+import { Subject, Subscription, catchError, concatMap, from, map, merge, of, switchMap, takeUntil, timer } from "rxjs";
 import { localDb, type LocalNote, type OutboxOp } from "@/lib/local-db";
 import { getDeviceId, registerDevice } from "@/lib/device";
+import {
+  flushAllDocuments,
+  refreshOpenDocuments,
+} from "@/lib/note-document";
 import { enqueueNoteUpsert } from "@/lib/note-store";
 import { useSyncStatus, useUi } from "@/lib/ui-store";
+import { syncEvents$ } from "@/lib/sync-events";
 import {
   pullResponseSchema,
   pushResponseSchema,
@@ -13,56 +19,134 @@ import {
 } from "@/lib/sync-schema";
 
 const BATCH_SIZE = 50;
-let timer: ReturnType<typeof setTimeout> | undefined;
+
+export type SyncResult = "idle" | "error" | "offline" | "syncing";
+
+interface SyncRequest {
+  resolve?: (result: SyncResult) => void;
+}
+
+const manualRequests$ = new Subject<SyncRequest>();
+const autoTrigger$ = new Subject<void>();
+const cancelAuto$ = new Subject<void>();
+
+let autoDelay = 1500;
+let retryAttempt = 0;
+let retrySubscription: Subscription | undefined;
 
 function requestLogin() {
   window.dispatchEvent(new Event("cloud-notes:unauthorized"));
 }
 
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "同步失败，请稍后重试。";
+}
+
+function scheduleRetry() {
+  retrySubscription?.unsubscribe();
+  retryAttempt = Math.min(retryAttempt + 1, 5);
+  const delay = Math.min(30_000, 1000 * 2 ** retryAttempt);
+  retrySubscription = timer(delay).subscribe(() => autoTrigger$.next());
+}
+
 export function requestSync(delay = 1500) {
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => void syncNow(), delay);
+  autoDelay = delay;
+  autoTrigger$.next();
 }
 
 export function cancelScheduledSync() {
-  if (timer) clearTimeout(timer);
-  timer = undefined;
+  cancelAuto$.next();
+  retrySubscription?.unsubscribe();
+  retrySubscription = undefined;
+  retryAttempt = 0;
 }
 
-export async function syncNow() {
+async function runSyncOnce(): Promise<SyncResult> {
   const status = useSyncStatus.getState();
   if (!navigator.onLine) {
     status.set("offline");
-    return "offline" as const;
+    return "offline";
   }
 
-  const runSync = async () => {
+  const run = async (): Promise<SyncResult> => {
     status.set("syncing");
     try {
       await registerDevice();
+      // Metadata first: a newly created note must exist on the server before
+      // its Yjs document can be bootstrapped.
       await push();
+      await flushAllDocuments();
       await pull();
+      await refreshOpenDocuments();
       useSyncStatus.getState().markSynced();
-      return "idle" as const;
+      return "idle";
     } catch (error) {
       console.error("Sync failed", error);
-      useSyncStatus.getState().set("error");
-      return "error" as const;
+      useSyncStatus.getState().set("error", errorMessage(error));
+      return "error";
     }
   };
 
-  // Web Locks keeps multiple tabs from syncing the same IndexedDB at once.
-  // Older or non-secure contexts do not expose it; a single tab still syncs.
-  if (!navigator.locks) return runSync();
+  if (!navigator.locks) return run();
 
   return navigator.locks.request(
     "cloud-notes-sync",
     { ifAvailable: true },
     async (lock) => {
       if (!lock) return useSyncStatus.getState().status;
-      return runSync();
+      return run();
     },
   );
+}
+
+// RxJS serializes all triggers in this tab: edits debounce, background/manual
+// requests queue behind an in-flight sync, and failures retry with backoff.
+const syncSubscription = merge(
+  manualRequests$,
+  autoTrigger$.pipe(
+    switchMap(() =>
+      timer(autoDelay).pipe(
+        takeUntil(cancelAuto$),
+        map(() => ({}) as SyncRequest),
+      ),
+    ),
+  ),
+)
+  .pipe(
+    concatMap((request) =>
+      from(runSyncOnce()).pipe(
+        map((result) => ({ request, result })),
+        catchError((error: unknown) => {
+          const message = errorMessage(error);
+          console.error("Sync scheduler failed", error);
+          useSyncStatus.getState().set("error", message);
+          return of({ request, result: "error" as const });
+        }),
+      ),
+    ),
+  )
+  .subscribe(({ request, result }) => {
+    if (result === "error") {
+      scheduleRetry();
+    } else {
+      retryAttempt = 0;
+      retrySubscription?.unsubscribe();
+      retrySubscription = undefined;
+    }
+    request.resolve?.(result);
+  });
+
+export function syncNow(): Promise<SyncResult> {
+  return new Promise((resolve) => {
+    manualRequests$.next({ resolve });
+  });
+}
+
+// Keep the subscription reachable for HMR cleanup in development.
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeunload", () => {
+    syncSubscription.unsubscribe();
+  });
 }
 
 function operationKey(operation: OutboxOp) {
@@ -194,64 +278,112 @@ async function applyResult(result: OpResult) {
   }
 }
 
+async function makeRecoveryCopy(
+  local: LocalNote,
+  suffix: string,
+  eventType: "conflict-copy" | "recovered",
+) {
+  const defaultFolderId = (await localDb.meta.get("defaultFolderId"))?.value;
+  const folder = await localDb.folders.get(local.folderId);
+  const folderId =
+    folder && !folder.deletedAt
+      ? folder.id
+      : (defaultFolderId ?? local.folderId);
+  const tagRows = await localDb.tags.bulkGet(local.tagIds);
+  const tagIds = local.tagIds.filter((_, index) => {
+    const tag = tagRows[index];
+    return Boolean(tag && !tag.deletedAt);
+  });
+  const title = `${local.title.trim() || "无标题"}${suffix}`.slice(0, 500);
+
+  const ownerId = (await localDb.meta.get("ownerId"))?.value;
+  const copy: LocalNote = {
+    ...local,
+    id: crypto.randomUUID(),
+    ownerId,
+    accessRole: "owner",
+    folderId,
+    title,
+    tagIds,
+    version: 0,
+    deletedAt: null,
+    purgePending: false,
+    updatedAt: new Date().toISOString(),
+  };
+  await localDb.notes.put(copy);
+  await enqueueNoteUpsert(copy);
+  syncEvents$.next({ type: eventType, title });
+  return copy;
+}
+
 async function applyNoteResult(noteId: string, result: OpResult) {
-  await localDb.transaction("rw", localDb.notes, localDb.outbox, async () => {
-    const operation = await localDb.outbox.get(result.operationId);
-    if (!operation || operation.entity !== "note") return;
-    await localDb.outbox.delete(operation.operationId);
+  await localDb.transaction(
+    "rw",
+    localDb.notes,
+    localDb.folders,
+    localDb.tags,
+    localDb.outbox,
+    localDb.meta,
+    async () => {
+      const operation = await localDb.outbox.get(result.operationId);
+      if (!operation || operation.entity !== "note") return;
+      await localDb.outbox.delete(operation.operationId);
 
-    const remaining = await localDb.outbox
-      .where("noteId")
-      .equals(noteId)
-      .toArray();
-    const remainingIds = remaining.map((item) => item.operationId);
+      const remaining = await localDb.outbox
+        .where("noteId")
+        .equals(noteId)
+        .toArray();
+      const remainingIds = remaining.map((item) => item.operationId);
 
-    if (result.status === "applied" && result.note) {
-      if (remaining.length === 0) {
-        await putServerNote(result.note);
-      } else {
-        await localDb.outbox.bulkUpdate(
-          remainingIds.map((key) => ({
-            key,
-            changes: { baseVersion: result.note!.version },
-          })),
-        );
-        await localDb.notes.update(noteId, { version: result.note.version });
+      if (result.status === "applied" && result.note) {
+        if (remaining.length === 0) {
+          await putServerNote(result.note);
+        } else {
+          await localDb.outbox.bulkUpdate(
+            remainingIds.map((key) => ({
+              key,
+              changes: { baseVersion: result.note!.version },
+            })),
+          );
+          await localDb.notes.update(noteId, { version: result.note.version });
+        }
+        return;
       }
-      return;
-    }
 
-    if (result.status === "conflict" && result.note) {
+      if (result.status === "conflict" && result.note) {
+        if (remainingIds.length > 0) {
+          await localDb.outbox.bulkDelete(remainingIds);
+        }
+        const local = await localDb.notes.get(noteId);
+        if (local && !local.deletedAt && operation.action === "upsert") {
+          await makeRecoveryCopy(local, "（冲突副本）", "conflict-copy");
+        }
+        await putServerNote(result.note);
+        return;
+      }
+
       if (remainingIds.length > 0) {
         await localDb.outbox.bulkDelete(remainingIds);
       }
-      const local = await localDb.notes.get(noteId);
-      if (local && !local.deletedAt && operation.action === "upsert") {
-        const now = new Date().toISOString();
-        const title = `${local.title || "无标题"}（冲突副本）`;
-        const copy: LocalNote = {
-          ...local,
-          id: crypto.randomUUID(),
-          title,
-          version: 0,
-          updatedAt: now,
-        };
-        await localDb.notes.put(copy);
-        await enqueueNoteUpsert(copy);
+      if (result.note) {
+        await putServerNote(result.note);
+        return;
       }
-      await putServerNote(result.note);
-      return;
-    }
 
-    if (remainingIds.length > 0) {
-      await localDb.outbox.bulkDelete(remainingIds);
-    }
-    if (result.note) {
-      await putServerNote(result.note);
-      return;
-    }
-    await localDb.notes.delete(noteId);
-  });
+      const local = await localDb.notes.get(noteId);
+      if (
+        operation.action === "upsert" &&
+        local &&
+        !local.deletedAt
+      ) {
+        // A rejected upsert must never silently destroy unsynced content.
+        // Keep it as a new recovery note; the server will sanitize any stale
+        // tag/folder ids on the next push.
+        await makeRecoveryCopy(local, "（恢复副本）", "recovered");
+      }
+      await localDb.notes.delete(noteId);
+    },
+  );
 }
 
 async function applyFolderResult(folderId: string, result: OpResult) {
@@ -307,6 +439,13 @@ async function applyFolderResult(folderId: string, result: OpResult) {
         await putServerFolder(result.folder);
         return;
       }
+      if (result.status === "rejected") {
+        syncEvents$.next({
+          type: "operation-rejected",
+          entity: "folder",
+          reason: result.reason,
+        });
+      }
       await localDb.folders.delete(folderId);
     },
   );
@@ -332,7 +471,12 @@ async function mergeDuplicateFolder(
       updatedAt: new Date().toISOString(),
     };
     await localDb.notes.put(updated);
-    if (!note.deletedAt) await enqueueNoteUpsert(updated);
+    if (
+      !note.deletedAt &&
+      (!note.accessRole || note.accessRole === "owner")
+    ) {
+      await enqueueNoteUpsert(updated);
+    }
   }
   if (localFolder?.isDefault || serverFolder.isDefault) {
     await localDb.meta.put({
@@ -396,6 +540,13 @@ async function applyTagResult(tagId: string, result: OpResult) {
         await putServerTag(result.tag);
         return;
       }
+      if (result.status === "rejected") {
+        syncEvents$.next({
+          type: "operation-rejected",
+          entity: "tag",
+          reason: result.reason,
+        });
+      }
       await removeTagReferences(tagId, null);
       await localDb.tags.delete(tagId);
     },
@@ -432,18 +583,38 @@ async function removeTagReferences(
       updatedAt: new Date().toISOString(),
     };
     await localDb.notes.put(updated);
-    if (!note.deletedAt) await enqueueNoteUpsert(updated);
+    if (
+      !note.deletedAt &&
+      (!note.accessRole || note.accessRole === "owner")
+    ) {
+      await enqueueNoteUpsert(updated);
+    }
   }
 }
 
 async function putServerNote(note: ServerNote) {
-  if (note.purgedAt) {
+  if (note.purgedAt || note.accessRole === "revoked") {
     await localDb.notes.delete(note.id);
+    await localDb.documents.delete(note.id);
     return;
   }
+
+  const folder = await localDb.folders.get(note.folderId);
+  const defaultFolderId = (await localDb.meta.get("defaultFolderId"))?.value;
+  const folderId =
+    folder && !folder.deletedAt
+      ? note.folderId
+      : (defaultFolderId ?? note.folderId);
+  const accessRole =
+    note.accessRole === "editor" || note.accessRole === "viewer"
+      ? note.accessRole
+      : "owner";
+
   await localDb.notes.put({
     id: note.id,
-    folderId: note.folderId,
+    ownerId: note.ownerId,
+    accessRole,
+    folderId,
     title: note.title,
     content: note.content,
     contentType: "markdown",
@@ -502,11 +673,14 @@ async function pull() {
     const data: PullResponse = parsed.data;
     await localDb.transaction(
       "rw",
-      localDb.folders,
-      localDb.notes,
-      localDb.tags,
-      localDb.outbox,
-      localDb.meta,
+      [
+        localDb.folders,
+        localDb.notes,
+        localDb.tags,
+        localDb.documents,
+        localDb.outbox,
+        localDb.meta,
+      ],
       async () => {
         for (const folder of data.folders) {
           const pending = await localDb.outbox
@@ -516,6 +690,10 @@ async function pull() {
           if (pending === 0) await putServerFolder(folder);
         }
         for (const note of data.notes) {
+          if (note.accessRole === "revoked") {
+            await putServerNote(note);
+            continue;
+          }
           const pending = await localDb.outbox
             .where("noteId")
             .equals(note.id)

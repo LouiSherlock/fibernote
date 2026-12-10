@@ -119,6 +119,7 @@ export async function ensureDefaultFolder(accountId: string) {
         folders.find(
           (candidate) => candidate.isDefault && !candidate.deletedAt,
         );
+      let shouldUpsert = false;
 
       if (!folder) {
         folder = {
@@ -131,6 +132,13 @@ export async function ensureDefaultFolder(accountId: string) {
           updatedAt: new Date().toISOString(),
         };
         await localDb.folders.put(folder);
+        shouldUpsert = true;
+      } else if (folder.version === 0) {
+        const pending = await localDb.outbox
+          .where("folderId")
+          .equals(folder.id)
+          .count();
+        shouldUpsert = pending === 0;
       }
 
       defaultFolderId = folder.id;
@@ -139,7 +147,7 @@ export async function ensureDefaultFolder(accountId: string) {
         value: defaultFolderId,
       });
       await localDb.meta.put({ key: "ownerId", value: accountId });
-      await enqueueFolderUpsert(folder);
+      if (shouldUpsert) await enqueueFolderUpsert(folder);
 
       const foldersById = new Map(
         folders.map((candidate) => [candidate.id, candidate]),
@@ -160,7 +168,11 @@ export async function ensureDefaultFolder(accountId: string) {
           updatedAt: new Date().toISOString(),
         };
         await localDb.notes.put(updated);
-        if (!updated.deletedAt) await enqueueNoteUpsert(updated);
+        const isOwnerNote =
+          !note.accessRole || note.accessRole === "owner";
+        if (!updated.deletedAt && isOwnerNote) {
+          await enqueueNoteUpsert(updated);
+        }
       }
     },
   );
@@ -243,7 +255,9 @@ export async function deleteFolder(id: string) {
           updatedAt: new Date().toISOString(),
         };
         await localDb.notes.put(updated);
-        await enqueueNoteUpsert(updated);
+        if (!note.accessRole || note.accessRole === "owner") {
+          await enqueueNoteUpsert(updated);
+        }
       }
 
       const deleted = {
@@ -271,6 +285,9 @@ export async function moveNoteToFolder(noteId: string, folderId: string) {
       ]);
       if (!note || note.deletedAt) {
         throw new Error("只能移动当前文件夹中的活动笔记。");
+      }
+      if (note.accessRole && note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以移动这篇共享笔记。");
       }
       if (!folder || folder.deletedAt) {
         throw new Error("目标文件夹不存在，请重新选择文件夹。");

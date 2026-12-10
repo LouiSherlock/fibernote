@@ -1,5 +1,18 @@
-import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+﻿import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type {
+  NoteAccessRole,
   OpResult,
   OpStatus,
   PullResponse,
@@ -8,26 +21,29 @@ import type {
   ServerTag,
   SyncOperation,
 } from "@/lib/sync-schema";
-import { devices, folders, notes, syncOperations, tags } from "@/db/schema";
+import {
+  devices,
+  folders,
+  noteMembers,
+  notes,
+  syncOperations,
+  tags,
+} from "@/db/schema";
 import { db } from "@/lib/db";
+import { nextSyncSeq } from "@/lib/sync-seq";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type FolderRow = typeof folders.$inferSelect;
 type NoteRow = typeof notes.$inferSelect;
 type TagRow = typeof tags.$inferSelect;
 
-async function nextSyncSeq(tx: Transaction) {
-  await tx.execute(sql`select pg_advisory_xact_lock(137462, 982341)`);
-  const [row] = await tx.select({
-    value: sql<number>`nextval('sync_seq')`.mapWith(Number),
-  }).from(syncOperations).limit(1);
-  if (!row) throw new Error("Could not allocate a sync cursor.");
-  return row.value;
-}
-
-function toServerNote(row: NoteRow): ServerNote {
+function toServerNote(
+  row: NoteRow,
+  accessRole: NoteAccessRole = "owner",
+): ServerNote {
   return {
     id: row.id,
+    ownerId: row.userId,
     folderId: row.folderId,
     title: row.title,
     content: row.content,
@@ -37,6 +53,7 @@ function toServerNote(row: NoteRow): ServerNote {
     seq: row.seq,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     purgedAt: row.purgedAt?.toISOString() ?? null,
+    accessRole,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -65,13 +82,48 @@ function toServerTag(row: TagRow): ServerTag {
   };
 }
 
-async function findNote(tx: Transaction, userId: string, noteId: string) {
+async function findNoteById(tx: Transaction, noteId: string) {
   const [row] = await tx
     .select()
     .from(notes)
-    .where(and(eq(notes.id, noteId), eq(notes.userId, userId)))
+    .where(eq(notes.id, noteId))
     .limit(1);
   return row ?? null;
+}
+
+async function noteAccessRole(
+  tx: Transaction,
+  userId: string,
+  note: NoteRow,
+): Promise<NoteAccessRole | null> {
+  if (note.userId === userId) return "owner";
+  const [member] = await tx
+    .select({
+      role: noteMembers.role,
+      revokedAt: noteMembers.revokedAt,
+    })
+    .from(noteMembers)
+    .where(
+      and(
+        eq(noteMembers.noteId, note.id),
+        eq(noteMembers.userId, userId),
+      ),
+    )
+    .limit(1);
+  if (!member) return null;
+  return member.revokedAt ? "revoked" : member.role;
+}
+
+async function findAccessibleNote(
+  tx: Transaction,
+  userId: string,
+  noteId: string,
+) {
+  const note = await findNoteById(tx, noteId);
+  if (!note) return null;
+  const role = await noteAccessRole(tx, userId, note);
+  if (!role) return null;
+  return { note, role };
 }
 
 async function findTag(tx: Transaction, userId: string, tagId: string) {
@@ -172,23 +224,25 @@ async function findDuplicateTag(
   return row ?? null;
 }
 
-async function validateTagIds(
+async function activeTagIds(
   tx: Transaction,
   userId: string,
   tagIds: string[],
 ) {
-  if (tagIds.length === 0) return true;
+  const unique = [...new Set(tagIds)];
+  if (unique.length === 0) return [];
   const rows = await tx
     .select({ id: tags.id })
     .from(tags)
     .where(
       and(
         eq(tags.userId, userId),
-        inArray(tags.id, tagIds),
+        inArray(tags.id, unique),
         isNull(tags.deletedAt),
       ),
     );
-  return rows.length === new Set(tagIds).size;
+  const active = new Set(rows.map((row) => row.id));
+  return unique.filter((id) => active.has(id));
 }
 
 async function applyNote(
@@ -197,24 +251,20 @@ async function applyNote(
   operation: Extract<SyncOperation, { entity: "note" }>,
 ): Promise<OpResult> {
   const result = { operationId: operation.operationId };
-  const current = await findNote(tx, userId, operation.noteId);
+  const access = await findAccessibleNote(tx, userId, operation.noteId);
 
-  if (operation.action === "upsert") {
-    if (current?.purgedAt) {
-      return { ...result, status: "rejected", reason: "purged" };
-    }
-
-    const defaultFolder = current
-      ? null
-      : await ensureDefaultFolder(tx, userId);
-    let folderId =
-      operation.payload.folderId ?? current?.folderId ?? defaultFolder?.id;
-    if (!folderId) throw new Error("Could not initialize the user's default folder.");
-    let folder = await findFolder(tx, userId, folderId);
-    if (!folder) {
+  if (!access) {
+    if (operation.action !== "upsert" || operation.baseVersion !== 0) {
       return { ...result, status: "rejected", reason: "not_found" };
     }
-    if (folder.deletedAt) {
+
+    const defaultFolder = await ensureDefaultFolder(tx, userId);
+    let folderId = operation.payload.folderId ?? defaultFolder?.id;
+    if (!folderId) {
+      throw new Error("Could not initialize the user's default folder.");
+    }
+    let folder = await findFolder(tx, userId, folderId);
+    if (!folder || folder.deletedAt) {
       const activeDefault = await ensureDefaultFolder(tx, userId);
       if (!activeDefault) {
         throw new Error("Could not initialize the user's default folder.");
@@ -223,30 +273,82 @@ async function applyNote(
       folder = activeDefault;
     }
 
-    const tagIds = operation.payload.tagIds ?? current?.tagIds ?? [];
-    if (!(await validateTagIds(tx, userId, tagIds))) {
+    const tagIds = await activeTagIds(
+      tx,
+      userId,
+      operation.payload.tagIds ?? [],
+    );
+    const seq = await nextSyncSeq(tx);
+    const [created] = await tx
+      .insert(notes)
+      .values({
+        id: operation.noteId,
+        userId,
+        folderId,
+        title: operation.payload.title,
+        content: operation.payload.content,
+        contentType: operation.payload.contentType,
+        tagIds,
+        version: 1,
+        seq,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!created) {
+      // The id belongs to another user's note.
       return { ...result, status: "rejected", reason: "not_found" };
     }
+    return { ...result, status: "applied", note: toServerNote(created) };
+  }
 
-    if (operation.baseVersion === 0) {
-      const seq = await nextSyncSeq(tx);
-      const [created] = await tx
-        .insert(notes)
-        .values({
-          id: operation.noteId,
-          userId,
-          folderId,
-          title: operation.payload.title,
-          content: operation.payload.content,
-          contentType: operation.payload.contentType,
-          tagIds,
-          version: 1,
-          seq,
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (created) return { ...result, status: "applied", note: toServerNote(created) };
+  const { note: current, role } = access;
+  if (role === "revoked" || role === "viewer") {
+    return {
+      ...result,
+      status: "rejected",
+      reason: "forbidden",
+      note: toServerNote(current, role),
+    };
+  }
+
+  if (operation.action === "upsert") {
+    if (current.purgedAt) {
+      return { ...result, status: "rejected", reason: "purged" };
     }
+    if (current.deletedAt && role !== "owner") {
+      return {
+        ...result,
+        status: "rejected",
+        reason: "forbidden",
+        note: toServerNote(current, role),
+      };
+    }
+
+    const isOwner = role === "owner";
+    const ownerId = current.userId;
+    let folderId = current.folderId;
+    if (isOwner) {
+      folderId = operation.payload.folderId ?? current.folderId;
+      const folder = await findFolder(tx, userId, folderId);
+      if (!folder || folder.deletedAt) {
+        const activeDefault = await ensureDefaultFolder(tx, userId);
+        if (!activeDefault) {
+          throw new Error("Could not initialize the user's default folder.");
+        }
+        folderId = activeDefault.id;
+      }
+    }
+
+    const requestedTagIds = isOwner
+      ? operation.payload.tagIds ?? current.tagIds
+      : current.tagIds;
+    const tagIds = await activeTagIds(tx, ownerId, requestedTagIds);
+
+    // Once a note has a Yjs document, the body is owned by the document
+    // endpoint. A metadata push must not overwrite it with a stale mirror.
+    const nextContent = current.yjsState
+      ? current.content
+      : operation.payload.content;
 
     const now = new Date();
     const seq = await nextSyncSeq(tx);
@@ -255,7 +357,7 @@ async function applyNote(
       .set({
         folderId,
         title: operation.payload.title,
-        content: operation.payload.content,
+        content: nextContent,
         contentType: operation.payload.contentType,
         tagIds,
         deletedAt: null,
@@ -266,14 +368,27 @@ async function applyNote(
       .where(
         and(
           eq(notes.id, operation.noteId),
-          eq(notes.userId, userId),
           eq(notes.version, operation.baseVersion),
         ),
       )
       .returning();
-    if (updated) return { ...result, status: "applied", note: toServerNote(updated) };
+    if (updated) {
+      return {
+        ...result,
+        status: "applied",
+        note: toServerNote(updated, role),
+      };
+    }
   } else if (operation.action === "delete") {
-    if (current?.purgedAt) {
+    if (role !== "owner") {
+      return {
+        ...result,
+        status: "rejected",
+        reason: "forbidden",
+        note: toServerNote(current, role),
+      };
+    }
+    if (current.purgedAt) {
       return {
         ...result,
         status: "rejected",
@@ -294,26 +409,29 @@ async function applyNote(
       .where(
         and(
           eq(notes.id, operation.noteId),
-          eq(notes.userId, userId),
           eq(notes.version, operation.baseVersion),
         ),
       )
       .returning();
-    if (updated) return { ...result, status: "applied", note: toServerNote(updated) };
+    if (updated) {
+      return { ...result, status: "applied", note: toServerNote(updated) };
+    }
   } else {
-    if (!current) return { ...result, status: "rejected", reason: "not_found" };
-    if (!current.deletedAt) {
+    if (role !== "owner") {
       return {
         ...result,
         status: "rejected",
-        reason: "not_deleted",
-        note: toServerNote(current),
+        reason: "forbidden",
+        note: toServerNote(current, role),
       };
     }
     if (current.purgedAt) {
       return { ...result, status: "applied", note: toServerNote(current) };
     }
 
+    // Purging is an explicit, irreversible user action. It intentionally wins
+    // over a stale baseVersion so "empty trash" also works while the original
+    // delete/upsert is still being processed by another request.
     const now = new Date();
     const seq = await nextSyncSeq(tx);
     const [purged] = await tx
@@ -322,30 +440,39 @@ async function applyNote(
         title: "",
         content: "",
         tagIds: [],
+        yjsState: null,
+        documentVersion: 0,
+        shareMode: "off",
+        shareToken: null,
+        sharePasswordHash: null,
+        shareUpdatedAt: now,
+        deletedAt: now,
         purgedAt: now,
         version: sql`${notes.version} + 1`,
         seq,
         updatedAt: now,
       })
-      .where(
-        and(
-          eq(notes.id, operation.noteId),
-          eq(notes.userId, userId),
-          eq(notes.version, operation.baseVersion),
-        ),
-      )
+      .where(and(eq(notes.id, operation.noteId), eq(notes.userId, userId)))
       .returning();
     if (purged) {
       return { ...result, status: "applied", note: toServerNote(purged) };
     }
   }
 
-  const latest = await findNote(tx, userId, operation.noteId);
+  const latest = await findNoteById(tx, operation.noteId);
   if (!latest) return { ...result, status: "rejected", reason: "not_found" };
+  const latestRole = await noteAccessRole(tx, userId, latest);
+  if (!latestRole || latestRole === "revoked") {
+    return { ...result, status: "rejected", reason: "forbidden" };
+  }
   if (latest.purgedAt) {
     return { ...result, status: "rejected", reason: "purged" };
   }
-  return { ...result, status: "conflict", note: toServerNote(latest) };
+  return {
+    ...result,
+    status: "conflict",
+    note: toServerNote(latest, latestRole),
+  };
 }
 
 async function applyTag(
@@ -639,6 +766,7 @@ async function resultForSeenOperation(
       "default_folder",
       "not_deleted",
       "purged",
+      "forbidden",
     ].includes(seen.reason ?? "")
       ? (seen.reason as OpResult["reason"])
       : undefined,
@@ -658,8 +786,13 @@ async function resultForSeenOperation(
     const current = await findFolder(tx, userId, folderId);
     if (current) result.folder = toServerFolder(current);
   } else {
-    const current = await findNote(tx, userId, operation.noteId);
-    if (current) result.note = toServerNote(current);
+    const current = await findNoteById(tx, operation.noteId);
+    if (current) {
+      const role = await noteAccessRole(tx, userId, current);
+      if (role && role !== "revoked") {
+        result.note = toServerNote(current, role);
+      }
+    }
   }
   return result;
 }
@@ -918,6 +1051,22 @@ export async function pushOperations(
     .set({ lastSyncAt: new Date() })
     .where(and(eq(devices.id, deviceId), eq(devices.userId, userId)));
 
+  // Operation IDs are retained for idempotent retries, not as history.
+  // Keep a 30-day window and prune older rows opportunistically on push.
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  try {
+    await db
+      .delete(syncOperations)
+      .where(
+        and(
+          eq(syncOperations.userId, userId),
+          lt(syncOperations.createdAt, cutoff),
+        ),
+      );
+  } catch (error) {
+    console.error("Failed to clean old sync operations", error);
+  }
+
   return results;
 }
 
@@ -928,9 +1077,25 @@ export async function pullChanges(
 ): Promise<PullResponse> {
   const [noteRows, tagRows] = await Promise.all([
     db
-      .select()
+      .select({
+        note: notes,
+        memberRole: noteMembers.role,
+        memberRevokedAt: noteMembers.revokedAt,
+      })
       .from(notes)
-      .where(and(eq(notes.userId, userId), gt(notes.seq, cursor)))
+      .leftJoin(
+        noteMembers,
+        and(
+          eq(noteMembers.noteId, notes.id),
+          eq(noteMembers.userId, userId),
+        ),
+      )
+      .where(
+        and(
+          or(eq(notes.userId, userId), isNotNull(noteMembers.noteId)),
+          gt(notes.seq, cursor),
+        ),
+      )
       .orderBy(asc(notes.seq))
       .limit(limit + 1),
     db
@@ -948,7 +1113,20 @@ export async function pullChanges(
     .limit(limit + 1);
   const changes = [
     ...folderRows.map((row) => ({ kind: "folder" as const, seq: row.seq, row })),
-    ...noteRows.map((row) => ({ kind: "note" as const, seq: row.seq, row })),
+    ...noteRows.map(({ note, memberRole, memberRevokedAt }) => {
+      const accessRole: NoteAccessRole =
+        note.userId === userId
+          ? "owner"
+          : memberRevokedAt
+            ? "revoked"
+            : (memberRole ?? "viewer");
+      return {
+        kind: "note" as const,
+        seq: note.seq,
+        row: note,
+        accessRole,
+      };
+    }),
     ...tagRows.map((row) => ({ kind: "tag" as const, seq: row.seq, row })),
   ].sort((a, b) => a.seq - b.seq);
   const page = changes.slice(0, limit);
@@ -960,7 +1138,21 @@ export async function pullChanges(
       .map((change) => toServerFolder(change.row)),
     notes: page
       .filter((change) => change.kind === "note")
-      .map((change) => toServerNote(change.row)),
+      .map((change) => {
+        const note = toServerNote(change.row, change.accessRole);
+        if (change.accessRole !== "revoked") return note;
+        // A revoked collaborator only needs a tombstone so the local copy is
+        // removed; never send the content back after access was withdrawn.
+        const now = new Date().toISOString();
+        return {
+          ...note,
+          title: "",
+          content: "",
+          tagIds: [],
+          deletedAt: now,
+          purgedAt: now,
+        };
+      }),
     tags: page
       .filter((change) => change.kind === "tag")
       .map((change) => toServerTag(change.row)),
@@ -968,3 +1160,4 @@ export async function pullChanges(
     hasMore: changes.length > limit,
   };
 }
+

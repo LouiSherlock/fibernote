@@ -1,7 +1,11 @@
 import Dexie, { type EntityTable, type Table } from "dexie";
 
+export type LocalNoteRole = "owner" | "editor" | "viewer";
+
 export interface LocalNote {
   id: string;
+  ownerId?: string;
+  accessRole?: LocalNoteRole;
   folderId: string;
   title: string;
   content: string;
@@ -10,6 +14,15 @@ export interface LocalNote {
   version: number;
   deletedAt: string | null;
   purgePending?: boolean;
+  updatedAt: string;
+}
+
+export interface LocalDocument {
+  noteId: string;
+  state: Uint8Array;
+  syncedVector: Uint8Array;
+  version: number;
+  dirty?: boolean;
   updatedAt: string;
 }
 
@@ -78,6 +91,7 @@ export const localDb = new Dexie("cloud-notes") as Dexie & {
   notes: EntityTable<LocalNote, "id">;
   tags: EntityTable<LocalTag, "id">;
   folders: EntityTable<LocalFolder, "id">;
+  documents: EntityTable<LocalDocument, "noteId">;
   outbox: Table<OutboxOp, string>;
   meta: EntityTable<Meta, "key">;
 };
@@ -89,20 +103,21 @@ localDb.version(1).stores({
   meta: "key",
 });
 
-localDb
-  .version(2)
-  .stores({
-    notes: "id, updatedAt, folderId, deletedAt",
-    tags: "id, name, updatedAt, deletedAt",
-    folders: "id, name, seq, deletedAt",
-    outbox: "operationId, noteId, tagId, folderId, createdAt",
-    meta: "key",
-  })
-  .upgrade(async (transaction) => {
-    const notes = await transaction.table("notes").toArray();
-    for (const note of notes) {
-      if (!note.folderId) {
-        await transaction.table("notes").put({ ...note, folderId: "" });
-      }
-    }
-  });
+localDb.version(2).stores({
+  notes: "id, updatedAt, folderId, deletedAt",
+  tags: "id, name, updatedAt, deletedAt",
+  folders: "id, name, seq, deletedAt",
+  outbox: "operationId, noteId, tagId, folderId, createdAt",
+  meta: "key",
+});
+
+// Add the Yjs document cache without discarding existing local notes. New
+// note fields are optional, so a Dexie upgrade only needs to create the table.
+localDb.version(3).stores({
+  notes: "id, updatedAt, folderId, deletedAt, accessRole",
+  tags: "id, name, updatedAt, deletedAt",
+  folders: "id, name, seq, deletedAt",
+  documents: "noteId, updatedAt",
+  outbox: "operationId, noteId, tagId, folderId, createdAt",
+  meta: "key",
+});

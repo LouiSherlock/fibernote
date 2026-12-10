@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -43,6 +43,7 @@ import {
   type LocalTag,
 } from "@/lib/local-db";
 import { logout } from "@/lib/logout";
+import { hasPendingDocumentChanges } from "@/lib/note-document";
 import {
   createNote,
   deleteNote,
@@ -51,6 +52,7 @@ import {
   restoreNote,
 } from "@/lib/note-store";
 import { flushPendingSaves } from "@/lib/save-bus";
+import { syncEvents$ } from "@/lib/sync-events";
 import { cancelScheduledSync, syncNow } from "@/lib/sync-engine";
 import { deleteTag } from "@/lib/tag-store";
 import { useSyncStatus, useUi } from "@/lib/ui-store";
@@ -75,16 +77,37 @@ interface FolderDialogState {
   folder: LocalFolder | null;
 }
 
+function folderPath(folderId: string, noteId?: string | null) {
+  return noteId
+    ? `/file/${folderId}/note/${noteId}`
+    : `/file/${folderId}`;
+}
+
+function tagPath(tagId: string, noteId?: string | null) {
+  return noteId ? `/tag/${tagId}/note/${noteId}` : `/tag/${tagId}`;
+}
+
+interface NotesWorkspaceProps {
+  accountId: string;
+  accountName: string;
+  accountEmail: string;
+  initialFolderId?: string | null;
+  initialNoteId?: string | null;
+  initialTagId?: string | null;
+  initialTrash?: boolean;
+}
+
 export function NotesWorkspace({
   accountId,
   accountName,
   accountEmail,
-}: {
-  accountId: string;
-  accountName: string;
-  accountEmail: string;
-}) {
+  initialFolderId = null,
+  initialNoteId = null,
+  initialTagId = null,
+  initialTrash = false,
+}: NotesWorkspaceProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const toast = useToast();
   const isNarrow = useMediaQuery("(max-width: 767px)");
 
@@ -123,6 +146,26 @@ export function NotesWorkspace({
 
   useSync(accountReady);
 
+  useEffect(() => {
+    const subscription = syncEvents$.subscribe((event) => {
+      if (event.type === "conflict-copy") {
+        toast({
+          body: `检测到冲突，已生成副本“${event.title}”。`,
+        });
+      } else if (event.type === "recovered") {
+        toast({
+          body: `已从同步拒绝中恢复“${event.title}”。`,
+        });
+      } else {
+        toast({
+          body: `一项${event.entity === "note" ? "笔记" : event.entity === "tag" ? "标签" : "文件夹"}同步被拒绝${event.reason ? `（${event.reason}）` : ""}。`,
+          type: "error",
+        });
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [toast]);
+
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
   const selectedTagId = useUi((state) => state.selectedTagId);
@@ -135,6 +178,7 @@ export function NotesWorkspace({
   const setError = useUi((state) => state.setError);
 
   const status = useSyncStatus((state) => state.status);
+  const lastSyncedAt = useSyncStatus((state) => state.lastSyncedAt);
   const folders = useFolders();
   const tags = useTags();
   const defaultFolder = folders.find((folder) => folder.isDefault);
@@ -149,7 +193,7 @@ export function NotesWorkspace({
     : null;
   const { notes, isLoading } = useNotesQuery(
     search,
-    activeFolderId,
+    activeTagId ? null : activeFolderId,
     activeTagId,
     isTrashView,
   );
@@ -158,6 +202,63 @@ export function NotesWorkspace({
 
   const selectedTagName =
     tags.find((tag) => tag.id === activeTagId)?.name ?? null;
+
+  // The URL is the source of truth when the page is opened or refreshed.
+  useEffect(() => {
+    const ui = useUi.getState();
+    if (initialTrash) {
+      ui.showTrash();
+      ui.select(null);
+      return;
+    }
+    if (initialTagId) {
+      ui.filterByTag(initialTagId);
+      ui.select(initialNoteId);
+      return;
+    }
+    ui.selectFolder(initialFolderId);
+    ui.select(initialNoteId);
+  }, [initialFolderId, initialNoteId, initialTagId, initialTrash]);
+
+  // Keep the address bar in sync with the resolved folder/tag/note state so a
+  // refresh, bookmark, or browser back button restores the same view.
+  useEffect(() => {
+    if (!accountReady) return;
+    // A fresh browser may not have pulled the folder/tag yet. Keep the URL
+    // from the bookmark until the first sync has had a chance to arrive.
+    if (initialTagId && !activeTagId && !lastSyncedAt) return;
+    if (
+      initialFolderId &&
+      !folders.some((folder) => folder.id === initialFolderId) &&
+      !lastSyncedAt
+    ) {
+      return;
+    }
+    if (isTrashView) {
+      if (pathname !== "/trash") router.replace("/trash");
+      return;
+    }
+    if (activeTagId) {
+      const next = tagPath(activeTagId, selectedId);
+      if (pathname !== next) router.replace(next);
+      return;
+    }
+    if (!activeFolderId) return;
+    const next = folderPath(activeFolderId, selectedId);
+    if (pathname !== next) router.replace(next);
+  }, [
+    accountReady,
+    activeFolderId,
+    activeTagId,
+    folders,
+    initialFolderId,
+    initialTagId,
+    isTrashView,
+    lastSyncedAt,
+    pathname,
+    router,
+    selectedId,
+  ]);
 
   // Bind this browser profile to exactly one account. If another account left
   // unsynced work behind, ask before clearing it instead of using a blocking
@@ -186,16 +287,20 @@ export function NotesWorkspace({
 
           await localDb.transaction(
             "rw",
-            localDb.notes,
-            localDb.tags,
-            localDb.folders,
-            localDb.outbox,
-            localDb.meta,
+            [
+              localDb.notes,
+              localDb.tags,
+              localDb.folders,
+              localDb.documents,
+              localDb.outbox,
+              localDb.meta,
+            ],
             async () => {
               cancelScheduledSync();
               await localDb.notes.clear();
               await localDb.tags.clear();
               await localDb.folders.clear();
+              await localDb.documents.clear();
               await localDb.outbox.clear();
               await localDb.meta.clear();
               await localDb.meta.put({ key: "ownerId", value: accountId });
@@ -230,17 +335,27 @@ export function NotesWorkspace({
   }, [accountId, bindAttempt, setError]);
 
   useEffect(() => {
-    if (!accountReady || isTrashView || !defaultFolder) return;
+    if (!accountReady || isTrashView || selectedTagId || !defaultFolder) return;
     if (!folders.some((folder) => folder.id === selectedFolderId)) {
+      if (
+        initialFolderId &&
+        !lastSyncedAt &&
+        !folders.some((folder) => folder.id === initialFolderId)
+      ) {
+        return;
+      }
       selectFolder(defaultFolder.id);
     }
   }, [
     accountReady,
     defaultFolder,
     folders,
+    initialFolderId,
     isTrashView,
+    lastSyncedAt,
     selectFolder,
     selectedFolderId,
+    selectedTagId,
   ]);
 
   // Desktop keeps a note open automatically; phones stay on the list until the
@@ -249,6 +364,13 @@ export function NotesWorkspace({
     if (!accountReady || isLoading) return;
     if (isTrashView) {
       if (selectedId) select(null);
+      return;
+    }
+    if (
+      initialNoteId &&
+      !lastSyncedAt &&
+      !notes.some((note) => note.id === initialNoteId)
+    ) {
       return;
     }
     const selectionExists = notes.some((note) => note.id === selectedId);
@@ -265,9 +387,11 @@ export function NotesWorkspace({
     select(notes[0]?.id ?? null);
   }, [
     accountReady,
+    initialNoteId,
     isLoading,
     isNarrow,
     isTrashView,
+    lastSyncedAt,
     notes,
     select,
     selectedId,
@@ -290,6 +414,7 @@ export function NotesWorkspace({
       selectFolder(targetFolderId);
       pendingSelection.current = id;
       select(id);
+      router.push(folderPath(targetFolderId, id));
       setError(null);
       setIsMobileNavOpen(false);
     } catch (error) {
@@ -299,14 +424,19 @@ export function NotesWorkspace({
 
   function handleFilter(tagId: string | null) {
     filterByTag(tagId);
-    if (isNarrow) select(null);
+    select(null);
+    const target = tagId
+      ? tagPath(tagId)
+      : (activeFolderId ?? defaultFolder?.id);
+    if (target) router.push(tagId ? target : folderPath(target));
     setIsMobileNavOpen(false);
   }
 
   function handleSelectFolder(folderId: string) {
     selectFolder(folderId);
     setSearch("");
-    if (isNarrow) select(null);
+    select(null);
+    router.push(folderPath(folderId));
     setIsMobileNavOpen(false);
   }
 
@@ -314,6 +444,7 @@ export function NotesWorkspace({
     showTrash();
     setSearch("");
     select(null);
+    router.push("/trash");
     setIsMobileNavOpen(false);
   }
 
@@ -321,6 +452,28 @@ export function NotesWorkspace({
     setSearch("");
     if (!isTrashView) filterByTag(null);
     if (isNarrow) select(null);
+    if (!isTrashView) {
+      const folderId = activeFolderId ?? defaultFolder?.id;
+      if (folderId) router.push(folderPath(folderId));
+    }
+  }
+
+  function openNote(noteId: string) {
+    select(noteId);
+    if (activeTagId) {
+      router.push(tagPath(activeTagId, noteId));
+    } else if (activeFolderId) {
+      router.push(folderPath(activeFolderId, noteId));
+    }
+  }
+
+  function closeNote() {
+    select(null);
+    if (activeTagId) {
+      router.push(tagPath(activeTagId));
+    } else if (activeFolderId) {
+      router.push(folderPath(activeFolderId));
+    }
   }
 
   async function restoreTrashedNote(note: LocalNote) {
@@ -337,7 +490,10 @@ export function NotesWorkspace({
   async function handleMoveNote(note: LocalNote, folderId: string) {
     try {
       await moveNoteToFolder(note.id, folderId);
-      if (selectedId === note.id) select(null);
+      if (selectedId === note.id) {
+        select(null);
+        router.push(folderPath(folderId));
+      }
       const folderName =
         folders.find((folder) => folder.id === folderId)?.name ?? "目标文件夹";
       toast({ body: `笔记已移动到“${folderName}”。` });
@@ -400,6 +556,7 @@ export function NotesWorkspace({
       await deleteFolder(folderToDelete.id);
       if (selectedFolderId === folderToDelete.id && defaultFolder) {
         selectFolder(defaultFolder.id);
+        router.push(folderPath(defaultFolder.id));
       }
       toast({
         body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认空间。`,
@@ -476,7 +633,9 @@ export function NotesWorkspace({
 
   function requestSignOut() {
     void (async () => {
-      const pending = await localDb.outbox.count();
+      await flushPendingSaves();
+      const pendingDocs = await hasPendingDocumentChanges();
+      const pending = (await localDb.outbox.count()) + (pendingDocs ? 1 : 0);
       if (pending > 0) {
         setSignOutPending(pending);
         setIsSignOutOpen(true);
@@ -491,7 +650,9 @@ export function NotesWorkspace({
     try {
       await flushPendingSaves();
       await syncNow();
-      const remaining = await localDb.outbox.count();
+      const pendingDocs = await hasPendingDocumentChanges();
+      const remaining =
+        (await localDb.outbox.count()) + (pendingDocs ? 1 : 0);
       if (remaining > 0) {
         setSignOutPending(remaining);
         toast({
@@ -685,8 +846,12 @@ export function NotesWorkspace({
     );
   }
 
-  const currentFolderName =
-    folders.find((folder) => folder.id === activeFolderId)?.name ?? "默认空间";
+  const currentFolderName = isTrashView
+    ? "回收站"
+    : selectedTagName
+      ? `标签：${selectedTagName}`
+      : (folders.find((folder) => folder.id === activeFolderId)?.name ??
+        "默认空间");
 
   const listPanel = (
     <NotesListPanel
@@ -700,7 +865,7 @@ export function NotesWorkspace({
       selectedTagName={selectedTagName}
       isNarrow={isNarrow}
       onSearchChange={setSearch}
-      onSelect={select}
+      onSelect={openNote}
       onCreate={() => void addNote()}
       onClearFilter={clearFilterAndSearch}
       onExport={exportNote}
@@ -718,7 +883,8 @@ export function NotesWorkspace({
     <NoteEditor
       key={selectedId}
       id={selectedId}
-      onBack={isNarrow ? () => select(null) : undefined}
+      accountId={accountId}
+      onBack={isNarrow ? closeNote : undefined}
       onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
     />
   ) : isTrashView ? (

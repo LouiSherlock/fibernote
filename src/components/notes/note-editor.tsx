@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
-import { redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
-import type { MarkdownComponents } from "@astryxdesign/core/Markdown";
+import { yCollab } from "y-codemirror.next";
 import {
   Bold,
   Code2,
@@ -23,12 +22,6 @@ import {
   Undo2,
   Workflow,
 } from "lucide-react";
-import {
-  createMarkdownFenceTransform,
-  createMarkdownPlugin,
-  type MarkdownExtensionNode,
-} from "@astryxdesign/core/Markdown/plugins";
-import { BlockMath, InlineMath } from "react-katex";
 import { tags } from "@lezer/highlight";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
@@ -54,11 +47,22 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useNote, useTags } from "@/hooks/use-notes";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
 import { localDb, type LocalTag } from "@/lib/local-db";
+import {
+  forgetNoteDocument,
+  openNoteDocument,
+  releaseNoteDocument,
+  type DocumentSyncStatus,
+  type NoteDocumentSession,
+} from "@/lib/note-document";
 import { deleteNote, saveNote } from "@/lib/note-store";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { registerSaveFlush } from "@/lib/save-bus";
 import { useUi } from "@/lib/ui-store";
-import { MermaidDiagram } from "./mermaid-diagram";
+import {
+  noteMarkdownComponents,
+  noteMarkdownPlugins,
+} from "./note-markdown";
+import { ShareDialog } from "./share-dialog";
 
 const SAVE_DEBOUNCE_MS = 1500;
 
@@ -118,49 +122,6 @@ function applyMarkdownSnippet(view: EditorView, snippet: MarkdownSnippet) {
   view.focus();
 }
 
-type MermaidNode = MarkdownExtensionNode<
-  "note-mermaid",
-  "diagram",
-  { readonly code: string; readonly label?: string },
-  "block"
->;
-
-const mermaidMarkdownPlugin = createMarkdownPlugin<
-  "note-mermaid",
-  MermaidNode
->({
-  name: "note-mermaid",
-  apiVersion: 1,
-  transform: createMarkdownFenceTransform({
-    languages: ["mermaid"],
-    createNode: ({ code, meta }) => ({
-      type: "extension",
-      plugin: "note-mermaid",
-      name: "diagram",
-      display: "block",
-      data: { code, ...(meta == null ? {} : { label: meta }) },
-    }),
-  }),
-  renderers: {
-    diagram: {
-      render: ({ node }) => (
-        <MermaidDiagram source={node.data.code} label={node.data.label} />
-      ),
-      toText: (node) => node.data.code,
-    },
-  },
-});
-
-const noteMarkdownPlugins = [mermaidMarkdownPlugin];
-const noteMarkdownComponents: MarkdownComponents = {
-  math: ({ value, display }) =>
-    display === "block" ? (
-      <BlockMath math={value} />
-    ) : (
-      <InlineMath math={value} />
-    ),
-};
-
 const noteHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, color: "var(--color-text-primary)", fontWeight: "700" },
   { tag: tags.strong, color: "var(--color-text-primary)", fontWeight: "700" },
@@ -192,23 +153,28 @@ const markdownExtensions = [
 const editorSetup = {
   lineNumbers: false,
   foldGutter: false,
-  history: true,
-  historyKeymap: true,
+  history: false,
+  historyKeymap: false,
   highlightActiveLine: false,
   highlightActiveLineGutter: false,
   bracketMatching: true,
   syntaxHighlighting: false,
 } as const;
 
-type SaveState = "pending" | "saving" | "saved" | "error";
+type SaveState =
+  | "pending"
+  | "saving"
+  | "saved"
+  | "error"
+  | "offline"
+  | "loading";
 
 interface NoteDraft {
   title: string;
-  content: string;
   tagIds: string[];
 }
 
-const EMPTY_DRAFT: NoteDraft = { title: "", content: "", tagIds: [] };
+const EMPTY_DRAFT: NoteDraft = { title: "", tagIds: [] };
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "无法保存笔记，请重试。";
@@ -217,7 +183,6 @@ function errorMessage(error: unknown) {
 function sameDraft(a: NoteDraft, b: NoteDraft) {
   return (
     a.title === b.title &&
-    a.content === b.content &&
     a.tagIds.length === b.tagIds.length &&
     a.tagIds.every((id, index) => id === b.tagIds[index])
   );
@@ -225,11 +190,17 @@ function sameDraft(a: NoteDraft, b: NoteDraft) {
 
 interface NoteEditorProps {
   id: string;
+  accountId: string;
   onBack?: () => void;
   onCreateTag: () => void;
 }
 
-export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
+export function NoteEditor({
+  id,
+  accountId,
+  onBack,
+  onCreateTag,
+}: NoteEditorProps) {
   const note = useNote(id);
   const tags = useTags();
   const select = useUi((state) => state.select);
@@ -248,24 +219,133 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [historyDepth, setHistoryDepth] = useState({ undo: 0, redo: 0 });
   const editorViewRef = useRef<EditorView | null>(null);
-  const skipUnmountSave = useRef(false);
+  const discardOnUnmount = useRef(false);
+
+  const [session, setSession] = useState<NoteDocumentSession | null>(null);
+  const sessionRef = useRef<NoteDocumentSession | null>(null);
+  const [editorInitialText, setEditorInitialText] = useState("");
+  const [documentText, setDocumentText] = useState("");
+  const [documentStatus, setDocumentStatus] =
+    useState<DocumentSyncStatus>("loading");
+  const [documentError, setDocumentError] = useState<string | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const initialContentRef = useRef<string | null>(null);
+  const noteId = note?.id ?? null;
+
+  useEffect(() => {
+    if (note && initialContentRef.current === null) {
+      initialContentRef.current = note.content;
+    }
+  }, [note]);
 
   const stored = useMemo<NoteDraft>(
     () =>
       note
         ? {
             title: note.title,
-            content: note.content,
             tagIds: note.tagIds,
           }
         : EMPTY_DRAFT,
     [note],
   );
+  const storedRef = useRef<NoteDraft>(stored);
+  useEffect(() => {
+    storedRef.current = stored;
+  }, [stored]);
   const value = draft ?? stored;
+  const accessRole =
+    note?.accessRole ??
+    (note?.ownerId && note.ownerId !== accountId ? "viewer" : "owner");
+  const isOwner = accessRole === "owner";
+  const canEditMeta = accessRole !== "viewer";
+  const canEditBody = accessRole !== "viewer";
+  const visibleContent = session ? documentText : (note?.content ?? "");
   const previewContent = useMemo(
-    () => normalizeMathDelimiters(value.content),
-    [value.content],
+    () => normalizeMathDelimiters(visibleContent),
+    [visibleContent],
   );
+  const editorExtensions = useMemo(() => {
+    if (!session) return markdownExtensions;
+    return [
+      ...markdownExtensions,
+      yCollab(session.text, session.awareness, {
+        undoManager: session.undoManager,
+      }),
+    ];
+  }, [session]);
+
+  const syncHistoryDepth = useCallback(() => {
+    const undoManager = sessionRef.current?.undoManager;
+    if (!undoManager) return;
+    setHistoryDepth({
+      undo: undoManager.undoStack.length,
+      redo: undoManager.redoStack.length,
+    });
+  }, []);
+
+  const handleEditorCreate = useCallback(
+    (view: EditorView) => {
+      editorViewRef.current = view;
+      syncHistoryDepth();
+    },
+    [syncHistoryDepth],
+  );
+
+  const handleEditorChange = useCallback(() => {
+    syncHistoryDepth();
+  }, [syncHistoryDepth]);
+
+  // The Yjs document is opened once per editor mount. It is loaded from
+  // IndexedDB first and then reconciled with the HTTP snapshot.
+  useEffect(() => {
+    if (!noteId || initialContentRef.current === null) return;
+    let cancelled = false;
+    let openedSession: NoteDocumentSession | null = null;
+
+    void openNoteDocument(id, initialContentRef.current).then((result) => {
+      if (cancelled) {
+        if (result.status === "ready") releaseNoteDocument(result.session);
+        return;
+      }
+      if (result.status === "needs-network") {
+        setDocumentStatus("offline");
+        setDocumentError("首次打开这篇笔记需要联网建立文档，之后即可离线编辑。");
+        return;
+      }
+      if (result.status === "denied") {
+        setDocumentStatus("error");
+        setDocumentError(result.message);
+        return;
+      }
+      openedSession = result.session;
+      sessionRef.current = result.session;
+      setSession(result.session);
+      setEditorInitialText(result.session.text.toString());
+      setDocumentText(result.session.text.toString());
+      setDocumentStatus(result.session.status$.value);
+      setDocumentError(null);
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setDocumentStatus("error");
+      setDocumentError(errorMessage(error));
+    });
+
+    return () => {
+      cancelled = true;
+      sessionRef.current = null;
+      if (openedSession) releaseNoteDocument(openedSession);
+    };
+  }, [id, noteId]);
+
+  useEffect(() => {
+    if (!session) return;
+    const textSubscription = session.text$.subscribe(setDocumentText);
+    const statusSubscription = session.status$.subscribe(setDocumentStatus);
+    return () => {
+      textSubscription.unsubscribe();
+      statusSubscription.unsubscribe();
+    };
+  }, [session]);
 
   function applyDraft(next: NoteDraft) {
     if (note && sameDraft(next, stored)) {
@@ -288,7 +368,11 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
     async (snapshot: NoteDraft) => {
       setSaveState("saving");
       try {
-        await saveNote({ id, ...snapshot });
+        await saveNote({
+          id,
+          title: snapshot.title,
+          tagIds: snapshot.tagIds,
+        });
         setSavedAt(new Date().toISOString());
         setError(null);
         if (draftRef.current && sameDraft(draftRef.current, snapshot)) {
@@ -309,7 +393,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
   useEffect(() => {
     if (!draft) return;
     const snapshot = draft;
-    if (note && sameDraft(snapshot, stored)) return;
+    if (noteId && sameDraft(snapshot, storedRef.current)) return;
 
     const timeoutId = window.setTimeout(() => {
       const latestDraft = draftRef.current;
@@ -318,7 +402,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
     }, SAVE_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timeoutId);
-  }, [draft, note, persist, stored]);
+  }, [draft, noteId, persist]);
 
   // The top-nav Save button asks the editor to commit a draft that is still in
   // the debounce window before syncing.
@@ -326,24 +410,29 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
     () =>
       registerSaveFlush(async () => {
         const snapshot = draftRef.current;
-        if (!snapshot) return;
-        await persist(snapshot);
+        if (snapshot) await persist(snapshot);
+        await sessionRef.current?.flush();
       }),
     [persist],
   );
 
-  // A note closed inside the debounce window still saves. A note removed from
-  // the list (or another device) is skipped so the editor cannot resurrect it.
+  // A note closed inside the debounce window still saves its metadata. A note
+  // removed from the list (or another device) is skipped so the editor cannot
+  // resurrect it. Body content lives in the Yjs session and is persisted there.
   useEffect(
     () => () => {
-      if (skipUnmountSave.current) return;
+      if (discardOnUnmount.current) return;
       const latestDraft = draftRef.current;
       if (!latestDraft) return;
       void localDb.notes
         .get(id)
         .then((existing) => {
           if (!existing || existing.deletedAt) return;
-          return saveNote({ id, ...latestDraft });
+          return saveNote({
+            id,
+            title: latestDraft.title,
+            tagIds: latestDraft.tagIds,
+          });
         })
         .catch((error: unknown) => {
           setError(errorMessage(error));
@@ -362,6 +451,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
   }
 
   function toggleTag(tag: LocalTag) {
+    if (!canEditMeta) return;
     const current = draftRef.current ?? stored;
     updateDraft({
       tagIds: current.tagIds.includes(tag.id)
@@ -371,16 +461,20 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
   }
 
   async function removeNote() {
-    skipUnmountSave.current = true;
     setIsDeleting(true);
     try {
+      discardOnUnmount.current = true;
+      const currentSession = sessionRef.current;
+      sessionRef.current = null;
+      setSession(null);
+      if (currentSession) forgetNoteDocument(currentSession);
       await deleteNote(id);
       setIsDeleteOpen(false);
       select(null);
       setError(null);
       toast({ body: "笔记已移入回收站。" });
     } catch (error) {
-      skipUnmountSave.current = false;
+      discardOnUnmount.current = false;
       setError(errorMessage(error));
       toast({ body: "删除笔记失败，请重试。", type: "error" });
     } finally {
@@ -390,7 +484,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
 
   async function copyMarkdown() {
     try {
-      await navigator.clipboard.writeText(value.content);
+      await navigator.clipboard.writeText(visibleContent);
       toast({ body: "已复制笔记的 Markdown 内容。" });
     } catch {
       toast({ body: "复制失败，请检查浏览器权限。", type: "error" });
@@ -399,7 +493,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
 
   function exportMarkdown() {
     try {
-      exportNoteAsMarkdown({ title: value.title, content: value.content });
+      exportNoteAsMarkdown({ title: value.title, content: visibleContent });
       toast({ body: "已导出 Markdown 文件。" });
     } catch {
       toast({ body: "导出失败，请重试。", type: "error" });
@@ -407,16 +501,20 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
   }
 
   function retrySave() {
-    if (!draftRef.current) return;
-    setSaveState("pending");
-    setDraft({ ...draftRef.current });
+    if (draftRef.current) {
+      setSaveState("pending");
+      setDraft({ ...draftRef.current });
+    }
+    void sessionRef.current?.flush();
   }
 
-  function runHistoryCommand(command: typeof undo) {
-    const view = editorViewRef.current;
-    if (!view) return;
-    command(view);
-    view.focus();
+  function runHistoryCommand(command: "undo" | "redo") {
+    const undoManager = sessionRef.current?.undoManager;
+    if (!undoManager) return;
+    if (command === "undo") undoManager.undo();
+    else undoManager.redo();
+    syncHistoryDepth();
+    editorViewRef.current?.focus();
   }
 
   function insertSnippet(snippet: MarkdownSnippet) {
@@ -424,14 +522,33 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
     if (view) applyMarkdownSnippet(view, snippet);
   }
 
+  const effectiveSaveState: SaveState =
+    documentStatus === "loading"
+      ? "loading"
+      : documentError
+        ? "error"
+        : documentStatus === "error" || saveState === "error"
+          ? "error"
+          : documentStatus === "saving" || saveState === "saving"
+            ? "saving"
+            : documentStatus === "dirty" || saveState === "pending"
+              ? "pending"
+              : documentStatus === "offline"
+                ? "offline"
+                : "saved";
+
   const saveMeta =
-    saveState === "pending"
-      ? { label: "有未保存的更改", variant: "neutral" as const }
-      : saveState === "saving"
-        ? { label: "正在保存…", variant: "accent" as const }
-        : saveState === "error"
-          ? { label: "保存失败", variant: "error" as const }
-          : { label: "已自动保存", variant: "success" as const };
+    effectiveSaveState === "loading"
+      ? { label: "正在载入文档…", variant: "accent" as const }
+      : effectiveSaveState === "pending"
+        ? { label: "有未保存的更改", variant: "neutral" as const }
+        : effectiveSaveState === "saving"
+          ? { label: "正在保存…", variant: "accent" as const }
+          : effectiveSaveState === "offline"
+            ? { label: "离线，稍后同步", variant: "neutral" as const }
+            : effectiveSaveState === "error"
+              ? { label: "保存失败", variant: "error" as const }
+              : { label: "已自动保存", variant: "success" as const };
 
   const lastUpdated =
     savedAt && savedAt > note.updatedAt ? savedAt : note.updatedAt;
@@ -455,6 +572,11 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
               <Text type="label" color="secondary">
                 笔记
               </Text>
+              {!isOwner && (
+                <Text type="supporting" size="sm">
+                  {accessRole === "editor" ? "共享 · 可编辑" : "共享 · 只读"}
+                </Text>
+              )}
             </HStack>
 
             <HStack gap={2} vAlign="center">
@@ -480,42 +602,58 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
                     label: "导出 Markdown",
                     onClick: exportMarkdown,
                   },
+                  ...(isOwner
+                    ? [
+                        {
+                          label: "标记标签",
+                          items:
+                            tags.length > 0
+                              ? [
+                                  ...tags.map((tag) => ({
+                                    id: tag.id,
+                                    label: tag.name,
+                                    icon: value.tagIds.includes(tag.id) ? (
+                                      <Icon
+                                        icon="check"
+                                        color="accent"
+                                        size="sm"
+                                      />
+                                    ) : undefined,
+                                    onClick: () => toggleTag(tag),
+                                  })),
+                                  { type: "divider" as const },
+                                  {
+                                    label: "新建标签…",
+                                    onClick: onCreateTag,
+                                  },
+                                ]
+                              : [
+                                  {
+                                    label: "还没有标签",
+                                    isDisabled: true,
+                                  },
+                                  {
+                                    label: "新建标签…",
+                                    onClick: onCreateTag,
+                                  },
+                                ],
+                        },
+                      ]
+                    : []),
                   {
-                    label: "标记标签",
-                    items:
-                      tags.length > 0
-                        ? [
-                            ...tags.map((tag) => ({
-                              id: tag.id,
-                              label: tag.name,
-                              icon: value.tagIds.includes(tag.id) ? (
-                                <Icon icon="check" color="accent" size="sm" />
-                              ) : undefined,
-                              onClick: () => toggleTag(tag),
-                            })),
-                            { type: "divider" as const },
-                            {
-                              label: "新建标签…",
-                              onClick: onCreateTag,
-                            },
-                          ]
-                        : [
-                            {
-                              label: "还没有标签",
-                              isDisabled: true,
-                            },
-                            {
-                              label: "新建标签…",
-                              onClick: onCreateTag,
-                            },
-                          ],
+                    label: "共享与权限…",
+                    onClick: () => setIsShareOpen(true),
                   },
-                  { type: "divider" },
-                  {
-                    label: "删除笔记",
-                    variant: "destructive",
-                    onClick: () => setIsDeleteOpen(true),
-                  },
+                  ...(isOwner
+                    ? [
+                        { type: "divider" as const },
+                        {
+                          label: "删除笔记",
+                          variant: "destructive" as const,
+                          onClick: () => setIsDeleteOpen(true),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </HStack>
@@ -530,6 +668,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
             }
             placeholder="无标题笔记"
             size="lg"
+            isDisabled={!canEditMeta}
           />
 
           <HStack gap={3} vAlign="center" wrap="wrap">
@@ -540,7 +679,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
               size="sm"
             />
             <Text type="supporting" size="sm">
-              {value.content.trim().length.toLocaleString("zh-CN")} 字
+              {visibleContent.trim().length.toLocaleString("zh-CN")} 字
             </Text>
             <HStack gap={1} vAlign="center">
               <StatusDot variant={saveMeta.variant} label={saveMeta.label} />
@@ -548,7 +687,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
                 {saveMeta.label}
               </Text>
             </HStack>
-            {saveState === "error" && (
+            {effectiveSaveState === "error" && (
               <Button
                 label="重试"
                 variant="ghost"
@@ -568,7 +707,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
         paddingBlock={4}
       >
         <VStack className="min-h-0 flex-1" height="100%" gap={0}>
-          {isPreview ? null : (
+          {isPreview || !canEditBody ? null : (
             <Toolbar
               label="Markdown 编辑工具栏"
               size="sm"
@@ -583,7 +722,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
                     variant="ghost"
                     size="sm"
                     isDisabled={historyDepth.undo === 0}
-                    onClick={() => runHistoryCommand(undo)}
+                    onClick={() => runHistoryCommand("undo")}
                   />
                   <IconButton
                     label="重做"
@@ -592,7 +731,7 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
                     variant="ghost"
                     size="sm"
                     isDisabled={historyDepth.redo === 0}
-                    onClick={() => runHistoryCommand(redo)}
+                    onClick={() => runHistoryCommand("redo")}
                   />
                   <IconButton
                     label="一级标题"
@@ -774,31 +913,36 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
             />
           )}
 
-          <CodeMirror
-            aria-label="笔记 Markdown 内容"
-            className={
-              isPreview ? "note-editor hidden" : "note-editor min-h-0 flex-1"
-            }
-            height="100%"
-            value={value.content}
-            extensions={markdownExtensions}
-            basicSetup={editorSetup}
-            placeholder="写点什么… 支持 Markdown、数学公式和 Mermaid"
-            onCreateEditor={(view) => {
-              editorViewRef.current = view;
-              setHistoryDepth({
-                undo: undoDepth(view.state),
-                redo: redoDepth(view.state),
-              });
-            }}
-            onChange={(next, update) => {
-              updateDraft({ content: next });
-              setHistoryDepth({
-                undo: undoDepth(update.state),
-                redo: redoDepth(update.state),
-              });
-            }}
-          />
+          {session ? (
+            <CodeMirror
+              aria-label="笔记 Markdown 内容"
+              className={
+                isPreview ? "note-editor hidden" : "note-editor min-h-0 flex-1"
+              }
+              height="100%"
+              value={editorInitialText}
+              extensions={editorExtensions}
+              editable={canEditBody}
+              basicSetup={editorSetup}
+              placeholder="写点什么… 支持 Markdown、数学公式和 Mermaid"
+              onCreateEditor={handleEditorCreate}
+              onChange={handleEditorChange}
+            />
+          ) : (
+            <VStack padding={6} gap={2} height="100%">
+              <Text type="large">
+                {documentError ??
+                  (documentStatus === "offline"
+                    ? "首次打开需要联网"
+                    : "正在载入笔记文档…")}
+              </Text>
+              <Text type="supporting">
+                {documentError
+                  ? "已有内容仍保存在本机，不会因为读取失败而丢失。"
+                  : "文档会在本机缓存，之后可以离线继续编辑。"}
+              </Text>
+            </VStack>
+          )}
 
           {isPreview ? (
             <ScrollableArea
@@ -846,6 +990,13 @@ export function NoteEditor({ id, onBack, onCreateTag }: NoteEditorProps) {
         cancelLabel="取消"
         isActionLoading={isDeleting}
         onAction={() => void removeNote()}
+      />
+
+      <ShareDialog
+        noteId={id}
+        isOpen={isShareOpen}
+        onOpenChange={setIsShareOpen}
+        canManage={isOwner}
       />
     </VStack>
   );

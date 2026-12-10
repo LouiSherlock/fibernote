@@ -212,7 +212,10 @@ export function NotesListPanel({
             </VStack>
           ) : (
             <List density="compact">
-              {notes.map((note) => (
+              {notes.map((note) => {
+                const isOwnerNote =
+                  !note.accessRole || note.accessRole === "owner";
+                return (
                 <ListItem
                   key={note.id}
                   className={
@@ -222,7 +225,9 @@ export function NotesListPanel({
                     openMenuId === note.id ? "true" : "false"
                   }
                   label={note.title.trim() || "无标题"}
-                  description={excerpt(note)}
+                  description={
+                    isOwnerNote ? excerpt(note) : `共享 · ${excerpt(note)}`
+                  }
                   isSelected={note.id === selectedId}
                   align="start"
                   onClick={isTrashView ? undefined : () => onSelect(note.id)}
@@ -250,7 +255,7 @@ export function NotesListPanel({
                             setOpenMenuId(open ? note.id : null)
                           }
                           items={[
-                            ...(!isTrashView
+                            ...(!isTrashView && isOwnerNote
                               ? [
                                   {
                                     label: "移动到文件夹",
@@ -282,24 +287,34 @@ export function NotesListPanel({
                               label: "导出 Markdown",
                               onClick: () => onExport(note),
                             },
-                            { type: "divider" },
-                            ...(isTrashView
+                            ...(isOwnerNote
                               ? [
-                                  {
-                                    label: "恢复笔记",
-                                    onClick: () => onRestore(note),
-                                  },
-                                  {
-                                    label: "永久删除",
-                                    variant: "destructive" as const,
-                                    onClick: () => onPermanentlyDelete(note),
-                                  },
+                                  { type: "divider" as const },
+                                  ...(isTrashView
+                                    ? [
+                                        {
+                                          label: "恢复笔记",
+                                          onClick: () => onRestore(note),
+                                        },
+                                        {
+                                          label: "永久删除",
+                                          variant: "destructive" as const,
+                                          onClick: () =>
+                                            onPermanentlyDelete(note),
+                                        },
+                                      ]
+                                    : [
+                                        {
+                                          label: "移入回收站",
+                                          variant: "destructive" as const,
+                                          onClick: () => onDelete(note),
+                                        },
+                                      ]),
                                 ]
                               : [
                                   {
-                                    label: "移入回收站",
-                                    variant: "destructive" as const,
-                                    onClick: () => onDelete(note),
+                                    label: "共享笔记",
+                                    isDisabled: true,
                                   },
                                 ]),
                           ]}
@@ -308,7 +323,8 @@ export function NotesListPanel({
                     </HStack>
                   }
                 />
-              ))}
+                );
+              })}
             </List>
           )}
         </LayoutContent>

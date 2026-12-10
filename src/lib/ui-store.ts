@@ -19,16 +19,22 @@ interface UiState {
 interface SyncState {
   status: SyncStatus;
   lastSyncedAt: string | null;
-  set: (status: SyncStatus) => void;
+  lastError: string | null;
+  set: (status: SyncStatus, error?: string | null) => void;
   markSynced: () => void;
 }
 
 export const useSyncStatus = create<SyncState>((set) => ({
   status: "idle",
   lastSyncedAt: null,
-  set: (status) => set({ status }),
+  lastError: null,
+  set: (status, error = null) => set({ status, lastError: error }),
   markSynced: () =>
-    set({ status: "idle", lastSyncedAt: new Date().toISOString() }),
+    set({
+      status: "idle",
+      lastSyncedAt: new Date().toISOString(),
+      lastError: null,
+    }),
 }));
 
 export const useUi = create<UiState>((set) => ({
