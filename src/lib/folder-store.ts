@@ -1,5 +1,9 @@
 import { apiRequest } from "@/lib/api-client";
-import { refreshWorkspace } from "@/lib/workspace-store";
+import {
+  invalidateWorkspace,
+  patchNote,
+  patchWorkspace,
+} from "@/lib/workspace-query";
 import type { Folder, Note } from "@/lib/workspace-types";
 
 export async function createFolder(name: string) {
@@ -7,24 +11,33 @@ export async function createFolder(name: string) {
     method: "POST",
     body: { name },
   });
-  await refreshWorkspace();
+  patchWorkspace((workspace) => ({
+    ...workspace,
+    folders: [...workspace.folders, folder],
+  }));
   return folder;
 }
 
 export async function renameFolder(id: string, name: string) {
   await apiRequest(`/api/folders/${id}`, { method: "PATCH", body: { name } });
-  await refreshWorkspace();
+  patchWorkspace((workspace) => ({
+    ...workspace,
+    folders: workspace.folders.map((folder) =>
+      folder.id === id ? { ...folder, name } : folder,
+    ),
+  }));
 }
 
+// Deleting a folder moves its notes to the default folder on the server.
 export async function deleteFolder(id: string) {
   await apiRequest(`/api/folders/${id}`, { method: "DELETE" });
-  await refreshWorkspace();
+  await invalidateWorkspace();
 }
 
 export async function moveNoteToFolder(noteId: string, folderId: string) {
-  await apiRequest<Note>(`/api/notes/${noteId}`, {
+  const note = await apiRequest<Note>(`/api/notes/${noteId}`, {
     method: "PUT",
     body: { folderId },
   });
-  await refreshWorkspace();
+  patchNote(note);
 }

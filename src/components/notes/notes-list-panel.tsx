@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
+import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -19,16 +20,10 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import type { Folder, Note } from "@/lib/workspace-types";
+import type { Folder, NoteSummary as Note } from "@/lib/workspace-types";
 
 function excerpt(note: Note) {
-  const plain = note.content
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/[#>*_~`[\]()!-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const value = plain || "空白笔记";
-  return value.length > 120 ? `${value.slice(0, 120)}…` : value;
+  return note.preview || "空白笔记";
 }
 
 interface NotesListPanelProps {
@@ -37,13 +32,17 @@ interface NotesListPanelProps {
   search: string;
   selectedId: string | null;
   folders: Folder[];
-  folderName: string;
   isTrashView: boolean;
   selectedTagName: string | null;
   isNarrow: boolean;
   onSearchChange: (value: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
+  onImport: () => void;
+  onRename: (note: Note) => void;
+  onShare: (note: Note) => void;
+  isCreating?: boolean;
+  isImporting?: boolean;
   onClearFilter: () => void;
   onExport: (note: Note) => void;
   onDelete: (note: Note) => void;
@@ -59,13 +58,17 @@ export function NotesListPanel({
   search,
   selectedId,
   folders,
-  folderName,
   isTrashView,
   selectedTagName,
   isNarrow,
   onSearchChange,
   onSelect,
   onCreate,
+  onImport,
+  onRename,
+  onShare,
+  isCreating = false,
+  isImporting = false,
   onClearFilter,
   onExport,
   onDelete,
@@ -76,6 +79,81 @@ export function NotesListPanel({
 }: NotesListPanelProps) {
   const hasSearch = search.trim().length > 0;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [contextNote, setContextNote] = useState<Note | null>(null);
+
+  const contextItems = contextNote
+    ? isTrashView
+      ? [
+          {
+            label: "恢复笔记",
+            onClick: () => onRestore(contextNote),
+          },
+          {
+            label: "永久删除",
+            variant: "destructive" as const,
+            onClick: () => onPermanentlyDelete(contextNote),
+          },
+          { type: "divider" as const },
+          {
+            label: "导出 Markdown",
+            onClick: () => onExport(contextNote),
+          },
+        ]
+      : [
+          ...(contextNote.accessRole === "owner"
+            ? [
+                {
+                  label: "删除",
+                  variant: "destructive" as const,
+                  onClick: () => onDelete(contextNote),
+                },
+                {
+                  label: "重命名",
+                  onClick: () => onRename(contextNote),
+                },
+                {
+                  label: "移动到",
+                  items:
+                    folders.filter(
+                      (folder) => folder.id !== contextNote.folderId,
+                    ).length > 0
+                      ? folders
+                          .filter(
+                            (folder) => folder.id !== contextNote.folderId,
+                          )
+                          .map((folder) => ({
+                            label: folder.name,
+                            onClick: () => onMoveNote(contextNote, folder.id),
+                          }))
+                      : [{ label: "没有其他文件夹", isDisabled: true }],
+                },
+              ]
+            : []),
+          {
+            label: "导出 Markdown",
+            onClick: () => onExport(contextNote),
+          },
+          ...(contextNote.accessRole === "owner"
+            ? [
+                {
+                  label: "分享",
+                  onClick: () => onShare(contextNote),
+                },
+              ]
+            : []),
+        ]
+    : [
+        {
+          label: "新建笔记",
+          onClick: onCreate,
+          isDisabled: isCreating || isTrashView,
+        },
+        {
+          label: "导入 Markdown",
+          onClick: onImport,
+          isDisabled: isImporting || isTrashView,
+        },
+      ];
 
   const layout = (
     <Layout
@@ -83,13 +161,17 @@ export function NotesListPanel({
       header={
         <LayoutHeader padding={4} hasDivider>
           <VStack gap={3}>
-            <HStack hAlign="between" vAlign="center" gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={2}>
-                  {isTrashView ? "回收站" : folderName}
-                </Heading>
-                {notes.length > 0 && <Badge label={notes.length} />}
-              </HStack>
+            <HStack
+              hAlign={isTrashView ? "between" : "end"}
+              vAlign="center"
+              gap={2}
+            >
+              {isTrashView && (
+                <HStack gap={2} vAlign="center">
+                  <Heading level={2}>回收站</Heading>
+                  {notes.length > 0 && <Badge label={notes.length} />}
+                </HStack>
+              )}
               {isTrashView ? (
                 notes.length > 0 && (
                   <Button
@@ -104,6 +186,8 @@ export function NotesListPanel({
                   label="新建"
                   variant="primary"
                   size="sm"
+                  isLoading={isCreating}
+                  isDisabled={isCreating}
                   onClick={onCreate}
                 />
               )}
@@ -139,8 +223,30 @@ export function NotesListPanel({
         </LayoutHeader>
       }
       content={
-        <LayoutContent padding={2} label="笔记">
-          {isLoading ? (
+        <ContextMenu
+          label={
+            contextNote
+              ? `笔记操作 ${contextNote.title.trim() || "无标题"}`
+              : "笔记区域操作"
+          }
+          items={contextItems}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setContextNote(null);
+          }}
+        >
+          <LayoutContent
+            padding={2}
+            label="笔记"
+            onContextMenu={(event) => {
+              if (
+                !(event.target instanceof Element) ||
+                !event.target.closest(".note-row")
+              ) {
+                setContextNote(null);
+              }
+            }}
+          >
+            {isLoading ? (
             <VStack gap={2} padding={2}>
               <Skeleton height={48} radius={2} />
               <Skeleton height={48} radius={2} index={1} />
@@ -175,6 +281,8 @@ export function NotesListPanel({
                         label="新建笔记"
                         variant="primary"
                         size="sm"
+                        isLoading={isCreating}
+                        isDisabled={isCreating}
                         onClick={onCreate}
                       />
                       <Button
@@ -204,6 +312,8 @@ export function NotesListPanel({
                       label="新建笔记"
                       variant="primary"
                       size="sm"
+                      isLoading={isCreating}
+                      isDisabled={isCreating}
                       onClick={onCreate}
                     />
                   }
@@ -231,6 +341,7 @@ export function NotesListPanel({
                   isSelected={note.id === selectedId}
                   align="start"
                   onClick={isTrashView ? undefined : () => onSelect(note.id)}
+                  onContextMenu={() => setContextNote(note)}
                   endContent={
                     <HStack className="note-row-end" gap={1} vAlign="center">
                       <HStack className="note-row-time">
@@ -326,8 +437,9 @@ export function NotesListPanel({
                 );
               })}
             </List>
-          )}
-        </LayoutContent>
+            )}
+          </LayoutContent>
+        </ContextMenu>
       }
     />
   );

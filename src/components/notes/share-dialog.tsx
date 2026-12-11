@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -25,22 +26,18 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
-  resolveShareExpiry,
+  getShareSettings,
+  saveShareSettings as saveShareSettingsRequest,
+  shareSettingsKey,
+  type ShareExpiryInput,
+  type ShareMode,
   type SharePreset,
+} from "@/lib/share-query";
+import {
+  resolveShareExpiry,
 } from "@/lib/share-expiry";
 
-type ShareMode = "off" | "public" | "password";
 type ExpiryChoice = SharePreset | "custom";
-
-interface ShareSettings {
-  mode: ShareMode;
-  token: string | null;
-  shareUrl: string | null;
-  hasPassword: boolean;
-  updatedAt: string | null;
-  expiresAt: string | null;
-  isExpired: boolean;
-}
 
 interface ShareDialogProps {
   noteId: string;
@@ -78,44 +75,52 @@ export function ShareDialog({
   canManage,
 }: ShareDialogProps) {
   const toast = useToast();
-  const [settings, setSettings] = useState<ShareSettings | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<ShareMode>("off");
+  const [modeChoice, setModeChoice] = useState<{
+    noteId: string;
+    mode: ShareMode;
+  } | null>(null);
   const [password, setPassword] = useState("");
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
   const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
-  const [isSavingShare, setIsSavingShare] = useState(false);
+  const settingsQuery = useQuery({
+    queryKey: shareSettingsKey(noteId),
+    queryFn: () => getShareSettings(noteId),
+    enabled: isOpen && canManage,
+    staleTime: 30_000,
+  });
+  const settings = settingsQuery.data ?? null;
+  const mode =
+    (modeChoice?.noteId === noteId ? modeChoice.mode : null) ??
+    settings?.mode ??
+    "off";
 
-  const load = useCallback(async () => {
-    if (!canManage) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    setError(null);
-    try {
-      const shareResponse = await fetch(`/api/notes/${noteId}/share`, {
-        cache: "no-store",
-      });
-      if (!shareResponse.ok) throw new Error("无法读取分享设置。");
-      const data = (await shareResponse.json()) as ShareSettings;
-      setSettings(data);
-      setMode(data.mode);
+  const saveMutation = useMutation({
+    mutationFn: (input: ShareExpiryInput | null) => {
+      if (mode === "off") {
+        return saveShareSettingsRequest(noteId, { mode: "off" });
+      }
+      const expiry = input;
+      if (!expiry) throw new Error("请选择分享有效期。");
+      if (mode === "password") {
+        return saveShareSettingsRequest(noteId, {
+          mode,
+          ...(password.trim() ? { password } : {}),
+          expiry,
+        });
+      }
+      return saveShareSettingsRequest(noteId, { mode, expiry });
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(shareSettingsKey(noteId), data);
+      setModeChoice(null);
       setPassword("");
-    } catch (loadError) {
-      setError(messageFromError(loadError));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [canManage, noteId]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const timeout = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timeout);
-  }, [isOpen, load]);
+      setError(null);
+      toast({ body: "分享设置已更新。" });
+    },
+  });
 
   async function saveShareSettings() {
     if (!canManage) return;
@@ -146,36 +151,11 @@ export function ShareDialog({
       }
     }
 
-    setIsSavingShare(true);
     setError(null);
     try {
-      const response = await fetch(`/api/notes/${noteId}/share`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          mode === "off"
-            ? { mode }
-            : mode === "password" && password.trim()
-              ? { mode, password, expiry }
-              : { mode, expiry },
-        ),
-      });
-      if (response.status === 400) {
-        const data = (await response.json().catch(() => null)) as { error?: string } | null;
-        if (data?.error === "invalid_expiry") {
-          throw new Error("自定义有效期必须晚于当前时间。");
-        }
-      }
-      if (!response.ok) throw new Error("保存分享设置失败。");
-      const data = (await response.json()) as ShareSettings;
-      setSettings(data);
-      setMode(data.mode);
-      setPassword("");
-      toast({ body: "分享设置已更新。" });
+      await saveMutation.mutateAsync(expiry);
     } catch (saveError) {
       setError(messageFromError(saveError));
-    } finally {
-      setIsSavingShare(false);
     }
   }
 
@@ -221,18 +201,35 @@ export function ShareDialog({
                 />
               ) : null}
 
-              {isLoading ? (
+              {settingsQuery.isPending && !settings ? (
                 <HStack gap={2} vAlign="center">
                   <Spinner size="sm" label="正在读取共享设置" />
                   <Text type="supporting">正在读取共享设置…</Text>
                 </HStack>
+              ) : settingsQuery.isError && !settings ? (
+                <Banner
+                  status="error"
+                  title="无法读取分享设置"
+                  description={messageFromError(settingsQuery.error)}
+                  endContent={
+                    <Button
+                      label="重试"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void settingsQuery.refetch()}
+                    />
+                  }
+                />
               ) : canManage ? (
                 <VStack gap={3}>
                   <Text type="label">链接分享</Text>
                   <SegmentedControl
                     label="链接分享范围"
                     value={mode}
-                    onChange={(next) => setMode(next as ShareMode)}
+                    onChange={(next) => {
+                      setModeChoice({ noteId, mode: next as ShareMode });
+                      setError(null);
+                    }}
                     size="sm"
                   >
                     <SegmentedControlItem value="off" label="关闭" />
@@ -323,7 +320,7 @@ export function ShareDialog({
                       label="保存分享设置"
                       variant="primary"
                       size="sm"
-                      isLoading={isSavingShare}
+                      isLoading={saveMutation.isPending}
                       onClick={() => void saveShareSettings()}
                     />
                     {settings?.shareUrl ? (

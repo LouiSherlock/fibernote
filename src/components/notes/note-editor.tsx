@@ -44,11 +44,15 @@ import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useNote, useTags } from "@/hooks/use-notes";
+import { useNoteDetail, useTags } from "@/hooks/use-notes";
+import {
+  useDeleteNoteMutation,
+  useSaveNoteMutation,
+} from "@/hooks/use-workspace-mutations";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
-import { deleteNote, saveNote } from "@/lib/note-store";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { useUi } from "@/lib/ui-store";
+import { patchNote } from "@/lib/workspace-query";
 import type { Note, NoteRole, Tag } from "@/lib/workspace-types";
 import {
   noteMarkdownComponents,
@@ -207,33 +211,32 @@ export function NoteEditor({
   onBack,
   onCreateTag,
 }: NoteEditorProps) {
-  const note = useNote(id);
+  const note = useNoteDetail(id);
   const tags = useTags();
   const select = useUi((state) => state.select);
   const setError = useUi((state) => state.setError);
   const setUnsavedChanges = useUi((state) => state.setUnsavedChanges);
   const toast = useToast();
+  const saveMutation = useSaveNoteMutation(id);
+  const deleteMutation = useDeleteNoteMutation();
 
-  const [draft, setDraft] = useState<NoteDraft | null>(() =>
-    note ? draftFrom(note) : null,
-  );
+  const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [saved, setSaved] = useState<NoteDraft | null>(() =>
     note ? draftFrom(note) : null,
   );
-  const [isSaving, setIsSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [isPreview, setIsPreview] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const editorViewRef = useRef<EditorView | null>(null);
+  const draftRef = useRef(draft);
 
-  useEffect(() => {
-    if (!note || draft) return;
+  // Keep the draft empty until the user edits. A clean editor then always
+  // reflects the latest detail query, including another tab's updates.
+  if (note && saved === null) {
     const initial = draftFrom(note);
-    setDraft(initial);
     setSaved(initial);
-  }, [note, draft]);
+  }
 
   const value = draft ?? (note ? draftFrom(note) : EMPTY_DRAFT);
   const accessRole: NoteRole =
@@ -262,33 +265,50 @@ export function NoteEditor({
   }, [isDirty]);
 
   function updateDraft(patch: Partial<NoteDraft>) {
-    setDraft((current) => ({ ...(current ?? value), ...patch }));
+    const currentDraft = draftRef.current;
+    if (currentDraft === null && note) setSaved(draftFrom(note));
+    const next = { ...(currentDraft ?? value), ...patch };
+    draftRef.current = next;
+    setDraft(next);
   }
 
   const save = useCallback(async () => {
-    if (!draft || !saved || !canEdit || isSaving || sameDraft(draft, saved)) {
+    if (
+      !draft ||
+      !saved ||
+      !canEdit ||
+      saveMutation.isPending ||
+      sameDraft(draft, saved)
+    ) {
       return;
     }
     const snapshot = draft;
-    setIsSaving(true);
     try {
-      await saveNote({
+      const savedNote = await saveMutation.mutateAsync({
         id,
-        title: snapshot.title,
-        content: snapshot.content,
-        tagIds: snapshot.tagIds,
+        patch: {
+          title: snapshot.title,
+          content: snapshot.content,
+          tagIds: snapshot.tagIds,
+        },
       });
       setSaved(snapshot);
+      // Do not let an older response replace a newer unsaved draft in the
+      // shared cache. The editor keeps the newer draft; the next save commits it.
+      const currentDraft = draftRef.current ?? draft;
+      if (sameDraft(currentDraft, snapshot)) {
+        patchNote(savedNote);
+        draftRef.current = null;
+        setDraft(null);
+      }
       setSavedAt(new Date().toISOString());
       setError(null);
       toast({ body: "笔记已保存。" });
     } catch (error) {
       setError(errorMessage(error));
       toast({ body: "保存失败，请重试。", type: "error" });
-    } finally {
-      setIsSaving(false);
     }
-  }, [draft, saved, canEdit, isSaving, id, setError, toast]);
+  }, [draft, saved, canEdit, saveMutation, id, setError, toast]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -319,9 +339,8 @@ export function NoteEditor({
   }
 
   async function removeNote() {
-    setIsDeleting(true);
     try {
-      await deleteNote(id);
+      await deleteMutation.mutateAsync(id);
       setUnsavedChanges(false);
       setIsDeleteOpen(false);
       select(null);
@@ -330,8 +349,6 @@ export function NoteEditor({
     } catch (error) {
       setError(errorMessage(error));
       toast({ body: "删除笔记失败，请重试。", type: "error" });
-    } finally {
-      setIsDeleting(false);
     }
   }
 
@@ -366,7 +383,7 @@ export function NoteEditor({
     if (view) applyMarkdownSnippet(view, snippet);
   }
 
-  const saveStatus = isSaving
+  const saveStatus = saveMutation.isPending
     ? { label: "正在保存…", variant: "accent" as const }
     : isDirty
       ? { label: "有未保存的更改", variant: "neutral" as const }
@@ -415,7 +432,7 @@ export function NoteEditor({
                 label="保存"
                 variant="primary"
                 size="sm"
-                isLoading={isSaving}
+                isLoading={saveMutation.isPending}
                 isDisabled={!isDirty || !canEdit}
                 onClick={() => void save()}
               />
@@ -492,6 +509,7 @@ export function NoteEditor({
             onChange={(next) => updateDraft({ title: next.slice(0, 500) })}
             placeholder="无标题笔记"
             size="lg"
+            controlClassName="note-title-input-control"
             isDisabled={!canEdit}
           />
 
@@ -624,7 +642,7 @@ export function NoteEditor({
         description={`“${value.title.trim() || "无标题"}”会暂时保留在回收站，你可以之后恢复或永久删除。`}
         actionLabel="移入回收站"
         cancelLabel="取消"
-        isActionLoading={isDeleting}
+        isActionLoading={deleteMutation.isPending}
         onAction={() => void removeNote()}
       />
 

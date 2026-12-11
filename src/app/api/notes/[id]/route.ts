@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { requireNoteAccess } from "@/lib/note-access";
-import { updateNote, trashNote, workspaceErrorResponse } from "@/lib/workspace-server";
+import {
+  toNote,
+  trashNote,
+  updateNote,
+  workspaceErrorResponse,
+} from "@/lib/workspace-server";
 
 const noteIdSchema = z.string().uuid();
 const updateSchema = z.object({
@@ -11,6 +16,20 @@ const updateSchema = z.object({
 });
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+export async function GET(request: Request, { params }: RouteParams) {
+  const { id } = await params;
+  if (!noteIdSchema.safeParse(id).success) {
+    return Response.json({ error: "invalid_note_id" }, { status: 400 });
+  }
+
+  const access = await requireNoteAccess(request, id, "read");
+  if (!access.ok) return access.response;
+
+  return Response.json(toNote(access.note, access.role), {
+    headers: { "Cache-Control": "no-store" },
+  });
+}
 
 export async function PUT(request: Request, { params }: RouteParams) {
   const { id } = await params;

@@ -1,11 +1,18 @@
 "use client";
 
-import { useMemo } from "react";
-import { useWorkspace } from "@/lib/workspace-store";
-import type { Folder, Note, Tag } from "@/lib/workspace-types";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/api-client";
+import { useWorkspaceQuery } from "@/hooks/use-workspace";
+import { fetchNote, noteKey, noteListKey } from "@/lib/workspace-query";
+import type { Folder, NoteSummary, Tag } from "@/lib/workspace-types";
+
+const NO_FOLDERS: Folder[] = [];
+const NO_TAGS: Tag[] = [];
+const NO_NOTES: NoteSummary[] = [];
 
 export interface NotesQuery {
-  notes: Note[];
+  notes: NoteSummary[];
   isLoading: boolean;
 }
 
@@ -15,30 +22,35 @@ export function useNotesQuery(
   tagId: string | null = null,
   isTrash = false,
 ): NotesQuery {
-  const allNotes = useWorkspace((state) => state.notes);
-  const isLoaded = useWorkspace((state) => state.isLoaded);
+  // Debounce server search so typing a phrase issues one request rather than
+  // one request per character. Filter changes get their own cached list key.
+  const [query, setQuery] = useState(search.trim());
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-  const notes = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return allNotes
-      .filter(
-        (note) =>
-          Boolean(note.deletedAt) === isTrash &&
-          (!isTrash || note.accessRole === "owner") &&
-          (isTrash || !folderId || note.folderId === folderId) &&
-          (!tagId || note.tagIds.includes(tagId)) &&
-          (!query ||
-            note.title.toLowerCase().includes(query) ||
-            note.content.toLowerCase().includes(query)),
-      )
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [allNotes, search, folderId, tagId, isTrash]);
+  const filters = { folderId, tagId, trash: isTrash, query };
+  const result = useQuery({
+    queryKey: noteListKey(filters),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (folderId && !isTrash) params.set("folderId", folderId);
+      if (tagId && !isTrash) params.set("tagId", tagId);
+      if (isTrash) params.set("trash", "true");
+      if (query) params.set("q", query);
+      const suffix = params.size > 0 ? `?${params.toString()}` : "";
+      return apiRequest<NoteSummary[]>(`/api/notes${suffix}`);
+    },
+    staleTime: 30_000,
+  });
 
-  return { notes, isLoading: !isLoaded };
+  return { notes: result.data ?? NO_NOTES, isLoading: result.isPending };
 }
 
 export function useFolders(): Folder[] {
-  const folders = useWorkspace((state) => state.folders);
+  const { data } = useWorkspaceQuery();
+  const folders = data?.folders ?? NO_FOLDERS;
   return useMemo(
     () =>
       [...folders].sort(
@@ -50,16 +62,20 @@ export function useFolders(): Folder[] {
   );
 }
 
-export function useNote(id: string | null) {
-  const notes = useWorkspace((state) => state.notes);
-  return useMemo(
-    () => (id ? notes.find((note) => note.id === id) : undefined),
-    [notes, id],
-  );
+// Full note body. Cached per note, so reopening a note shows it immediately.
+export function useNoteDetail(id: string | null) {
+  const { data } = useQuery({
+    queryKey: noteKey(id ?? ""),
+    queryFn: () => fetchNote(id ?? ""),
+    enabled: Boolean(id),
+    staleTime: 30_000,
+  });
+  return data;
 }
 
 export function useTags(): Tag[] {
-  const tags = useWorkspace((state) => state.tags);
+  const { data } = useWorkspaceQuery();
+  const tags = data?.tags ?? NO_TAGS;
   return useMemo(
     () => [...tags].sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
     [tags],
@@ -75,25 +91,12 @@ export interface NoteStats {
 }
 
 export function useNoteStats(): NoteStats {
-  const notes = useWorkspace((state) => state.notes);
-  const isLoaded = useWorkspace((state) => state.isLoaded);
-
-  return useMemo(() => {
-    const tagCounts: Record<string, number> = {};
-    const folderCounts: Record<string, number> = {};
-    let total = 0;
-    let trashTotal = 0;
-    for (const note of notes) {
-      if (note.deletedAt) {
-        if (note.accessRole === "owner") trashTotal += 1;
-        continue;
-      }
-      total += 1;
-      folderCounts[note.folderId] = (folderCounts[note.folderId] ?? 0) + 1;
-      for (const tagId of note.tagIds) {
-        tagCounts[tagId] = (tagCounts[tagId] ?? 0) + 1;
-      }
-    }
-    return { total, trashTotal, folderCounts, tagCounts, isLoading: !isLoaded };
-  }, [notes, isLoaded]);
+  const { data, isPending } = useWorkspaceQuery();
+  return {
+    total: data?.stats.total ?? 0,
+    trashTotal: data?.stats.trashTotal ?? 0,
+    folderCounts: data?.stats.folderCounts ?? {},
+    tagCounts: data?.stats.tagCounts ?? {},
+    isLoading: isPending,
+  };
 }

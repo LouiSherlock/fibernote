@@ -2,6 +2,7 @@
 
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
+import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { HStack } from "@astryxdesign/core/HStack";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import {
@@ -53,7 +54,22 @@ export function AppSideNav({
   onDeleteTag,
 }: AppSideNavProps) {
   return (
-    <SideNav aria-label="笔记导航">
+    <ContextMenu
+      label="空间导航操作"
+      items={[{ label: "新建文件夹", onClick: onCreateFolder }]}
+    >
+      <SideNav
+        aria-label="笔记导航"
+        onContextMenu={(event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("[role='group'], button, a")
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
       <SideNavSection title="空间">
         <VStack gap={2}>
           {folders.map((folder) => (
@@ -163,6 +179,7 @@ export function AppSideNav({
           </HStack>
         </VStack>
       </SideNavSection>
-    </SideNav>
+      </SideNav>
+    </ContextMenu>
   );
 }

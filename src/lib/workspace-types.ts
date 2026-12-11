@@ -12,22 +12,34 @@ export interface Tag {
   color: string | null;
 }
 
-export interface Note {
+// What the list needs. The body is loaded separately when a note is opened.
+export interface NoteSummary {
   id: string;
   ownerId: string;
   accessRole: NoteRole;
   folderId: string;
   title: string;
-  content: string;
+  preview: string;
   tagIds: string[];
   deletedAt: string | null;
   updatedAt: string;
 }
 
+export interface Note extends NoteSummary {
+  content: string;
+}
+
 export interface Workspace {
   folders: Folder[];
   tags: Tag[];
-  notes: Note[];
+  stats: WorkspaceStats;
+}
+
+export interface WorkspaceStats {
+  total: number;
+  trashTotal: number;
+  folderCounts: Record<string, number>;
+  tagCounts: Record<string, number>;
 }
 
 export interface NotePatch {

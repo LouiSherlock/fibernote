@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -8,8 +8,12 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
+import {
+  useCreateTagMutation,
+  useSaveTagMutation,
+} from "@/hooks/use-workspace-mutations";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import type { Tag } from "@/lib/workspace-types";
-import { createTag, saveTag } from "@/lib/tag-store";
 
 interface TagDialogProps {
   isOpen: boolean;
@@ -26,32 +30,41 @@ export function TagDialog({
 }: TagDialogProps) {
   const [name, setName] = useState(tag?.name ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  const createMutation = useCreateTagMutation();
+  const saveMutation = useSaveTagMutation(tag?.id ?? "new");
+  const isSaving = createMutation.isPending || saveMutation.isPending;
+  const isSavingLoading = useDelayedLoading(isSaving);
+  const savingLock = useRef(false);
   const isEditing = Boolean(tag);
 
   async function submit() {
-    if (isSaving) return;
+    if (savingLock.current || isSaving) return;
     const normalized = name.trim();
     if (!normalized) {
       setError("请输入标签名称。");
       return;
     }
 
-    setIsSaving(true);
+    savingLock.current = true;
     setError(null);
     try {
       if (tag) {
-        await saveTag({ id: tag.id, name: normalized, color: tag.color });
+        await saveMutation.mutateAsync({
+          id: tag.id,
+          name: normalized,
+          color: tag.color,
+        });
         onOpenChange(false);
         onSaved("标签已更新。", tag.id);
       } else {
-        const id = await createTag(normalized);
+        const id = await createMutation.mutateAsync(normalized);
         onOpenChange(false);
         onSaved("标签已创建。", id);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "标签保存失败，请重试。");
-      setIsSaving(false);
+    } finally {
+      savingLock.current = false;
     }
   }
 
@@ -112,7 +125,7 @@ export function TagDialog({
               <Button
                 label={isEditing ? "保存名称" : "创建标签"}
                 variant="primary"
-                isLoading={isSaving}
+                isLoading={isSavingLoading}
                 onClick={() => void submit()}
               />
             </HStack>

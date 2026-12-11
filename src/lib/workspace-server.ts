@@ -1,4 +1,15 @@
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { folders, noteMembers, notes, tags } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { NoteAccess } from "@/lib/note-access";
@@ -7,11 +18,15 @@ import type {
   Note,
   NotePatch,
   NoteRole,
+  NoteSummary,
   Tag,
   Workspace,
+  WorkspaceStats,
 } from "@/lib/workspace-types";
 
 export const DEFAULT_FOLDER_NAME = "默认空间";
+const PREVIEW_LENGTH = 120;
+const SEARCH_LIMIT = 200;
 
 export class WorkspaceError extends Error {
   constructor(
@@ -26,6 +41,31 @@ type FolderRow = typeof folders.$inferSelect;
 type NoteRow = typeof notes.$inferSelect;
 type TagRow = typeof tags.$inferSelect;
 
+// Only the first 240 characters of the body leave the database for list
+// responses. That is enough for a 120-character preview and avoids transferring
+// every note body with the workspace.
+const noteHeadColumns = {
+  id: notes.id,
+  userId: notes.userId,
+  folderId: notes.folderId,
+  title: notes.title,
+  tagIds: notes.tagIds,
+  deletedAt: notes.deletedAt,
+  updatedAt: notes.updatedAt,
+  contentHead: sql<string>`left(${notes.content}, 240)`,
+};
+
+type NoteHead = {
+  id: string;
+  userId: string;
+  folderId: string;
+  title: string;
+  tagIds: string[];
+  deletedAt: Date | null;
+  updatedAt: Date;
+  contentHead: string;
+};
+
 function toFolder(row: FolderRow): Folder {
   return { id: row.id, name: row.name, isDefault: row.isDefault };
 }
@@ -34,17 +74,36 @@ function toTag(row: TagRow): Tag {
   return { id: row.id, name: row.name, color: row.color };
 }
 
-function toNote(row: NoteRow, role: NoteRole): Note {
+export function notePreview(content: string) {
+  const plain = content
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#>*_~`[\]()!-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > PREVIEW_LENGTH
+    ? `${plain.slice(0, PREVIEW_LENGTH)}…`
+    : plain;
+}
+
+function toNoteSummary(row: NoteHead, role: NoteRole): NoteSummary {
   return {
     id: row.id,
     ownerId: row.userId,
     accessRole: role,
     folderId: row.folderId,
     title: row.title,
-    content: row.content,
+    preview: notePreview(row.contentHead),
     tagIds: row.tagIds,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+// Full note, used for the editor and for writes that must return the body.
+export function toNote(row: NoteRow, role: NoteRole): Note {
+  return {
+    ...toNoteSummary({ ...row, contentHead: row.content }, role),
+    content: row.content,
   };
 }
 
@@ -147,9 +206,12 @@ export async function getWorkspace(userId: string): Promise<Workspace> {
       .select()
       .from(tags)
       .where(and(eq(tags.userId, userId), isNull(tags.deletedAt))),
-    db.select().from(notes).where(eq(notes.userId, userId)),
     db
-      .select({ note: notes, role: noteMembers.role })
+      .select({ folderId: notes.folderId, tagIds: notes.tagIds, deletedAt: notes.deletedAt })
+      .from(notes)
+      .where(eq(notes.userId, userId)),
+    db
+      .select({ folderId: notes.folderId, tagIds: notes.tagIds, deletedAt: notes.deletedAt })
       .from(noteMembers)
       .innerJoin(notes, eq(notes.id, noteMembers.noteId))
       .where(
@@ -161,14 +223,101 @@ export async function getWorkspace(userId: string): Promise<Workspace> {
       ),
   ]);
 
+  const stats: WorkspaceStats = {
+    total: 0,
+    trashTotal: 0,
+    folderCounts: {},
+    tagCounts: {},
+  };
+  for (const note of [...ownedRows, ...sharedRows]) {
+    if (note.deletedAt) {
+      stats.trashTotal += 1;
+      continue;
+    }
+    stats.total += 1;
+    stats.folderCounts[note.folderId] =
+      (stats.folderCounts[note.folderId] ?? 0) + 1;
+    for (const tagId of note.tagIds) {
+      stats.tagCounts[tagId] = (stats.tagCounts[tagId] ?? 0) + 1;
+    }
+  }
+
   return {
     folders: folderRows.map(toFolder),
     tags: tagRows.map(toTag),
-    notes: [
-      ...ownedRows.map((row) => toNote(row, "owner")),
-      ...sharedRows.map((row) => toNote(row.note, row.role)),
-    ],
+    stats,
   };
+}
+
+export interface NoteListFilters {
+  folderId?: string;
+  tagId?: string;
+  trash: boolean;
+  query: string;
+}
+
+// Fetches only note heads for one list key. The full body is returned by
+// GET /api/notes/[id] only after the user opens a note.
+export async function listWorkspaceNotes(
+  userId: string,
+  filters: NoteListFilters,
+): Promise<NoteSummary[]> {
+  const ownedConditions: SQL[] = [eq(notes.userId, userId)];
+  const sharedConditions: SQL[] = [
+    eq(noteMembers.userId, userId),
+    isNull(noteMembers.revokedAt),
+  ];
+
+  if (filters.trash) {
+    ownedConditions.push(isNotNull(notes.deletedAt));
+    // Trash is private to the owner; shared notes are never returned here.
+  } else {
+    ownedConditions.push(isNull(notes.deletedAt));
+    sharedConditions.push(isNull(notes.deletedAt));
+  }
+
+  if (filters.folderId) {
+    ownedConditions.push(eq(notes.folderId, filters.folderId));
+    sharedConditions.push(eq(notes.folderId, filters.folderId));
+  }
+  if (filters.tagId) {
+    const tagContains = sql`${notes.tagIds} @> ${JSON.stringify([filters.tagId])}::jsonb`;
+    ownedConditions.push(tagContains);
+    sharedConditions.push(tagContains);
+  }
+
+  const query = filters.query.trim();
+  if (query) {
+    const pattern = `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    const matches = or(ilike(notes.title, pattern), ilike(notes.content, pattern));
+    if (matches) {
+      ownedConditions.push(matches);
+      sharedConditions.push(matches);
+    }
+  }
+
+  const [ownedRows, sharedRows] = await Promise.all([
+    db
+      .select(noteHeadColumns)
+      .from(notes)
+      .where(and(...ownedConditions))
+      .orderBy(desc(notes.updatedAt))
+      .limit(query ? SEARCH_LIMIT : 1000),
+    filters.trash
+      ? Promise.resolve([])
+      : db
+          .select({ ...noteHeadColumns, role: noteMembers.role })
+          .from(noteMembers)
+          .innerJoin(notes, eq(notes.id, noteMembers.noteId))
+          .where(and(...sharedConditions))
+          .orderBy(desc(notes.updatedAt))
+          .limit(query ? SEARCH_LIMIT : 1000),
+  ]);
+
+  return [
+    ...ownedRows.map((row) => toNoteSummary(row, "owner")),
+    ...sharedRows.map((row) => toNoteSummary(row, row.role)),
+  ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function createFolder(userId: string, name: string) {

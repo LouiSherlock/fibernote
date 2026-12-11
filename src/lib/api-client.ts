@@ -28,18 +28,23 @@ export async function apiRequest<T = void>(
 ): Promise<T> {
   const response = await fetch(path, {
     method: init.method ?? "GET",
-    headers: init.body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers:
+      init.body === undefined
+        ? undefined
+        : { "Content-Type": "application/json" },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",
   });
 
   if (response.status === 401) {
-    window.location.assign("/login");
+    window.dispatchEvent(new Event("cloud-notes:unauthorized"));
     throw new ApiError("unauthorized", 401);
   }
 
   if (!response.ok) {
-    const data = (await response.json().catch(() => null)) as { error?: string } | null;
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
     throw new ApiError(data?.error ?? "server_error", response.status);
   }
 

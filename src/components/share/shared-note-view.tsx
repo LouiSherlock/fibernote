@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Center } from "@astryxdesign/core/Center";
@@ -15,134 +16,60 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import {
+  getShareMeta,
+  getSharedContent,
+  ShareRequestError,
+  shareMetaKey,
+  sharedContentKey,
+  unlockShare,
+  type SharedContent,
+} from "@/lib/share-query";
+import {
   noteMarkdownComponents,
   noteMarkdownPlugins,
 } from "@/components/notes/note-markdown";
 
-interface ShareMeta {
-  title: string;
-  ownerName: string;
-  mode: "public" | "password";
-  requiresPassword: boolean;
-  updatedAt: string;
-}
-
-interface SharedDocument {
-  title: string;
-  content: string;
-  updatedAt: string;
-}
-
-function storageKey(token: string) {
-  return `cloud-notes-share-unlock:${token}`;
-}
-
 function errorMessage(error: unknown) {
+  if (error instanceof ShareRequestError && error.status === 410) {
+    return "这个分享链接已过期。";
+  }
   return error instanceof Error ? error.message : "读取分享内容失败。";
 }
 
 export function SharedNoteView({ token }: { token: string }) {
-  const [meta, setMeta] = useState<ShareMeta | null>(null);
-  const [document, setDocument] = useState<SharedDocument | null>(null);
+  const queryClient = useQueryClient();
+  const metaQuery = useQuery({
+    queryKey: shareMetaKey(token),
+    queryFn: () => getShareMeta(token),
+    staleTime: 60_000,
+  });
+  // Start metadata and content in parallel. A password-protected document
+  // resolves to `{ status: "locked" }` instead of a failed query.
+  const contentQuery = useQuery({
+    queryKey: sharedContentKey(token),
+    queryFn: () => getSharedContent(token),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  });
+
   const [password, setPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [isUnlocking, setIsUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const loadDocument = useCallback(
-    async (unlock?: string | null) => {
-      const response = await fetch(`/api/share/${token}/content`, {
-        cache: "no-store",
-        headers: unlock ? { Authorization: `Bearer ${unlock}` } : undefined,
-      });
-      if (response.status === 401) {
-        sessionStorage.removeItem(storageKey(token));
-        return { needsPassword: true as const };
-      }
-      if (!response.ok) throw new Error("读取分享内容失败。");
-      return {
-        needsPassword: false as const,
-        document: (await response.json()) as SharedDocument,
-      };
-    },
-    [token],
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setIsLoading(true);
-      setError(null);
-      try {
-        const response = await fetch(`/api/share/${token}`, {
-          cache: "no-store",
-        });
-        if (response.status === 410) throw new Error("这个分享链接已过期。");
-        if (!response.ok) throw new Error("分享链接不存在或已关闭。");
-        const data = (await response.json()) as ShareMeta;
-        if (cancelled) return;
-        setMeta(data);
-
-        if (data.requiresPassword) {
-          const saved = sessionStorage.getItem(storageKey(token));
-          if (!saved) {
-            setIsLoading(false);
-            return;
-          }
-          const result = await loadDocument(saved);
-          if (cancelled) return;
-          if (result.needsPassword) {
-            setMeta({ ...data, requiresPassword: true });
-            setIsLoading(false);
-            return;
-          }
-          setDocument(result.document);
-        } else {
-          const result = await loadDocument();
-          if (cancelled) return;
-          if (result.needsPassword) {
-            setMeta({ ...data, requiresPassword: true });
-          } else if (result.document) {
-            setDocument(result.document);
-          }
-        }
-      } catch (loadError) {
-        if (!cancelled) setError(errorMessage(loadError));
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadDocument, token]);
-
-  async function unlock() {
-    setIsUnlocking(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/share/${token}/unlock`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      if (response.status === 401) throw new Error("密码不正确。");
-      if (response.status === 429) {
-        throw new Error("尝试次数过多，请稍后再试。");
-      }
-      if (!response.ok) throw new Error("解锁失败，请重试。");
-      const data = (await response.json()) as { token: string };
-      sessionStorage.setItem(storageKey(token), data.token);
-      const result = await loadDocument(data.token);
-      if (result.document) setDocument(result.document);
+  const unlockMutation = useMutation({
+    mutationFn: (value: string) => unlockShare({ token, password: value }),
+    onSuccess: async () => {
       setPassword("");
-    } catch (unlockError) {
-      setError(errorMessage(unlockError));
-    } finally {
-      setIsUnlocking(false);
-    }
-  }
+      setError(null);
+      await queryClient.invalidateQueries({ queryKey: sharedContentKey(token) });
+    },
+  });
+
+  const meta = metaQuery.data;
+  const sharedContent: SharedContent | undefined = contentQuery.data;
+  const document =
+    sharedContent?.status === "ready" ? sharedContent.document : null;
+  const requiresPassword = meta?.requiresPassword ?? false;
+  const isLocked = requiresPassword && sharedContent?.status !== "ready";
+  const isLoading = metaQuery.isPending || contentQuery.isPending;
 
   if (isLoading) {
     return (
@@ -161,14 +88,14 @@ export function SharedNoteView({ token }: { token: string }) {
         <VStack gap={3} maxWidth="32rem">
           <Heading level={1}>无法打开分享</Heading>
           <Text type="supporting">
-            {error ?? "分享链接不存在或已被关闭。"}
+            {error ?? errorMessage(metaQuery.error) ?? "分享链接不存在或已被关闭。"}
           </Text>
         </VStack>
       </Center>
     );
   }
 
-  if (meta.requiresPassword && !document) {
+  if (isLocked) {
     return (
       <Center axis="both" minHeight="100dvh" padding={6}>
         <VStack gap={4} maxWidth="28rem" hAlign="stretch">
@@ -181,8 +108,14 @@ export function SharedNoteView({ token }: { token: string }) {
               {meta.ownerName} 分享了这篇笔记，请输入密码查看。
             </Text>
           </VStack>
-          {error ? (
-            <Banner status="error" title="解锁失败" description={error} />
+          {error || unlockMutation.isError ? (
+            <Banner
+              status="error"
+              title="解锁失败"
+              description={
+                error ?? errorMessage(unlockMutation.error)
+              }
+            />
           ) : null}
           <TextInput
             label="分享密码"
@@ -194,9 +127,12 @@ export function SharedNoteView({ token }: { token: string }) {
           <Button
             label="查看笔记"
             variant="primary"
-            isLoading={isUnlocking}
+            isLoading={unlockMutation.isPending}
             isDisabled={!password}
-            onClick={() => void unlock()}
+            onClick={() => {
+              setError(null);
+              unlockMutation.mutate(password);
+            }}
           />
         </VStack>
       </Center>
@@ -226,8 +162,12 @@ export function SharedNoteView({ token }: { token: string }) {
           type="supporting"
           size="sm"
         />
-        {error ? (
-          <Banner status="error" title="读取失败" description={error} />
+        {contentQuery.isError ? (
+          <Banner
+            status="error"
+            title="读取失败"
+            description={errorMessage(contentQuery.error)}
+          />
         ) : null}
       </VStack>
       <ScrollableArea

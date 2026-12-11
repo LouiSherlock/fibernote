@@ -22,12 +22,27 @@
     box-shadow: 0 0 10px var(--color-text-accent), 0 0 5px var(--color-text-accent);
   }
 
+  .astryx-app-shell-sidenav > div:has(> nav[aria-label="笔记导航"]) {
+    height: 100%;
+  }
+
+  div:has(> [aria-label="笔记"]) {
+    height: 100%;
+    min-height: 0;
+  }
+
   /*
    * CodeMirror is the Markdown editing surface, not a design-system control.
    * Keep it visually aligned with Astryx by reading the live theme tokens.
    */
   .note-editor {
     background: transparent !important;
+  }
+
+  .note-title-input-control {
+    border-color: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
   }
 
   .note-editor .cm-editor {

@@ -9,33 +9,40 @@ import { Button } from "@astryxdesign/core/Button";
 import { Center } from "@astryxdesign/core/Center";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
-import { Heading } from "@astryxdesign/core/Heading";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
-import { Spinner } from "@astryxdesign/core/Spinner";
 import { useToast } from "@astryxdesign/core/Toast";
-import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useFolders, useNotesQuery, useNoteStats, useTags } from "@/hooks/use-notes";
-import { exportNoteAsMarkdown } from "@/lib/export-note";
-import { deleteFolder, moveNoteToFolder } from "@/lib/folder-store";
-import { logout } from "@/lib/logout";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import {
-  createNote,
-  deleteNote,
-  emptyTrash,
-  permanentlyDeleteNote,
-  restoreNote,
-} from "@/lib/note-store";
-import { startNavigationProgress } from "@/lib/navigation-progress";
-import { deleteTag } from "@/lib/tag-store";
+  useCreateNoteMutation,
+  useDeleteFolderMutation,
+  useDeleteNoteMutation,
+  useDeleteTagMutation,
+  useEmptyTrashMutation,
+  useMoveNoteMutation,
+  usePurgeNoteMutation,
+  useRestoreNoteMutation,
+} from "@/hooks/use-workspace-mutations";
+import { exportNoteAsMarkdown } from "@/lib/export-note";
+import { logout } from "@/lib/logout";
+import { deleteNote, saveNote } from "@/lib/note-store";
 import { useUi } from "@/lib/ui-store";
-import { refreshWorkspace } from "@/lib/workspace-store";
-import type { Folder, Note, Tag } from "@/lib/workspace-types";
+import {
+  fetchNote,
+  invalidateWorkspace,
+  patchNote,
+  prefetchNote,
+} from "@/lib/workspace-query";
+import type { Folder, NoteSummary as Note, Tag } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
 import { FolderDialog } from "./folder-dialog";
+import { MarkdownImportDialog } from "./markdown-import-dialog";
 import { NoteEditor } from "./note-editor";
+import { NoteRenameDialog } from "./note-rename-dialog";
 import { NotesListPanel } from "./notes-list-panel";
+import { ShareDialog } from "./share-dialog";
 import { TagDialog } from "./tag-dialog";
 
 function messageFromError(error: unknown) {
@@ -71,28 +78,36 @@ interface NotesWorkspaceProps {
   accountId: string;
   accountName: string;
   accountEmail: string;
-  initialFolderId?: string | null;
-  initialNoteId?: string | null;
-  initialTagId?: string | null;
-  initialTrash?: boolean;
 }
 
 export function NotesWorkspace({
   accountId,
   accountName,
   accountEmail,
-  initialFolderId = null,
-  initialNoteId = null,
-  initialTagId = null,
-  initialTrash = false,
 }: NotesWorkspaceProps) {
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
   const isNarrow = useMediaQuery("(max-width: 767px)");
+  const createNoteMutation = useCreateNoteMutation();
+  const isCreateNoteLoading = useDelayedLoading(createNoteMutation.isPending);
+  const restoreNoteMutation = useRestoreNoteMutation();
+  const moveNoteMutation = useMoveNoteMutation();
+  const deleteTagMutation = useDeleteTagMutation();
+  const deleteNoteMutation = useDeleteNoteMutation();
+  const deleteFolderMutation = useDeleteFolderMutation();
+  const purgeNoteMutation = usePurgeNoteMutation();
+  const emptyTrashMutation = useEmptyTrashMutation();
 
-  const [accountReady, setAccountReady] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
+  // The layout owns the workspace fetch, so route state can be derived from
+  // the URL immediately instead of waiting for a client-side request.
+  const segments = pathname.split("/").filter(Boolean);
+  const routeFolderId = segments[0] === "file" ? (segments[1] ?? null) : null;
+  const routeTagId = segments[0] === "tag" ? (segments[1] ?? null) : null;
+  const routeNoteId = segments.includes("note")
+    ? (segments[segments.indexOf("note") + 1] ?? null)
+    : null;
+  const routeIsTrash = segments[0] === "trash";
 
   const [search, setSearch] = useState("");
   const [tagDialog, setTagDialog] = useState<TagDialogState>({
@@ -103,19 +118,19 @@ export function NotesWorkspace({
     isOpen: false,
     folder: null,
   });
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
-  const [isDeletingFolder, setIsDeletingFolder] = useState(false);
   const [tagToDelete, setTagToDelete] = useState<Tag | null>(null);
-  const [isDeletingTag, setIsDeletingTag] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
-  const [isDeletingNote, setIsDeletingNote] = useState(false);
+  const [noteToRename, setNoteToRename] = useState<Note | null>(null);
+  const [noteToShare, setNoteToShare] = useState<Note | null>(null);
   const [noteToPurge, setNoteToPurge] = useState<Note | null>(null);
-  const [isPurgingNote, setIsPurgingNote] = useState(false);
   const [isEmptyTrashOpen, setIsEmptyTrashOpen] = useState(false);
-  const [isEmptyingTrash, setIsEmptyingTrash] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
-  const [isSigningOut, setIsSigningOut] = useState(false);
   const pendingSelection = useRef<string | null>(null);
+  const createNoteLock = useRef(false);
+  const importNotesLock = useRef(false);
 
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
@@ -151,73 +166,55 @@ export function NotesWorkspace({
   const selectedTagName =
     tags.find((tag) => tag.id === activeTagId)?.name ?? null;
 
+  // API calls dispatch this instead of hard-reloading the page.
   useEffect(() => {
-    let cancelled = false;
-    refreshWorkspace()
-      .then(() => {
-        if (!cancelled) setAccountReady(true);
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setError(messageFromError(error));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadAttempt, setError]);
+    const onUnauthorized = () => router.replace("/login");
+    window.addEventListener("cloud-notes:unauthorized", onUnauthorized);
+    return () =>
+      window.removeEventListener("cloud-notes:unauthorized", onUnauthorized);
+  }, [router]);
 
   // The URL is the source of truth when the page is opened or refreshed.
   useEffect(() => {
     const ui = useUi.getState();
-    if (initialTrash) {
+    if (routeIsTrash) {
       ui.showTrash();
       ui.select(null);
       return;
     }
-    if (initialTagId) {
-      ui.filterByTag(initialTagId);
-      ui.select(initialNoteId);
+    if (routeTagId) {
+      ui.filterByTag(routeTagId);
+      ui.select(routeNoteId);
       return;
     }
-    ui.selectFolder(initialFolderId);
-    ui.select(initialNoteId);
-  }, [initialFolderId, initialNoteId, initialTagId, initialTrash]);
-
-  // Keep the address bar in sync with the resolved folder/tag/note state so a
-  // refresh, bookmark, or browser back button restores the same view.
-  useEffect(() => {
-    if (!accountReady) return;
-    if (isTrashView) {
-      if (pathname !== "/trash") router.replace("/trash");
-      return;
-    }
-    if (activeTagId) {
-      const next = tagPath(activeTagId, selectedId);
-      if (pathname !== next) router.replace(next);
-      return;
-    }
-    if (!activeFolderId) return;
-    const next = folderPath(activeFolderId, selectedId);
-    if (pathname !== next) router.replace(next);
-  }, [
-    accountReady,
-    activeFolderId,
-    activeTagId,
-    isTrashView,
-    pathname,
-    router,
-    selectedId,
-  ]);
+    ui.selectFolder(routeFolderId);
+    ui.select(routeNoteId);
+  }, [routeFolderId, routeNoteId, routeTagId, routeIsTrash]);
 
   useEffect(() => {
-    if (!accountReady || isTrashView || selectedTagId || !defaultFolder) return;
+    // A valid URL selection is authoritative. On initial mount this effect can
+    // run in the same commit as the URL -> UI effect, before Zustand has
+    // reflected that selection; do not overwrite it with the default folder.
+    if (
+      routeIsTrash ||
+      isTrashView ||
+      routeTagId ||
+      selectedTagId ||
+      (routeFolderId && folders.some((folder) => folder.id === routeFolderId)) ||
+      !defaultFolder
+    ) {
+      return;
+    }
     if (!folders.some((folder) => folder.id === selectedFolderId)) {
       selectFolder(defaultFolder.id);
     }
   }, [
-    accountReady,
     defaultFolder,
     folders,
     isTrashView,
+    routeFolderId,
+    routeIsTrash,
+    routeTagId,
     selectFolder,
     selectedFolderId,
     selectedTagId,
@@ -226,45 +223,71 @@ export function NotesWorkspace({
   // Desktop keeps a note open automatically; phones stay on the list until the
   // reader chooses one.
   useEffect(() => {
-    if (!accountReady || isLoading) return;
-    if (isTrashView) {
+    if (isLoading) return;
+    // Let the URL -> UI effect apply a bookmarked selection before automatic
+    // desktop selection considers opening the first list item.
+    if (routeNoteId && selectedId !== routeNoteId) return;
+    if (routeIsTrash || isTrashView) {
       if (selectedId) select(null);
       return;
     }
     const selectionExists = notes.some((note) => note.id === selectedId);
+    const listPath = activeTagId
+      ? tagPath(activeTagId)
+      : activeFolderId
+        ? folderPath(activeFolderId)
+        : "/notes";
     if (pendingSelection.current) {
       if (!notes.some((note) => note.id === pendingSelection.current)) return;
       pendingSelection.current = null;
       return;
     }
     if (isNarrow) {
-      if (selectedId && !selectionExists) select(null);
+      if (selectedId && !selectionExists) {
+        select(null);
+        if (routeNoteId) router.replace(listPath);
+      }
       return;
     }
     if (selectionExists) return;
-    select(notes[0]?.id ?? null);
+    const nextNoteId = notes[0]?.id ?? null;
+    select(nextNoteId);
+    const nextPath = nextNoteId
+      ? activeTagId
+        ? tagPath(activeTagId, nextNoteId)
+        : activeFolderId
+          ? folderPath(activeFolderId, nextNoteId)
+          : listPath
+      : listPath;
+    if (pathname !== nextPath) router.replace(nextPath);
   }, [
-    accountReady,
+    activeFolderId,
+    activeTagId,
     isLoading,
     isNarrow,
     isTrashView,
     notes,
+    pathname,
+    routeIsTrash,
+    routeNoteId,
+    router,
     select,
     selectedId,
   ]);
 
   function navigateTo(path: string) {
     if (path === pathname) return;
-    startNavigationProgress();
     router.push(path);
   }
 
   async function addNote() {
+    if (createNoteLock.current || createNoteMutation.isPending) return;
     if (!confirmLeaveEditor()) return;
+    createNoteLock.current = true;
     try {
       const targetFolderId = activeFolderId ?? defaultFolder?.id;
       if (!targetFolderId) throw new Error("正在准备默认空间，请稍后重试。");
-      const id = await createNote(targetFolderId);
+      const id = await createNoteMutation.mutateAsync(targetFolderId);
       // A new note starts empty, so clear the filters that would hide it.
       setSearch("");
       selectFolder(targetFolderId);
@@ -275,7 +298,72 @@ export function NotesWorkspace({
       setIsMobileNavOpen(false);
     } catch (error) {
       setError(messageFromError(error));
+    } finally {
+      createNoteLock.current = false;
     }
+  }
+
+  async function importMarkdownFiles(files: File[]) {
+    if (importNotesLock.current || files.length === 0) return;
+    const targetFolderId = activeFolderId ?? defaultFolder?.id;
+    if (!targetFolderId || isTrashView) {
+      toast({ body: "请先选择一个文件夹再导入。", type: "error" });
+      return;
+    }
+
+    importNotesLock.current = true;
+    setIsImporting(true);
+    let importedCount = 0;
+    const failedFiles: string[] = [];
+
+    for (const file of files) {
+      let noteId: string | null = null;
+      try {
+        const content = await file.text();
+        const title =
+          file.name.replace(/\.(md|markdown|txt)$/i, "").slice(0, 500) ||
+          "无标题笔记";
+        noteId = await createNoteMutation.mutateAsync(targetFolderId);
+        const importedNote = await saveNote({
+          id: noteId,
+          title,
+          content,
+          tagIds: [],
+        });
+        patchNote(importedNote);
+        importedCount += 1;
+      } catch {
+        failedFiles.push(file.name);
+        if (noteId) {
+          try {
+            await deleteNote(noteId);
+          } catch {
+            // Keep processing the remaining files if cleanup also fails.
+          }
+        }
+      }
+    }
+
+    if (importedCount > 0) {
+      filterByTag(null);
+      selectFolder(targetFolderId);
+      select(null);
+      setSearch("");
+      navigateTo(folderPath(targetFolderId));
+      toast({ body: `已导入 ${importedCount} 篇 Markdown 笔记。` });
+    }
+    if (failedFiles.length > 0) {
+      toast({
+        body:
+          importedCount > 0
+            ? `${failedFiles.length} 个文件导入失败：${failedFiles.join("、")}`
+            : `导入失败：${failedFiles.join("、")}`,
+        type: "error",
+      });
+    }
+
+    setIsImporting(false);
+    importNotesLock.current = false;
   }
 
   function handleFilter(tagId: string | null) {
@@ -319,6 +407,9 @@ export function NotesWorkspace({
 
   function openNote(noteId: string) {
     if (noteId !== selectedId && !confirmLeaveEditor()) return;
+    // Start loading the body before the editor mounts so it usually appears
+    // with the note instead of after a request.
+    void prefetchNote(noteId);
     select(noteId);
     if (activeTagId) {
       navigateTo(tagPath(activeTagId, noteId));
@@ -339,7 +430,7 @@ export function NotesWorkspace({
 
   async function restoreTrashedNote(note: Note) {
     try {
-      await restoreNote(note.id);
+      await restoreNoteMutation.mutateAsync(note.id);
       toast({ body: `笔记“${note.title.trim() || "无标题"}”已恢复。` });
       setError(null);
     } catch (error) {
@@ -350,7 +441,7 @@ export function NotesWorkspace({
 
   async function handleMoveNote(note: Note, folderId: string) {
     try {
-      await moveNoteToFolder(note.id, folderId);
+      await moveNoteMutation.mutateAsync({ noteId: note.id, folderId });
       if (selectedId === note.id) {
         select(null);
         navigateTo(folderPath(folderId));
@@ -367,24 +458,26 @@ export function NotesWorkspace({
 
   async function confirmDeleteTag() {
     if (!tagToDelete) return;
-    setIsDeletingTag(true);
     try {
-      await deleteTag(tagToDelete.id);
-      if (selectedTagId === tagToDelete.id) filterByTag(null);
+      await deleteTagMutation.mutateAsync(tagToDelete.id);
+      if (selectedTagId === tagToDelete.id) {
+        filterByTag(null);
+        select(null);
+        if (activeFolderId) navigateTo(folderPath(activeFolderId));
+      }
       toast({ body: `标签“${tagToDelete.name}”已删除。` });
       setTagToDelete(null);
       setError(null);
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "删除标签失败，请重试。", type: "error" });
-    } finally {
-      setIsDeletingTag(false);
     }
   }
 
-  function exportNote(note: Note) {
+  async function exportNote(note: Note) {
     try {
-      exportNoteAsMarkdown(note);
+      // The list only has previews, so fetch the full body for the export.
+      exportNoteAsMarkdown(await fetchNote(note.id));
       toast({ body: "已导出 Markdown 文件。" });
     } catch {
       toast({ body: "导出失败，请重试。", type: "error" });
@@ -393,10 +486,17 @@ export function NotesWorkspace({
 
   async function confirmDeleteNote() {
     if (!noteToDelete) return;
-    setIsDeletingNote(true);
     try {
-      await deleteNote(noteToDelete.id);
-      if (selectedId === noteToDelete.id) select(null);
+      await deleteNoteMutation.mutateAsync(noteToDelete.id);
+      if (selectedId === noteToDelete.id) {
+        select(null);
+        const destination = activeTagId
+          ? tagPath(activeTagId)
+          : activeFolderId
+            ? folderPath(activeFolderId)
+            : "/notes";
+        navigateTo(destination);
+      }
       toast({
         body: `笔记“${noteToDelete.title.trim() || "无标题"}”已移入回收站。`,
       });
@@ -405,16 +505,13 @@ export function NotesWorkspace({
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "删除笔记失败，请重试。", type: "error" });
-    } finally {
-      setIsDeletingNote(false);
     }
   }
 
   async function confirmDeleteFolder() {
     if (!folderToDelete) return;
-    setIsDeletingFolder(true);
     try {
-      await deleteFolder(folderToDelete.id);
+      await deleteFolderMutation.mutateAsync(folderToDelete.id);
       if (selectedFolderId === folderToDelete.id && defaultFolder) {
         selectFolder(defaultFolder.id);
         navigateTo(folderPath(defaultFolder.id));
@@ -427,16 +524,13 @@ export function NotesWorkspace({
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "删除文件夹失败，请重试。", type: "error" });
-    } finally {
-      setIsDeletingFolder(false);
     }
   }
 
   async function confirmPermanentlyDeleteNote() {
     if (!noteToPurge) return;
-    setIsPurgingNote(true);
     try {
-      await permanentlyDeleteNote(noteToPurge.id);
+      await purgeNoteMutation.mutateAsync(noteToPurge.id);
       toast({
         body: `笔记“${noteToPurge.title.trim() || "无标题"}”已永久删除。`,
       });
@@ -445,29 +539,24 @@ export function NotesWorkspace({
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "永久删除笔记失败，请重试。", type: "error" });
-    } finally {
-      setIsPurgingNote(false);
     }
   }
 
   async function confirmEmptyTrash() {
-    setIsEmptyingTrash(true);
     try {
-      await emptyTrash();
+      await emptyTrashMutation.mutateAsync();
       setIsEmptyTrashOpen(false);
       toast({ body: "回收站中的笔记已永久删除。" });
       setError(null);
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "清空回收站失败，请重试。", type: "error" });
-    } finally {
-      setIsEmptyingTrash(false);
     }
   }
 
   async function refreshAll() {
     try {
-      await refreshWorkspace();
+      await invalidateWorkspace();
       setError(null);
       toast({ body: "已从服务器刷新。" });
     } catch (error) {
@@ -483,15 +572,12 @@ export function NotesWorkspace({
     ) {
       return;
     }
-    setIsSigningOut(true);
     try {
       await logout();
       router.replace("/login");
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "退出登录失败，请重试。", type: "error" });
-    } finally {
-      setIsSigningOut(false);
     }
   }
 
@@ -505,52 +591,6 @@ export function NotesWorkspace({
     />
   ) : undefined;
 
-  if (!accountReady) {
-    return (
-      <Center axis="both" padding={6} minHeight="100dvh">
-        <VStack gap={4} maxWidth="34rem" hAlign="stretch">
-          {errorMessage ? (
-            <>
-              <Banner
-                status="error"
-                title="无法载入笔记"
-                description={errorMessage}
-              />
-              <HStack gap={2} wrap="wrap">
-                <Button
-                  label="重新加载"
-                  variant="primary"
-                  onClick={() => {
-                    setError(null);
-                    setLoadAttempt((attempt) => attempt + 1);
-                  }}
-                />
-                <Button
-                  label="退出登录"
-                  variant="secondary"
-                  isLoading={isSigningOut}
-                  onClick={() => void signOutNow()}
-                />
-              </HStack>
-            </>
-          ) : (
-            <VStack gap={3} hAlign="center" paddingBlock={8}>
-              <Spinner size="lg" label="正在载入笔记" />
-              <Heading level={1}>正在载入你的笔记</Heading>
-            </VStack>
-          )}
-        </VStack>
-      </Center>
-    );
-  }
-
-  const currentFolderName = isTrashView
-    ? "回收站"
-    : selectedTagName
-      ? `标签：${selectedTagName}`
-      : (folders.find((folder) => folder.id === activeFolderId)?.name ??
-        "默认空间");
-
   const listPanel = (
     <NotesListPanel
       notes={notes}
@@ -558,13 +598,17 @@ export function NotesWorkspace({
       search={search}
       selectedId={selectedId}
       folders={folders}
-      folderName={currentFolderName}
       isTrashView={isTrashView}
       selectedTagName={selectedTagName}
       isNarrow={isNarrow}
       onSearchChange={setSearch}
       onSelect={openNote}
       onCreate={() => void addNote()}
+      onImport={() => setIsImportDialogOpen(true)}
+      onRename={setNoteToRename}
+      onShare={setNoteToShare}
+      isCreating={isCreateNoteLoading}
+      isImporting={isImporting}
       onClearFilter={clearFilterAndSearch}
       onExport={exportNote}
       onDelete={(note) => setNoteToDelete(note)}
@@ -616,6 +660,8 @@ export function NotesWorkspace({
             <Button
               label="新建笔记"
               variant="primary"
+              isLoading={isCreateNoteLoading}
+              isDisabled={isCreateNoteLoading}
               onClick={() => void addNote()}
             />
             {(search.trim() || selectedTagName) && (
@@ -735,8 +781,33 @@ export function NotesWorkspace({
           if (!folderDialog.folder) {
             selectFolder(folderId);
             setSearch("");
+            navigateTo(folderPath(folderId));
           }
         }}
+      />
+
+      <MarkdownImportDialog
+        isOpen={isImportDialogOpen}
+        isImporting={isImporting}
+        onOpenChange={setIsImportDialogOpen}
+        onImport={importMarkdownFiles}
+      />
+
+      <NoteRenameDialog
+        key={noteToRename?.id ?? "closed-rename-dialog"}
+        note={noteToRename}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setNoteToRename(null);
+        }}
+      />
+
+      <ShareDialog
+        noteId={noteToShare?.id ?? ""}
+        isOpen={noteToShare !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setNoteToShare(null);
+        }}
+        canManage={noteToShare?.accessRole === "owner"}
       />
 
       <AlertDialog
@@ -748,7 +819,7 @@ export function NotesWorkspace({
         description="笔记会暂时保留在回收站，你可以之后恢复或永久删除。"
         actionLabel="移入回收站"
         cancelLabel="取消"
-        isActionLoading={isDeletingNote}
+        isActionLoading={deleteNoteMutation.isPending}
         onAction={() => void confirmDeleteNote()}
       />
 
@@ -761,7 +832,7 @@ export function NotesWorkspace({
         description="其中的笔记会移动到默认空间。此操作无法撤销。"
         actionLabel="删除文件夹"
         cancelLabel="保留文件夹"
-        isActionLoading={isDeletingFolder}
+        isActionLoading={deleteFolderMutation.isPending}
         onAction={() => void confirmDeleteFolder()}
       />
 
@@ -774,7 +845,7 @@ export function NotesWorkspace({
         description="笔记内容将无法恢复。"
         actionLabel="永久删除"
         cancelLabel="取消"
-        isActionLoading={isPurgingNote}
+        isActionLoading={purgeNoteMutation.isPending}
         onAction={() => void confirmPermanentlyDeleteNote()}
       />
 
@@ -785,7 +856,7 @@ export function NotesWorkspace({
         description="回收站中的所有笔记都会永久删除。此操作无法撤销。"
         actionLabel="清空回收站"
         cancelLabel="取消"
-        isActionLoading={isEmptyingTrash}
+        isActionLoading={emptyTrashMutation.isPending}
         onAction={() => void confirmEmptyTrash()}
       />
 
@@ -798,7 +869,7 @@ export function NotesWorkspace({
         description="标签会从所有笔记上移除，笔记正文不会删除。此操作无法撤销。"
         actionLabel="删除标签"
         cancelLabel="保留标签"
-        isActionLoading={isDeletingTag}
+        isActionLoading={deleteTagMutation.isPending}
         onAction={() => void confirmDeleteTag()}
       />
     </>

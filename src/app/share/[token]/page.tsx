@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { SharedNoteView } from "@/components/share/shared-note-view";
+import { QueryProvider } from "@/components/query-provider";
 
 export const instant = false;
 
@@ -15,5 +16,9 @@ export default async function SharePage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  return <SharedNoteView token={token} />;
+  return (
+    <QueryProvider accountId={`share:${token}`}>
+      <SharedNoteView token={token} />
+    </QueryProvider>
+  );
 }

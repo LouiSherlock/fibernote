@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -8,8 +8,12 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
+import {
+  useCreateFolderMutation,
+  useRenameFolderMutation,
+} from "@/hooks/use-workspace-mutations";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import type { Folder } from "@/lib/workspace-types";
-import { createFolder, renameFolder } from "@/lib/folder-store";
 
 interface FolderDialogProps {
   isOpen: boolean;
@@ -26,26 +30,31 @@ export function FolderDialog({
 }: FolderDialogProps) {
   const [name, setName] = useState(folder?.name ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+  const createMutation = useCreateFolderMutation();
+  const renameMutation = useRenameFolderMutation(folder?.id ?? "new");
+  const isSaving = createMutation.isPending || renameMutation.isPending;
+  const isSavingLoading = useDelayedLoading(isSaving);
+  const savingLock = useRef(false);
   const isEditing = Boolean(folder);
 
   async function submit() {
-    if (isSaving) return;
-    setIsSaving(true);
+    if (savingLock.current || isSaving) return;
+    savingLock.current = true;
     setError(null);
     try {
       if (folder) {
-        await renameFolder(folder.id, name);
+        await renameMutation.mutateAsync({ id: folder.id, name });
         onOpenChange(false);
         onSaved("文件夹已重命名。", folder.id);
       } else {
-        const created = await createFolder(name);
+        const created = await createMutation.mutateAsync(name);
         onOpenChange(false);
         onSaved("文件夹已创建。", created.id);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "文件夹保存失败，请重试。");
-      setIsSaving(false);
+    } finally {
+      savingLock.current = false;
     }
   }
 
@@ -106,7 +115,7 @@ export function FolderDialog({
               <Button
                 label={isEditing ? "保存名称" : "创建文件夹"}
                 variant="primary"
-                isLoading={isSaving}
+                isLoading={isSavingLoading}
                 onClick={() => void submit()}
               />
             </HStack>
