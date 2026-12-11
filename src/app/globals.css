@@ -78,8 +78,14 @@
     box-shadow: none !important;
   }
 
-  .floating-action-footer button {
+  .floating-action-footer button[aria-label="新建文件夹或标签"],
+  .floating-action-footer button[aria-label="新建笔记"] {
     border-radius: 50%;
+  }
+
+  .search-tree-children {
+    margin-inline-start: 0.875rem;
+    border-inline-start: 1px solid var(--color-border-emphasized);
   }
 
   .note-editor .cm-editor {

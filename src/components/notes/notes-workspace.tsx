@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { animate } from "motion/react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -121,6 +127,7 @@ export function NotesWorkspace({
   const [trashSearch, setTrashSearch] = useState("");
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [newNoteId, setNewNoteId] = useState<string | null>(null);
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
   const [tagToDelete, setTagToDelete] = useState<Tag | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
@@ -137,6 +144,9 @@ export function NotesWorkspace({
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const editorFrameRef = useRef<HTMLDivElement | null>(null);
   const editorAnimationRef = useRef<ReturnType<typeof animate> | null>(null);
+  const handleNewNoteInitialized = useCallback((id: string) => {
+    setNewNoteId((current) => (current === id ? null : current));
+  }, []);
 
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
@@ -195,6 +205,8 @@ export function NotesWorkspace({
     activeTagId ? null : activeFolderId,
     activeTagId,
     isTrashView,
+    true,
+    !isTrashView,
   );
   const {
     notes: trashedNotes,
@@ -428,6 +440,7 @@ export function NotesWorkspace({
       setSearch("");
       selectFolder(targetFolderId);
       pendingSelection.current = id;
+      setNewNoteId(id);
       select(id);
       navigateTo(folderPath(targetFolderId, id));
       setError(null);
@@ -540,7 +553,20 @@ export function NotesWorkspace({
       // with the note instead of after a request.
       void prefetchNote(noteId);
       select(noteId);
-      if (activeTagId) {
+      const targetNote = notes.find((item) => item.id === noteId);
+      const noteFolderId =
+        targetNote && folders.some((folder) => folder.id === targetNote.folderId)
+          ? targetNote.folderId
+          : null;
+      if (search.trim()) {
+        if (noteFolderId) {
+          navigateTo(folderPath(noteFolderId, noteId));
+        } else if (activeTagId) {
+          navigateTo(tagPath(activeTagId, noteId));
+        } else if (activeFolderId) {
+          navigateTo(folderPath(activeFolderId, noteId));
+        }
+      } else if (activeTagId) {
         navigateTo(tagPath(activeTagId, noteId));
       } else if (activeFolderId) {
         navigateTo(folderPath(activeFolderId, noteId));
@@ -774,6 +800,8 @@ export function NotesWorkspace({
           key={selectedId}
           id={selectedId}
           accountId={accountId}
+          isNew={newNoteId === selectedId}
+          onNewNoteInitialized={handleNewNoteInitialized}
           isExpanded={isEditorFrameExpanded}
           canExpand={!isNarrow}
           onBack={isNarrow ? closeNote : undefined}

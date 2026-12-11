@@ -203,6 +203,8 @@ function errorMessage(error: unknown) {
 interface NoteEditorProps {
   id: string;
   accountId: string;
+  isNew: boolean;
+  onNewNoteInitialized: (id: string) => void;
   isExpanded: boolean;
   canExpand: boolean;
   onBack?: () => void;
@@ -213,6 +215,8 @@ interface NoteEditorProps {
 export function NoteEditor({
   id,
   accountId,
+  isNew,
+  onNewNoteInitialized,
   isExpanded,
   canExpand,
   onBack,
@@ -233,7 +237,7 @@ export function NoteEditor({
     note ? draftFrom(note) : null,
   );
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  const [isPreview, setIsPreview] = useState(false);
+  const [isPreview, setIsPreview] = useState(!isNew);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const editorViewRef = useRef<EditorView | null>(null);
@@ -260,6 +264,10 @@ export function NoteEditor({
   useEffect(() => {
     setUnsavedChanges(isDirty);
   }, [isDirty, setUnsavedChanges]);
+
+  useEffect(() => {
+    if (isNew) onNewNoteInitialized(id);
+  }, [id, isNew, onNewNoteInitialized]);
 
   useEffect(() => () => setUnsavedChanges(false), [setUnsavedChanges]);
 
