@@ -1,5 +1,6 @@
 "use client";
 
+import { startTransition, useDeferredValue, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
@@ -21,6 +22,7 @@ interface TrashBinSheetProps {
   onOpenChange: (isOpen: boolean) => void;
   notes: NoteSummary[];
   isLoading: boolean;
+  isSearching?: boolean;
   search: string;
   onSearchChange: (search: string) => void;
   isEmptying: boolean;
@@ -35,6 +37,7 @@ export function TrashBinSheet({
   onOpenChange,
   notes,
   isLoading,
+  isSearching = false,
   search,
   onSearchChange,
   isEmptying,
@@ -43,7 +46,23 @@ export function TrashBinSheet({
   onExport,
   onPermanentlyDelete,
 }: TrashBinSheetProps) {
-  const hasSearch = search.trim().length > 0;
+  const [inputValue, setInputValue] = useState(search);
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (search !== prevSearch) {
+    setPrevSearch(search);
+    setInputValue(search);
+  }
+
+  const deferredSearch = useDeferredValue(search);
+  const deferredNotes = useDeferredValue(notes);
+  const hasSearch = deferredSearch.trim().length > 0;
+
+  const handleSearchChange = (nextValue: string) => {
+    setInputValue(nextValue);
+    startTransition(() => {
+      onSearchChange(nextValue);
+    });
+  };
 
   return (
     <BottomSheet
@@ -77,12 +96,13 @@ export function TrashBinSheet({
           label="搜索回收站"
           isLabelHidden
           type="search"
-          value={search}
-          onChange={onSearchChange}
+          enterKeyHint="search"
+          value={inputValue}
+          onChange={handleSearchChange}
           placeholder="搜索标题或正文"
           startIcon="search"
           hasClear
-          isDisabled={isLoading}
+          isLoading={isSearching}
         />
 
         {isLoading ? (
@@ -91,7 +111,7 @@ export function TrashBinSheet({
             <Skeleton height={48} radius={2} index={1} />
             <Skeleton height={48} radius={2} index={2} />
           </VStack>
-        ) : notes.length === 0 ? (
+        ) : deferredNotes.length === 0 ? (
           <EmptyState
             isCompact
             headingLevel={3}
@@ -107,14 +127,14 @@ export function TrashBinSheet({
                   label="清空搜索"
                   variant="secondary"
                   size="sm"
-                  onClick={() => onSearchChange("")}
+                  onClick={() => handleSearchChange("")}
                 />
               ) : undefined
             }
           />
         ) : (
           <List density="compact">
-            {notes.map((note) => (
+            {deferredNotes.map((note) => (
               <ListItem
                 key={note.id}
                 label={note.title.trim() || "无标题"}

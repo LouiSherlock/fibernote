@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api-client";
 import { useWorkspaceQuery } from "@/hooks/use-workspace";
 import { fetchNote, noteKey, noteListKey } from "@/lib/workspace-query";
@@ -14,6 +14,7 @@ const NO_NOTES: NoteSummary[] = [];
 export interface NotesQuery {
   notes: NoteSummary[];
   isLoading: boolean;
+  isSearching: boolean;
 }
 
 export function useNotesQuery(
@@ -24,13 +25,14 @@ export function useNotesQuery(
   enabled = true,
   searchAll = false,
 ): NotesQuery {
+  const deferredSearch = useDeferredValue(search.trim());
   // Debounce server search so typing a phrase issues one request rather than
   // one request per character. Filter changes get their own cached list key.
-  const [query, setQuery] = useState(search.trim());
+  const [query, setQuery] = useState(deferredSearch);
   useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
+    const timer = window.setTimeout(() => setQuery(deferredSearch), 250);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [deferredSearch]);
 
   const effectiveFolderId = query && searchAll ? null : folderId;
   const effectiveTagId = query && searchAll ? null : tagId;
@@ -43,6 +45,7 @@ export function useNotesQuery(
   const result = useQuery({
     queryKey: noteListKey(filters),
     enabled,
+    placeholderData: keepPreviousData,
     queryFn: () => {
       const params = new URLSearchParams();
       if (effectiveFolderId && !isTrash) params.set("folderId", effectiveFolderId);
@@ -55,7 +58,14 @@ export function useNotesQuery(
     staleTime: 30_000,
   });
 
-  return { notes: result.data ?? NO_NOTES, isLoading: result.isPending };
+  const hasPendingSearch =
+    Boolean(search.trim()) && (search.trim() !== query || result.isFetching);
+
+  return {
+    notes: result.data ?? NO_NOTES,
+    isLoading: result.isPending && !result.isPlaceholderData,
+    isSearching: hasPendingSearch,
+  };
 }
 
 export function useFolders(): Folder[] {

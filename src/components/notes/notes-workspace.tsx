@@ -200,7 +200,7 @@ export function NotesWorkspace({
     && !isTrashView
     ? selectedTagId
     : null;
-  const { notes, isLoading } = useNotesQuery(
+  const { notes, isLoading, isSearching } = useNotesQuery(
     search,
     activeTagId ? null : activeFolderId,
     activeTagId,
@@ -211,6 +211,7 @@ export function NotesWorkspace({
   const {
     notes: trashedNotes,
     isLoading: isTrashLoading,
+    isSearching: isTrashSearching,
   } = useNotesQuery(trashSearch, null, null, true, isTrashSheetOpen);
   const stats = useNoteStats();
 
@@ -762,6 +763,7 @@ export function NotesWorkspace({
     <NotesListPanel
       notes={notes}
       isLoading={isLoading}
+      isSearching={isSearching}
       search={search}
       selectedId={selectedId}
       folders={folders}
@@ -929,6 +931,7 @@ export function NotesWorkspace({
         onOpenChange={setIsTrashSheetOpen}
         notes={trashedNotes}
         isLoading={isTrashLoading}
+        isSearching={isTrashSearching}
         search={trashSearch}
         onSearchChange={setTrashSearch}
         isEmptying={emptyTrashMutation.isPending}

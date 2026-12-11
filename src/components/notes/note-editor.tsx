@@ -514,7 +514,7 @@ export function NoteEditor({
                       ]
                     : []),
                   {
-                    label: "共享与权限…",
+                    label: "分享",
                     onClick: () => setIsShareOpen(true),
                   },
                   ...(isOwner

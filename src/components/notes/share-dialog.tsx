@@ -10,6 +10,7 @@ import {
   type ISODateTimeString,
 } from "@astryxdesign/core/DateTimeInput";
 import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
 import {
   Layout,
   LayoutContent,
@@ -25,6 +26,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
+import { Link2 } from "lucide-react";
 import {
   getShareSettings,
   saveShareSettings as saveShareSettingsRequest,
@@ -118,7 +120,10 @@ export function ShareDialog({
       setModeChoice(null);
       setPassword("");
       setError(null);
-      toast({ body: "分享设置已更新。" });
+      toast({
+        body:
+          data.mode === "off" ? "链接分享已关闭。" : "分享链接已生成。",
+      });
     },
   });
 
@@ -183,8 +188,8 @@ export function ShareDialog({
         height="auto"
         header={
           <DialogHeader
-            title="共享与权限"
-            subtitle="任何拿到链接的人都可以查看这篇笔记。"
+            title="分享"
+            subtitle=""
             onOpenChange={onOpenChange}
           />
         }
@@ -201,12 +206,11 @@ export function ShareDialog({
                 />
               ) : null}
 
-              {settingsQuery.isPending && !settings ? (
-                <HStack gap={2} vAlign="center">
-                  <Spinner size="sm" label="正在读取共享设置" />
-                  <Text type="supporting">正在读取共享设置…</Text>
-                </HStack>
-              ) : settingsQuery.isError && !settings ? (
+              {canManage && settingsQuery.isPending && !settings ? (
+                <VStack minHeight={120} hAlign="center" vAlign="center">
+                  <Spinner size="md" label="正在加载分享设置…" />
+                </VStack>
+              ) : canManage && settingsQuery.isError && !settings ? (
                 <Banner
                   status="error"
                   title="无法读取分享设置"
@@ -272,12 +276,13 @@ export function ShareDialog({
                           hasSeconds
                           placeholder="选择日期"
                           timePlaceholder="选择时间"
+                          presentation="bottom-sheet"
                           description="精确到秒，按你当前所在时区计算。"
                         />
                       ) : presetPreview ? (
                         <HStack gap={1} vAlign="center" wrap="wrap">
                           <Text type="supporting" size="sm">
-                            保存后链接将在
+                            生成后链接将在
                           </Text>
                           <Timestamp
                             value={presetPreview.getTime()}
@@ -311,32 +316,28 @@ export function ShareDialog({
                     <Banner
                       status="warning"
                       title="链接已过期"
-                      description="保存新的有效期后，链接将重新生效。"
+                      description="生成新链接并设置有效期后，分享会重新生效。"
                     />
                   ) : null}
 
-                  <HStack gap={2} wrap="wrap">
-                    <Button
-                      label="保存分享设置"
-                      variant="primary"
-                      size="sm"
-                      isLoading={saveMutation.isPending}
-                      onClick={() => void saveShareSettings()}
-                    />
-                    {settings?.shareUrl ? (
-                      <Button
-                        label="复制链接"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void copyLink()}
-                      />
-                    ) : null}
-                  </HStack>
                   {settings?.shareUrl ? (
                     <VStack gap={1}>
-                      <Text type="supporting" size="sm">
-                        {settings.shareUrl}
-                      </Text>
+                      <HStack gap={2} vAlign="center" wrap="wrap">
+                        <Text
+                          type="supporting"
+                          size="sm"
+                          maxLines={2}
+                          wordBreak="break-all"
+                        >
+                          {settings.shareUrl}
+                        </Text>
+                        <Button
+                          label="复制链接"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void copyLink()}
+                        />
+                      </HStack>
                       {settings.expiresAt ? (
                         <HStack gap={1} vAlign="center" wrap="wrap">
                           <Text type="supporting" size="sm">
@@ -371,6 +372,18 @@ export function ShareDialog({
                 variant="ghost"
                 onClick={() => onOpenChange(false)}
               />
+              {canManage &&
+              settings &&
+              (mode !== "off" || settings.mode !== "off") ? (
+                <Button
+                  label={mode === "off" ? "关闭链接分享" : "生成链接"}
+                  variant="primary"
+                  size="sm"
+                  icon={<Icon icon={Link2} size="sm" />}
+                  isLoading={saveMutation.isPending}
+                  onClick={() => void saveShareSettings()}
+                />
+              ) : null}
             </HStack>
           </LayoutFooter>
         }

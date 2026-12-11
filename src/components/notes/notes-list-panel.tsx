@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { startTransition, useDeferredValue, useMemo, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { ContextMenu } from "@astryxdesign/core/ContextMenu";
@@ -33,6 +33,7 @@ function excerpt(note: Note) {
 interface NotesListPanelProps {
   notes: Note[];
   isLoading: boolean;
+  isSearching?: boolean;
   search: string;
   selectedId: string | null;
   folders: Folder[];
@@ -59,6 +60,7 @@ interface NotesListPanelProps {
 export function NotesListPanel({
   notes,
   isLoading,
+  isSearching = false,
   search,
   selectedId,
   folders,
@@ -81,10 +83,26 @@ export function NotesListPanel({
   onPermanentlyDelete,
   onEmptyTrash,
 }: NotesListPanelProps) {
-  const hasSearch = search.trim().length > 0;
+  const [inputValue, setInputValue] = useState(search);
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (search !== prevSearch) {
+    setPrevSearch(search);
+    setInputValue(search);
+  }
+
+  const deferredSearch = useDeferredValue(search);
+  const deferredNotes = useDeferredValue(notes);
+  const hasSearch = deferredSearch.trim().length > 0;
   const isGroupedSearch = hasSearch && !isTrashView;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [contextNote, setContextNote] = useState<Note | null>(null);
+
+  const handleSearchChange = (nextValue: string) => {
+    setInputValue(nextValue);
+    startTransition(() => {
+      onSearchChange(nextValue);
+    });
+  };
 
   const groupedNotes = useMemo(() => {
     if (!isGroupedSearch) return [];
@@ -92,7 +110,7 @@ export function NotesListPanel({
     const otherNotes: Note[] = [];
     const folderIds = new Set(folders.map((folder) => folder.id));
 
-    for (const note of notes) {
+    for (const note of deferredNotes) {
       if (folderIds.has(note.folderId)) {
         const bucket = byFolder.get(note.folderId);
         if (bucket) {
@@ -124,7 +142,7 @@ export function NotesListPanel({
     }
 
     return groups;
-  }, [folders, isGroupedSearch, notes]);
+  }, [deferredNotes, folders, isGroupedSearch]);
 
   const contextItems = contextNote
     ? isTrashView
@@ -331,12 +349,13 @@ export function NotesListPanel({
               label="搜索笔记"
               isLabelHidden
               type="search"
-              value={search}
-              onChange={onSearchChange}
+              enterKeyHint="search"
+              value={inputValue}
+              onChange={handleSearchChange}
               placeholder="搜索标题或正文"
               startIcon="search"
               hasClear
-              isDisabled={isLoading}
+              isLoading={isSearching}
             />
 
             {selectedTagName && !hasSearch && (
@@ -409,7 +428,7 @@ export function NotesListPanel({
               <Skeleton height={48} radius={2} index={1} />
               <Skeleton height={48} radius={2} index={2} />
             </VStack>
-          ) : notes.length === 0 ? (
+          ) : deferredNotes.length === 0 ? (
             <VStack padding={2}>
               {hasSearch ? (
                 <EmptyState
@@ -422,7 +441,7 @@ export function NotesListPanel({
                       label="清空搜索"
                       variant="secondary"
                       size="sm"
-                      onClick={() => onSearchChange("")}
+                      onClick={() => handleSearchChange("")}
                     />
                   }
                 />
@@ -515,7 +534,7 @@ export function NotesListPanel({
             </VStack>
           ) : (
             <List density="compact">
-              {notes.map((note) => renderNoteItem(note))}
+              {deferredNotes.map((note) => renderNoteItem(note))}
             </List>
           )}
           </LayoutContent>
