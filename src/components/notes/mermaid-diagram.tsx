@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { useThemeMode } from "@/components/theme/app-theme";
 
 interface MermaidDiagramProps {
   source: string;
@@ -15,6 +16,7 @@ type DiagramResult =
 
 export function MermaidDiagram({ source, label }: MermaidDiagramProps) {
   const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const { resolvedMode } = useThemeMode();
   const [result, setResult] = useState<DiagramResult | null>(null);
 
   useEffect(() => {
@@ -25,6 +27,7 @@ export function MermaidDiagram({ source, label }: MermaidDiagramProps) {
         const { default: mermaid } = await import("mermaid");
         mermaid.initialize({
           startOnLoad: false,
+          theme: resolvedMode === "dark" ? "dark" : "default",
           securityLevel: "strict",
           suppressErrorRendering: true,
         });
@@ -42,7 +45,7 @@ export function MermaidDiagram({ source, label }: MermaidDiagramProps) {
     return () => {
       cancelled = true;
     };
-  }, [generatedId, source]);
+  }, [generatedId, resolvedMode, source]);
 
   const currentResult = result?.source === source ? result : null;
 

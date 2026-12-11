@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { animate } from "motion/react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -126,9 +127,13 @@ export function NotesWorkspace({
   const [isEmptyTrashOpen, setIsEmptyTrashOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isEditorExpanded, setIsEditorExpanded] = useState(false);
+  const [isEditorFramePositioned, setIsEditorFramePositioned] = useState(false);
   const pendingSelection = useRef<string | null>(null);
   const createNoteLock = useRef(false);
   const importNotesLock = useRef(false);
+  const editorHostRef = useRef<HTMLDivElement | null>(null);
+  const editorFrameRef = useRef<HTMLDivElement | null>(null);
+  const editorAnimationRef = useRef<ReturnType<typeof animate> | null>(null);
 
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
@@ -140,8 +145,14 @@ export function NotesWorkspace({
   const showTrash = useUi((state) => state.showTrash);
   const filterByTag = useUi((state) => state.filterByTag);
   const setError = useUi((state) => state.setError);
-  const isEditorExpandedOnDesktop =
-    isEditorExpanded && !isNarrow && selectedId !== null;
+  const isEditorFrameExpanded = isEditorExpanded && selectedId !== null;
+  const isEditorFrameActive = isEditorFramePositioned && selectedId !== null;
+
+  useEffect(() => {
+    return () => {
+      editorAnimationRef.current?.stop();
+    };
+  }, []);
 
   function confirmLeaveEditor(
     action: () => void,
@@ -302,9 +313,86 @@ export function NotesWorkspace({
     router.push(path);
   }
 
+  function clearEditorFrameInlineStyles(frame: HTMLDivElement) {
+    frame.style.position = "";
+    frame.style.zIndex = "";
+    frame.style.top = "";
+    frame.style.left = "";
+    frame.style.width = "";
+    frame.style.height = "";
+  }
+
   function toggleEditorExpanded() {
-    setIsEditorExpanded((current) => !current);
+    const host = editorHostRef.current;
+    const frame = editorFrameRef.current;
+    if (!host || !frame) {
+      toast({ body: "无法定位编辑器区域，请重试。" });
+      return;
+    }
+
+    editorAnimationRef.current?.stop();
     setIsMobileNavOpen(false);
+
+    const hostRect = host.getBoundingClientRect();
+    const startRect = isEditorFramePositioned
+      ? frame.getBoundingClientRect()
+      : hostRect;
+
+    frame.style.position = "fixed";
+    frame.style.zIndex = "2000";
+    frame.style.top = `${startRect.top}px`;
+    frame.style.left = `${startRect.left}px`;
+    frame.style.width = `${startRect.width}px`;
+    frame.style.height = `${startRect.height}px`;
+
+    const transition = {
+      type: "tween" as const,
+      duration: 0.36,
+      ease: [0.4, 0, 0.2, 1] as const,
+    };
+
+    if (isEditorExpanded) {
+      setIsEditorFramePositioned(true);
+      setIsEditorExpanded(false);
+      const controls = animate(
+        frame,
+        {
+          top: hostRect.top,
+          left: hostRect.left,
+          width: hostRect.width,
+          height: hostRect.height,
+        },
+        transition,
+      );
+      editorAnimationRef.current = controls;
+      void controls.then(() => {
+        if (editorAnimationRef.current !== controls) return;
+        editorAnimationRef.current = null;
+        clearEditorFrameInlineStyles(frame);
+        setIsEditorFramePositioned(false);
+      });
+      return;
+    }
+
+    setIsEditorFramePositioned(true);
+    setIsEditorExpanded(true);
+    const controls = animate(
+      frame,
+      {
+        top: 0,
+        left: 0,
+        width: document.documentElement.clientWidth,
+        height: window.innerHeight,
+      },
+      transition,
+    );
+    editorAnimationRef.current = controls;
+    void controls.then(() => {
+      if (editorAnimationRef.current !== controls) return;
+      editorAnimationRef.current = null;
+      frame.style.width = "100vw";
+      frame.style.height = "100dvh";
+    });
   }
 
   function addNote() {
@@ -671,16 +759,25 @@ export function NotesWorkspace({
   );
 
   const editor = selectedId ? (
-    <NoteEditor
-      key={selectedId}
-      id={selectedId}
-      accountId={accountId}
-      isExpanded={isEditorExpandedOnDesktop}
-      canExpand={!isNarrow}
-      onBack={isNarrow ? closeNote : undefined}
-      onToggleExpand={toggleEditorExpanded}
-      onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
-    />
+    <div
+      ref={editorFrameRef}
+      className="note-editor-frame"
+      data-expanded={isEditorFrameExpanded}
+      data-positioned={isEditorFrameActive}
+    >
+      <div className="note-editor-frame-content">
+        <NoteEditor
+          key={selectedId}
+          id={selectedId}
+          accountId={accountId}
+          isExpanded={isEditorFrameExpanded}
+          canExpand={!isNarrow}
+          onBack={isNarrow ? closeNote : undefined}
+          onToggleExpand={toggleEditorExpanded}
+          onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
+        />
+      </div>
+    </div>
   ) : isTrashView ? (
     <Center axis="both" height="100%" padding={8}>
       <EmptyState
@@ -746,52 +843,45 @@ export function NotesWorkspace({
           />
         }
         sideNav={
-          isEditorExpandedOnDesktop
-            ? undefined
-            : (
-                <AppSideNav
-                  folders={folders}
-                  tags={tags}
-                  selectedFolderId={activeFolderId ?? ""}
-                  isTrashView={isTrashView}
-                  selectedTagId={activeTagId}
-                  folderCounts={stats.folderCounts}
-                  trashCount={stats.trashTotal}
-                  tagCounts={stats.tagCounts}
-                  onSelectFolder={handleSelectFolder}
-                  onShowTrash={handleShowTrash}
-                  onCreateFolder={() =>
-                    setFolderDialog({ isOpen: true, folder: null })
-                  }
-                  onRenameFolder={(folder) =>
-                    setFolderDialog({ isOpen: true, folder })
-                  }
-                  onDeleteFolder={setFolderToDelete}
-                  onFilter={handleFilter}
-                  onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
-                  onRenameTag={(tag) => setTagDialog({ isOpen: true, tag })}
-                  onDeleteTag={(tag) => setTagToDelete(tag)}
-                />
-              )
+          <AppSideNav
+            folders={folders}
+            tags={tags}
+            selectedFolderId={activeFolderId ?? ""}
+            isTrashView={isTrashView}
+            selectedTagId={activeTagId}
+            folderCounts={stats.folderCounts}
+            trashCount={stats.trashTotal}
+            tagCounts={stats.tagCounts}
+            onSelectFolder={handleSelectFolder}
+            onShowTrash={handleShowTrash}
+            onCreateFolder={() =>
+              setFolderDialog({ isOpen: true, folder: null })
+            }
+            onRenameFolder={(folder) =>
+              setFolderDialog({ isOpen: true, folder })
+            }
+            onDeleteFolder={setFolderToDelete}
+            onFilter={handleFilter}
+            onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
+            onRenameTag={(tag) => setTagDialog({ isOpen: true, tag })}
+            onDeleteTag={(tag) => setTagToDelete(tag)}
+          />
         }
-        mobileNav={
-          isEditorExpandedOnDesktop
-            ? undefined
-            : {
-                breakpoint: "lg",
-                isOpen: isMobileNavOpen,
-                onOpenChange: setIsMobileNavOpen,
-              }
-        }
+        mobileNav={{
+          breakpoint: "lg",
+          isOpen: isMobileNavOpen,
+          onOpenChange: setIsMobileNavOpen,
+        }}
       >
         {isNarrow ? (
           selectedId ? editor : listPanel
         ) : (
           <Layout
             height="fill"
-            start={isEditorExpandedOnDesktop ? undefined : listPanel}
+            start={listPanel}
             content={
               <LayoutContent
+                ref={editorHostRef}
                 label="笔记编辑器"
                 padding={0}
                 isScrollable={false}

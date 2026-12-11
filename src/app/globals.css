@@ -39,6 +39,39 @@
     background: transparent !important;
   }
 
+  .note-editor-frame {
+    position: relative;
+    z-index: 2000;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background-color: transparent;
+    transition: background-color 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .note-editor-frame-content {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .note-editor-frame[data-positioned="false"] {
+    position: relative !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: 100% !important;
+  }
+
+  .note-editor-frame[data-positioned="true"],
+  .note-editor-frame[data-expanded="true"] {
+    background-color: var(--color-background-body);
+  }
+
+  [role="main"]:has(.note-editor-frame[data-positioned="true"]) {
+    position: relative;
+    z-index: 2000;
+  }
+
   .note-title-input-control {
     border-color: transparent !important;
     background-color: transparent !important;
@@ -67,7 +100,7 @@
     padding: 0;
     background: transparent !important;
     color: var(--color-text-primary) !important;
-    font-family: inherit;
+    font-family: var(--font-family-body) !important;
     caret-color: var(--color-text-primary);
   }
 
