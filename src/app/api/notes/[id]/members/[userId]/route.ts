@@ -32,7 +32,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
   const [updated] = await db
     .update(noteMembers)
-    .set({ role: parsed.data.role, updatedAt: new Date() })
+    .set({ role: parsed.data.role })
     .where(
       and(
         eq(noteMembers.noteId, id),
@@ -62,7 +62,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
 
   const [revoked] = await db
     .update(noteMembers)
-    .set({ revokedAt: new Date(), updatedAt: new Date() })
+    .set({ revokedAt: new Date() })
     .where(
       and(
         eq(noteMembers.noteId, id),

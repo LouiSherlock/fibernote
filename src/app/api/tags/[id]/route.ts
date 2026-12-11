@@ -9,7 +9,6 @@ import {
 const idSchema = z.string().uuid();
 const tagSchema = z.object({
   name: z.string().trim().min(1).max(50),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().default(null),
 });
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -25,7 +24,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
 
   try {
-    return Response.json(await updateTag(user.id, id, parsed.data));
+    return Response.json(await updateTag(user.id, id, parsed.data.name));
   } catch (error) {
     return workspaceErrorResponse(error);
   }

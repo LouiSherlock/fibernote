@@ -4,7 +4,6 @@ import { createTag, workspaceErrorResponse } from "@/lib/workspace-server";
 
 const tagSchema = z.object({
   name: z.string().trim().min(1).max(50),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().default(null),
 });
 
 export async function POST(request: Request) {
@@ -17,7 +16,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    return Response.json(await createTag(user.id, parsed.data), { status: 201 });
+    return Response.json(await createTag(user.id, parsed.data.name), {
+      status: 201,
+    });
   } catch (error) {
     return workspaceErrorResponse(error);
   }

@@ -87,17 +87,13 @@ export async function POST(request: Request, { params }: RouteParams) {
       noteId: id,
       userId: target.id,
       role: parsed.data.role,
-      invitedBy: access.user.id,
       createdAt: now,
-      updatedAt: now,
     })
     .onConflictDoUpdate({
       target: [noteMembers.noteId, noteMembers.userId],
       set: {
         role: parsed.data.role,
-        invitedBy: access.user.id,
         revokedAt: null,
-        updatedAt: now,
       },
     });
 

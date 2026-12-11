@@ -9,7 +9,6 @@ export interface Folder {
 export interface Tag {
   id: string;
   name: string;
-  color: string | null;
 }
 
 // List responses keep only fields used to render and operate on list rows.

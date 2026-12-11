@@ -69,7 +69,7 @@ function toFolder(row: FolderRow): Folder {
 }
 
 function toTag(row: TagRow): Tag {
-  return { id: row.id, name: row.name, color: row.color };
+  return { id: row.id, name: row.name };
 }
 
 export function notePreview(content: string) {
@@ -123,13 +123,7 @@ async function findActiveFolder(userId: string, folderId: string) {
   const [row] = await db
     .select()
     .from(folders)
-    .where(
-      and(
-        eq(folders.id, folderId),
-        eq(folders.userId, userId),
-        isNull(folders.deletedAt),
-      ),
-    )
+    .where(and(eq(folders.id, folderId), eq(folders.userId, userId)))
     .limit(1);
   return row ?? null;
 }
@@ -140,13 +134,7 @@ async function activeOwnedTagIds(userId: string, tagIds: string[]) {
   const rows = await db
     .select({ id: tags.id })
     .from(tags)
-    .where(
-      and(
-        eq(tags.userId, userId),
-        inArray(tags.id, unique),
-        isNull(tags.deletedAt),
-      ),
-    );
+    .where(and(eq(tags.userId, userId), inArray(tags.id, unique)));
   const active = new Set(rows.map((row) => row.id));
   return unique.filter((id) => active.has(id));
 }
@@ -155,13 +143,7 @@ export async function ensureDefaultFolder(userId: string) {
   const [existing] = await db
     .select()
     .from(folders)
-    .where(
-      and(
-        eq(folders.userId, userId),
-        eq(folders.isDefault, true),
-        isNull(folders.deletedAt),
-      ),
-    )
+    .where(and(eq(folders.userId, userId), eq(folders.isDefault, true)))
     .limit(1);
   if (existing) return existing;
 
@@ -180,13 +162,7 @@ export async function ensureDefaultFolder(userId: string) {
   const [again] = await db
     .select()
     .from(folders)
-    .where(
-      and(
-        eq(folders.userId, userId),
-        eq(folders.isDefault, true),
-        isNull(folders.deletedAt),
-      ),
-    )
+    .where(and(eq(folders.userId, userId), eq(folders.isDefault, true)))
     .limit(1);
   if (!again) throw new Error("Could not initialize the default folder.");
   return again;
@@ -196,14 +172,8 @@ export async function getWorkspace(userId: string): Promise<Workspace> {
   await ensureDefaultFolder(userId);
 
   const [folderRows, tagRows, ownedRows, sharedRows] = await Promise.all([
-    db
-      .select()
-      .from(folders)
-      .where(and(eq(folders.userId, userId), isNull(folders.deletedAt))),
-    db
-      .select()
-      .from(tags)
-      .where(and(eq(tags.userId, userId), isNull(tags.deletedAt))),
+    db.select().from(folders).where(eq(folders.userId, userId)),
+    db.select().from(tags).where(eq(tags.userId, userId)),
     db
       .select({ folderId: notes.folderId, tagIds: notes.tagIds, deletedAt: notes.deletedAt })
       .from(notes)
@@ -354,7 +324,7 @@ export async function renameFolder(userId: string, id: string, name: string) {
   try {
     const [row] = await db
       .update(folders)
-      .set({ name, updatedAt: new Date() })
+      .set({ name })
       .where(eq(folders.id, id))
       .returning();
     return toFolder(row);
@@ -378,25 +348,18 @@ export async function deleteFolder(userId: string, id: string) {
       .update(notes)
       .set({ folderId: defaultFolder.id, updatedAt: now })
       .where(and(eq(notes.userId, userId), eq(notes.folderId, id)));
-    await tx
-      .update(folders)
-      .set({ deletedAt: now, updatedAt: now })
-      .where(eq(folders.id, id));
+    await tx.delete(folders).where(eq(folders.id, id));
   });
 }
 
-export async function createTag(
-  userId: string,
-  input: { name: string; color: string | null },
-) {
+export async function createTag(userId: string, name: string) {
   try {
     const [row] = await db
       .insert(tags)
       .values({
         id: crypto.randomUUID(),
         userId,
-        name: input.name,
-        color: input.color ?? null,
+        name,
       })
       .returning();
     return toTag(row);
@@ -408,21 +371,17 @@ export async function createTag(
   }
 }
 
-export async function updateTag(
-  userId: string,
-  id: string,
-  input: { name: string; color: string | null },
-) {
+export async function updateTag(userId: string, id: string, name: string) {
   const [current] = await db
     .select()
     .from(tags)
-    .where(and(eq(tags.id, id), eq(tags.userId, userId), isNull(tags.deletedAt)))
+    .where(and(eq(tags.id, id), eq(tags.userId, userId)))
     .limit(1);
   if (!current) throw new WorkspaceError("tag_not_found", 404);
   try {
     const [row] = await db
       .update(tags)
-      .set({ name: input.name, color: input.color, updatedAt: new Date() })
+      .set({ name })
       .where(eq(tags.id, id))
       .returning();
     return toTag(row);
@@ -435,19 +394,15 @@ export async function updateTag(
 }
 
 export async function deleteTag(userId: string, id: string) {
-  const now = new Date();
   await db.transaction(async (tx) => {
     const [current] = await tx
       .select({ id: tags.id })
       .from(tags)
-      .where(and(eq(tags.id, id), eq(tags.userId, userId), isNull(tags.deletedAt)))
+      .where(and(eq(tags.id, id), eq(tags.userId, userId)))
       .limit(1);
     if (!current) throw new WorkspaceError("tag_not_found", 404);
 
-    await tx
-      .update(tags)
-      .set({ deletedAt: now, updatedAt: now })
-      .where(eq(tags.id, id));
+    await tx.delete(tags).where(eq(tags.id, id));
 
     const owned = await tx
       .select({ id: notes.id, tagIds: notes.tagIds })

@@ -5,7 +5,7 @@ import type { Tag } from "@/lib/workspace-types";
 export async function createTag(name: string) {
   const tag = await apiRequest<Tag>("/api/tags", {
     method: "POST",
-    body: { name, color: null },
+    body: { name },
   });
   patchWorkspace((workspace) => ({
     ...workspace,
@@ -14,21 +14,15 @@ export async function createTag(name: string) {
   return tag.id;
 }
 
-export async function saveTag(input: {
-  id: string;
-  name: string;
-  color: string | null;
-}) {
+export async function saveTag(input: { id: string; name: string }) {
   await apiRequest(`/api/tags/${input.id}`, {
     method: "PATCH",
-    body: { name: input.name, color: input.color },
+    body: { name: input.name },
   });
   patchWorkspace((workspace) => ({
     ...workspace,
     tags: workspace.tags.map((tag) =>
-      tag.id === input.id
-        ? { ...tag, name: input.name, color: input.color }
-        : tag,
+      tag.id === input.id ? { ...tag, name: input.name } : tag,
     ),
   }));
 }

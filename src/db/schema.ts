@@ -21,21 +21,15 @@ export const folders = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     isDefault: boolean("is_default").notNull().default(false),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
   },
   (table) => [
-    uniqueIndex("folders_user_active_name_idx")
-      .on(table.userId, sql`lower(${table.name})`)
-      .where(sql`${table.deletedAt} is null`),
+    uniqueIndex("folders_user_active_name_idx").on(
+      table.userId,
+      sql`lower(${table.name})`,
+    ),
     uniqueIndex("folders_user_default_idx")
       .on(table.userId)
-      .where(sql`${table.isDefault} and ${table.deletedAt} is null`),
+      .where(sql`${table.isDefault}`),
   ],
 );
 
@@ -62,9 +56,6 @@ export const notes = pgTable(
     sharePasswordHash: text("share_password_hash"),
     shareUpdatedAt: timestamp("share_updated_at", { withTimezone: true }),
     shareExpiresAt: timestamp("share_expires_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -83,19 +74,12 @@ export const tags = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    color: text("color"),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
   },
   (table) => [
-    uniqueIndex("tags_user_active_name_idx")
-      .on(table.userId, sql`lower(${table.name})`)
-      .where(sql`${table.deletedAt} is null`),
+    uniqueIndex("tags_user_active_name_idx").on(
+      table.userId,
+      sql`lower(${table.name})`,
+    ),
   ],
 );
 
@@ -109,13 +93,7 @@ export const noteMembers = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role", { enum: ["editor", "viewer"] }).notNull(),
-    invitedBy: text("invited_by")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),

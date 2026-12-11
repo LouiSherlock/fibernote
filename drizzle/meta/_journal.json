@@ -1,34 +1,41 @@
 {
-    "version":  "7",
-    "dialect":  "postgresql",
-    "entries":  [
-                    {
-                        "idx":  0,
-                        "version":  "7",
-                        "when":  1796873127379,
-                        "tag":  "0000_milky_lucky_pierre",
-                        "breakpoints":  true
-                    },
-                    {
-                        "idx":  1,
-                        "version":  "7",
-                        "when":  1796873645562,
-                        "tag":  "0001_shiny_shaman",
-                        "breakpoints":  true
-                    },
-                    {
-                        "idx":  2,
-                        "version":  "7",
-                        "when":  1796887266551,
-                        "tag":  "0002_folders_and_trash",
-                        "breakpoints":  true
-                    },
-                    {
-                        "idx":  3,
-                        "version":  "7",
-                        "when":  1796950100000,
-                        "tag":  "0003_workspace_schema",
-                        "breakpoints":  true
-                    }
-                ]
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796873127379,
+      "tag": "0000_milky_lucky_pierre",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796873645562,
+      "tag": "0001_shiny_shaman",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796887266551,
+      "tag": "0002_folders_and_trash",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796950100000,
+      "tag": "0003_workspace_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796984819935,
+      "tag": "0004_long_sphinx",
+      "breakpoints": true
+    }
+  ]
 }

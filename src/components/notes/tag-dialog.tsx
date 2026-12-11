@@ -52,7 +52,6 @@ export function TagDialog({
         await saveMutation.mutateAsync({
           id: tag.id,
           name: normalized,
-          color: tag.color,
         });
         onOpenChange(false);
         onSaved("标签已更新。", tag.id);

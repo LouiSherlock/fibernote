@@ -77,8 +77,7 @@ export function useCreateTagMutation() {
 export function useSaveTagMutation(tagId: string) {
   return useMutation({
     scope: { id: `tag:${tagId}` },
-    mutationFn: (input: { id: string; name: string; color: string | null }) =>
-      saveTag(input),
+    mutationFn: (input: { id: string; name: string }) => saveTag(input),
   });
 }
 
