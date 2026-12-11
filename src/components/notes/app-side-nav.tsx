@@ -30,10 +30,8 @@ interface AppSideNavProps {
   isTrashView: boolean;
   selectedTagId: string | null;
   folderCounts: Record<string, number>;
-  trashCount: number;
   tagCounts: Record<string, number>;
   onSelectFolder: (folderId: string) => void;
-  onShowTrash: () => void;
   onCreateFolder: () => void;
   onRenameFolder: (folder: Folder) => void;
   onDeleteFolder: (folder: Folder) => void;
@@ -50,10 +48,8 @@ export function AppSideNav({
   isTrashView,
   selectedTagId,
   folderCounts,
-  trashCount,
   tagCounts,
   onSelectFolder,
-  onShowTrash,
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
@@ -162,23 +158,13 @@ export function AppSideNav({
         </VStack>
       </SideNavSection>
 
-      <SideNavSection title="回收站">
-        <SideNavItem
-          label="已删除笔记"
-          isSelected={isTrashView}
-          onClick={onShowTrash}
-          endContent={
-            trashCount > 0 ? <Badge label={trashCount} variant="neutral" /> : null
-          }
-        />
-      </SideNavSection>
-
       <SideNavSection title="标签">
         <VStack gap={2}>
           {tags.map((tag) => (
             <SideNavItem
               key={tag.id}
               label={tag.name}
+              icon={<Icon icon={TagIcon} size="sm" />}
               isSelected={selectedTagId === tag.id}
               onClick={() => onFilter(tag.id)}
               endContent={

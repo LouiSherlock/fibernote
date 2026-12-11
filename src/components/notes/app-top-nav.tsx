@@ -7,7 +7,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 interface AppTopNavProps {
@@ -15,6 +15,7 @@ interface AppTopNavProps {
   accountEmail: string;
   isNarrow: boolean;
   onRefresh: () => Promise<void>;
+  onOpenTrash: () => void;
   onSignOut: () => void;
 }
 
@@ -23,6 +24,7 @@ export function AppTopNav({
   accountEmail,
   isNarrow,
   onRefresh,
+  onOpenTrash,
   onSignOut,
 }: AppTopNavProps) {
   return (
@@ -60,6 +62,12 @@ export function AppTopNav({
               </VStack>
             }
             items={[
+              { type: "divider" },
+              {
+                label: "回收站",
+                icon: Trash2,
+                onClick: onOpenTrash,
+              },
               { type: "divider" },
               {
                 label: "退出登录",

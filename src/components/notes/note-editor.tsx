@@ -263,15 +263,6 @@ export function NoteEditor({
 
   useEffect(() => () => setUnsavedChanges(false), [setUnsavedChanges]);
 
-  useEffect(() => {
-    if (!isDirty) return;
-    function warnBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener("beforeunload", warnBeforeUnload);
-    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
-  }, [isDirty]);
-
   function updateDraft(patch: Partial<NoteDraft>) {
     const currentDraft = draftRef.current;
     if (currentDraft === null && note) setSaved(draftFrom(note));
@@ -610,7 +601,7 @@ export function NoteEditor({
               extensions={markdownExtensions}
               editable={canEdit}
               basicSetup={editorSetup}
-              placeholder="写点什么… 支持 Markdown、数学公式和 Mermaid"
+              placeholder="写点什么..."
               onCreateEditor={(view) => {
                 editorViewRef.current = view;
               }}

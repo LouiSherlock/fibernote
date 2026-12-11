@@ -46,6 +46,7 @@ import { NoteRenameDialog } from "./note-rename-dialog";
 import { NotesListPanel } from "./notes-list-panel";
 import { ShareDialog } from "./share-dialog";
 import { TagDialog } from "./tag-dialog";
+import { TrashBinSheet } from "./trash-bin-sheet";
 
 function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
@@ -116,6 +117,8 @@ export function NotesWorkspace({
     isOpen: false,
     folder: null,
   });
+  const [isTrashSheetOpen, setIsTrashSheetOpen] = useState(false);
+  const [trashSearch, setTrashSearch] = useState("");
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
@@ -142,7 +145,6 @@ export function NotesWorkspace({
   const errorMessage = useUi((state) => state.errorMessage);
   const select = useUi((state) => state.select);
   const selectFolder = useUi((state) => state.selectFolder);
-  const showTrash = useUi((state) => state.showTrash);
   const filterByTag = useUi((state) => state.filterByTag);
   const setError = useUi((state) => state.setError);
   const isEditorFrameExpanded = isEditorExpanded && selectedId !== null;
@@ -194,6 +196,10 @@ export function NotesWorkspace({
     activeTagId,
     isTrashView,
   );
+  const {
+    notes: trashedNotes,
+    isLoading: isTrashLoading,
+  } = useNotesQuery(trashSearch, null, null, true, isTrashSheetOpen);
   const stats = useNoteStats();
 
   const selectedTagName =
@@ -282,6 +288,13 @@ export function NotesWorkspace({
       }
       return;
     }
+    if (search.trim()) {
+      if (selectedId && !selectionExists) {
+        select(null);
+        if (routeNoteId) router.replace(listPath);
+      }
+      return;
+    }
     if (selectionExists) return;
     const nextNoteId = notes[0]?.id ?? null;
     select(nextNoteId);
@@ -304,6 +317,7 @@ export function NotesWorkspace({
     routeIsTrash,
     routeNoteId,
     router,
+    search,
     select,
     selectedId,
   ]);
@@ -506,16 +520,6 @@ export function NotesWorkspace({
       setSearch("");
       select(null);
       navigateTo(folderPath(folderId));
-      setIsMobileNavOpen(false);
-    });
-  }
-
-  function handleShowTrash() {
-    confirmLeaveEditor(() => {
-      showTrash();
-      setSearch("");
-      select(null);
-      navigateTo("/trash");
       setIsMobileNavOpen(false);
     });
   }
@@ -839,6 +843,7 @@ export function NotesWorkspace({
             accountEmail={accountEmail}
             isNarrow={isNarrow}
             onRefresh={refreshAll}
+            onOpenTrash={() => setIsTrashSheetOpen(true)}
             onSignOut={() => void signOutNow()}
           />
         }
@@ -850,10 +855,8 @@ export function NotesWorkspace({
             isTrashView={isTrashView}
             selectedTagId={activeTagId}
             folderCounts={stats.folderCounts}
-            trashCount={stats.trashTotal}
             tagCounts={stats.tagCounts}
             onSelectFolder={handleSelectFolder}
-            onShowTrash={handleShowTrash}
             onCreateFolder={() =>
               setFolderDialog({ isOpen: true, folder: null })
             }
@@ -892,6 +895,20 @@ export function NotesWorkspace({
           />
         )}
       </AppShell>
+
+      <TrashBinSheet
+        isOpen={isTrashSheetOpen}
+        onOpenChange={setIsTrashSheetOpen}
+        notes={trashedNotes}
+        isLoading={isTrashLoading}
+        search={trashSearch}
+        onSearchChange={setTrashSearch}
+        isEmptying={emptyTrashMutation.isPending}
+        onEmptyTrash={() => setIsEmptyTrashOpen(true)}
+        onRestore={(note) => void restoreTrashedNote(note)}
+        onExport={(note) => void exportNote(note)}
+        onPermanentlyDelete={setNoteToPurge}
+      />
 
       {leaveEditorAlert.element}
 

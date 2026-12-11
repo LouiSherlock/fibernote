@@ -21,6 +21,7 @@ export function useNotesQuery(
   folderId: string | null = null,
   tagId: string | null = null,
   isTrash = false,
+  enabled = true,
 ): NotesQuery {
   // Debounce server search so typing a phrase issues one request rather than
   // one request per character. Filter changes get their own cached list key.
@@ -33,6 +34,7 @@ export function useNotesQuery(
   const filters = { folderId, tagId, trash: isTrash, query };
   const result = useQuery({
     queryKey: noteListKey(filters),
+    enabled,
     queryFn: () => {
       const params = new URLSearchParams();
       if (folderId && !isTrash) params.set("folderId", folderId);
