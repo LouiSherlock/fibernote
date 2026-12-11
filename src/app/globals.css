@@ -109,8 +109,8 @@
     outline: none;
   }
 
-  .note-editor .cm-cursor {
-    border-left-color: var(--color-text-primary);
+  .note-editor .cm-editor.cm-focused .cm-cursor {
+    border-left: 0.125rem solid var(--color-text-accent) !important;
   }
 
   .note-editor .cm-selectionBackground {

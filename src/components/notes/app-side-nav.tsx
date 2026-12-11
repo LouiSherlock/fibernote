@@ -4,7 +4,9 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { HStack } from "@astryxdesign/core/HStack";
+import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import {
   SideNav,
@@ -13,7 +15,12 @@ import {
 } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Folder as FolderIcon } from "lucide-react";
+import {
+  Folder as FolderIcon,
+  FolderPlus,
+  Plus,
+  Tag as TagIcon,
+} from "lucide-react";
 import type { Folder, Tag } from "@/lib/workspace-types";
 
 interface AppSideNavProps {
@@ -62,6 +69,43 @@ export function AppSideNav({
     >
       <SideNav
         aria-label="笔记导航"
+        footer={
+          <HStack padding={4} hAlign="end" vAlign="center">
+            <HoverCard
+              label="新建项目"
+              placement="above"
+              alignment="end"
+              delay={150}
+              hideDelay={350}
+              content={
+                <VStack gap={1}>
+                  <Button
+                    label="新建文件夹"
+                    variant="ghost"
+                    size="sm"
+                    icon={<Icon icon={FolderPlus} size="sm" color="secondary" />}
+                    onClick={onCreateFolder}
+                  />
+                  <Button
+                    label="新增标签"
+                    variant="ghost"
+                    size="sm"
+                    icon={<Icon icon={TagIcon} size="sm" color="secondary" />}
+                    onClick={onCreateTag}
+                  />
+                </VStack>
+              }
+            >
+              <IconButton
+                label="新建文件夹或标签"
+                icon={<Icon icon={Plus} color="error" />}
+                variant="ghost"
+                size="lg"
+                elevation="high"
+              />
+            </HoverCard>
+          </HStack>
+        }
         onContextMenu={(event) => {
           if (
             event.target instanceof Element &&
@@ -110,14 +154,6 @@ export function AppSideNav({
               }
             />
           ))}
-          <HStack hAlign="start">
-            <Button
-              label="新建文件夹"
-              variant="ghost"
-              size="sm"
-              onClick={onCreateFolder}
-            />
-          </HStack>
         </VStack>
       </SideNavSection>
 
@@ -172,14 +208,6 @@ export function AppSideNav({
               还没有标签。创建标签后，可以给笔记分类。
             </Text>
           )}
-          <HStack hAlign="start">
-            <Button
-              label="新建标签"
-              variant="ghost"
-              size="sm"
-              onClick={onCreateTag}
-            />
-          </HStack>
         </VStack>
       </SideNavSection>
       </SideNav>

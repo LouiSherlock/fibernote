@@ -8,9 +8,11 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import {
   Layout,
   LayoutContent,
+  LayoutFooter,
   LayoutHeader,
   LayoutPanel,
 } from "@astryxdesign/core/Layout";
@@ -21,7 +23,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import { FileText } from "lucide-react";
+import { FileText, Plus } from "lucide-react";
 import type { Folder, NoteSummary as Note } from "@/lib/workspace-types";
 
 function excerpt(note: Note) {
@@ -163,37 +165,22 @@ export function NotesListPanel({
       header={
         <LayoutHeader padding={4} hasDivider>
           <VStack gap={3}>
-            <HStack
-              hAlign={isTrashView ? "between" : "end"}
-              vAlign="center"
-              gap={2}
-            >
-              {isTrashView && (
+            {isTrashView && (
+              <HStack hAlign="between" vAlign="center" gap={2}>
                 <HStack gap={2} vAlign="center">
                   <Heading level={2}>回收站</Heading>
                   {notes.length > 0 && <Badge label={notes.length} />}
                 </HStack>
-              )}
-              {isTrashView ? (
-                notes.length > 0 && (
+                {notes.length > 0 && (
                   <Button
                     label="清空回收站"
                     variant="destructive"
                     size="sm"
                     onClick={onEmptyTrash}
                   />
-                )
-              ) : (
-                <Button
-                  label="新建"
-                  variant="primary"
-                  size="sm"
-                  isLoading={isCreating}
-                  isDisabled={isCreating}
-                  onClick={onCreate}
-                />
-              )}
-            </HStack>
+                )}
+              </HStack>
+            )}
 
             <TextInput
               label="搜索笔记"
@@ -223,6 +210,24 @@ export function NotesListPanel({
             )}
           </VStack>
         </LayoutHeader>
+      }
+      footer={
+        !isTrashView && (
+          <LayoutFooter padding={4}>
+            <HStack hAlign="end" vAlign="center">
+              <IconButton
+                label="新建笔记"
+                icon={<Icon icon={Plus} color="success" />}
+                variant="ghost"
+                size="lg"
+                elevation="high"
+                isLoading={isCreating}
+                isDisabled={isCreating}
+                onClick={onCreate}
+              />
+            </HStack>
+          </LayoutFooter>
+        )
       }
       content={
         <ContextMenu

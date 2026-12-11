@@ -12,6 +12,7 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { useToast } from "@astryxdesign/core/Toast";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
 import { useFolders, useNotesQuery, useNoteStats, useTags } from "@/hooks/use-notes";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import {
@@ -49,11 +50,6 @@ function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
 }
 
-function confirmLeaveEditor() {
-  if (!useUi.getState().hasUnsavedChanges) return true;
-  return window.confirm("当前笔记有未保存的修改，离开后将丢失。确定离开吗？");
-}
-
 interface TagDialogState {
   isOpen: boolean;
   tag: Tag | null;
@@ -88,6 +84,7 @@ export function NotesWorkspace({
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
+  const leaveEditorAlert = useImperativeAlertDialog();
   const isNarrow = useMediaQuery("(max-width: 767px)");
   const createNoteMutation = useCreateNoteMutation();
   const isCreateNoteLoading = useDelayedLoading(createNoteMutation.isPending);
@@ -142,6 +139,28 @@ export function NotesWorkspace({
   const showTrash = useUi((state) => state.showTrash);
   const filterByTag = useUi((state) => state.filterByTag);
   const setError = useUi((state) => state.setError);
+
+  function confirmLeaveEditor(
+    action: () => void,
+    description = "当前笔记有未保存的修改，离开后将丢失。确定离开吗？",
+  ) {
+    if (!useUi.getState().hasUnsavedChanges) {
+      action();
+      return;
+    }
+
+    leaveEditorAlert.show({
+      title: "存在未保存的修改",
+      description,
+      actionLabel: "放弃修改",
+      actionVariant: "destructive",
+      cancelLabel: "继续编辑",
+      onAction: () => {
+        leaveEditorAlert.hide();
+        action();
+      },
+    });
+  }
 
   const folders = useFolders();
   const tags = useTags();
@@ -280,9 +299,16 @@ export function NotesWorkspace({
     router.push(path);
   }
 
-  async function addNote() {
+  function addNote() {
     if (createNoteLock.current || createNoteMutation.isPending) return;
-    if (!confirmLeaveEditor()) return;
+
+    confirmLeaveEditor(() => {
+      void createNoteAfterConfirmation();
+    });
+  }
+
+  async function createNoteAfterConfirmation() {
+    if (createNoteLock.current || createNoteMutation.isPending) return;
     createNoteLock.current = true;
     try {
       const targetFolderId = activeFolderId ?? defaultFolder?.id;
@@ -367,32 +393,35 @@ export function NotesWorkspace({
   }
 
   function handleFilter(tagId: string | null) {
-    if (!confirmLeaveEditor()) return;
-    filterByTag(tagId);
-    select(null);
-    const target = tagId
-      ? tagPath(tagId)
-      : (activeFolderId ?? defaultFolder?.id);
-    if (target) navigateTo(tagId ? target : folderPath(target));
-    setIsMobileNavOpen(false);
+    confirmLeaveEditor(() => {
+      filterByTag(tagId);
+      select(null);
+      const target = tagId
+        ? tagPath(tagId)
+        : (activeFolderId ?? defaultFolder?.id);
+      if (target) navigateTo(tagId ? target : folderPath(target));
+      setIsMobileNavOpen(false);
+    });
   }
 
   function handleSelectFolder(folderId: string) {
-    if (!confirmLeaveEditor()) return;
-    selectFolder(folderId);
-    setSearch("");
-    select(null);
-    navigateTo(folderPath(folderId));
-    setIsMobileNavOpen(false);
+    confirmLeaveEditor(() => {
+      selectFolder(folderId);
+      setSearch("");
+      select(null);
+      navigateTo(folderPath(folderId));
+      setIsMobileNavOpen(false);
+    });
   }
 
   function handleShowTrash() {
-    if (!confirmLeaveEditor()) return;
-    showTrash();
-    setSearch("");
-    select(null);
-    navigateTo("/trash");
-    setIsMobileNavOpen(false);
+    confirmLeaveEditor(() => {
+      showTrash();
+      setSearch("");
+      select(null);
+      navigateTo("/trash");
+      setIsMobileNavOpen(false);
+    });
   }
 
   function clearFilterAndSearch() {
@@ -406,26 +435,35 @@ export function NotesWorkspace({
   }
 
   function openNote(noteId: string) {
-    if (noteId !== selectedId && !confirmLeaveEditor()) return;
-    // Start loading the body before the editor mounts so it usually appears
-    // with the note instead of after a request.
-    void prefetchNote(noteId);
-    select(noteId);
-    if (activeTagId) {
-      navigateTo(tagPath(activeTagId, noteId));
-    } else if (activeFolderId) {
-      navigateTo(folderPath(activeFolderId, noteId));
+    const selectNote = () => {
+      // Start loading the body before the editor mounts so it usually appears
+      // with the note instead of after a request.
+      void prefetchNote(noteId);
+      select(noteId);
+      if (activeTagId) {
+        navigateTo(tagPath(activeTagId, noteId));
+      } else if (activeFolderId) {
+        navigateTo(folderPath(activeFolderId, noteId));
+      }
+    };
+
+    if (noteId === selectedId) {
+      selectNote();
+      return;
     }
+
+    confirmLeaveEditor(selectNote);
   }
 
   function closeNote() {
-    if (!confirmLeaveEditor()) return;
-    select(null);
-    if (activeTagId) {
-      navigateTo(tagPath(activeTagId));
-    } else if (activeFolderId) {
-      navigateTo(folderPath(activeFolderId));
-    }
+    confirmLeaveEditor(() => {
+      select(null);
+      if (activeTagId) {
+        navigateTo(tagPath(activeTagId));
+      } else if (activeFolderId) {
+        navigateTo(folderPath(activeFolderId));
+      }
+    });
   }
 
   async function restoreTrashedNote(note: Note) {
@@ -565,13 +603,16 @@ export function NotesWorkspace({
     }
   }
 
-  async function signOutNow() {
-    if (
-      useUi.getState().hasUnsavedChanges &&
-      !window.confirm("当前笔记有未保存的修改，退出后将丢失。确定退出吗？")
-    ) {
-      return;
-    }
+  function signOutNow() {
+    confirmLeaveEditor(
+      () => {
+        void signOutAfterConfirmation();
+      },
+      "当前笔记有未保存的修改，退出后将丢失。确定退出吗？",
+    );
+  }
+
+  async function signOutAfterConfirmation() {
     try {
       await logout();
       router.replace("/login");
@@ -742,6 +783,8 @@ export function NotesWorkspace({
           />
         )}
       </AppShell>
+
+      {leaveEditorAlert.element}
 
       <TagDialog
         key={

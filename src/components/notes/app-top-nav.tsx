@@ -4,7 +4,9 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
+import { VStack } from "@astryxdesign/core/VStack";
 import { RefreshCw } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
@@ -47,12 +49,17 @@ export function AppTopNav({
               variant: "ghost",
               size: "sm",
             }}
+            header={
+              <VStack gap={0.5} padding={2}>
+                <Text type="label" color="primary" weight="semibold">
+                  {accountName}
+                </Text>
+                <Text type="supporting" size="sm" color="secondary">
+                  {accountEmail}
+                </Text>
+              </VStack>
+            }
             items={[
-              {
-                label: accountName,
-                description: accountEmail,
-                isDisabled: true,
-              },
               { type: "divider" },
               {
                 label: "退出登录",
