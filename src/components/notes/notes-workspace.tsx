@@ -125,6 +125,7 @@ export function NotesWorkspace({
   const [noteToPurge, setNoteToPurge] = useState<Note | null>(null);
   const [isEmptyTrashOpen, setIsEmptyTrashOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [isEditorExpanded, setIsEditorExpanded] = useState(false);
   const pendingSelection = useRef<string | null>(null);
   const createNoteLock = useRef(false);
   const importNotesLock = useRef(false);
@@ -139,6 +140,8 @@ export function NotesWorkspace({
   const showTrash = useUi((state) => state.showTrash);
   const filterByTag = useUi((state) => state.filterByTag);
   const setError = useUi((state) => state.setError);
+  const isEditorExpandedOnDesktop =
+    isEditorExpanded && !isNarrow && selectedId !== null;
 
   function confirmLeaveEditor(
     action: () => void,
@@ -297,6 +300,11 @@ export function NotesWorkspace({
   function navigateTo(path: string) {
     if (path === pathname) return;
     router.push(path);
+  }
+
+  function toggleEditorExpanded() {
+    setIsEditorExpanded((current) => !current);
+    setIsMobileNavOpen(false);
   }
 
   function addNote() {
@@ -667,7 +675,10 @@ export function NotesWorkspace({
       key={selectedId}
       id={selectedId}
       accountId={accountId}
+      isExpanded={isEditorExpandedOnDesktop}
+      canExpand={!isNarrow}
       onBack={isNarrow ? closeNote : undefined}
+      onToggleExpand={toggleEditorExpanded}
       onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
     />
   ) : isTrashView ? (
@@ -735,42 +746,50 @@ export function NotesWorkspace({
           />
         }
         sideNav={
-          <AppSideNav
-            folders={folders}
-            tags={tags}
-            selectedFolderId={activeFolderId ?? ""}
-            isTrashView={isTrashView}
-            selectedTagId={activeTagId}
-            folderCounts={stats.folderCounts}
-            trashCount={stats.trashTotal}
-            tagCounts={stats.tagCounts}
-            onSelectFolder={handleSelectFolder}
-            onShowTrash={handleShowTrash}
-            onCreateFolder={() =>
-              setFolderDialog({ isOpen: true, folder: null })
-            }
-            onRenameFolder={(folder) =>
-              setFolderDialog({ isOpen: true, folder })
-            }
-            onDeleteFolder={setFolderToDelete}
-            onFilter={handleFilter}
-            onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
-            onRenameTag={(tag) => setTagDialog({ isOpen: true, tag })}
-            onDeleteTag={(tag) => setTagToDelete(tag)}
-          />
+          isEditorExpandedOnDesktop
+            ? undefined
+            : (
+                <AppSideNav
+                  folders={folders}
+                  tags={tags}
+                  selectedFolderId={activeFolderId ?? ""}
+                  isTrashView={isTrashView}
+                  selectedTagId={activeTagId}
+                  folderCounts={stats.folderCounts}
+                  trashCount={stats.trashTotal}
+                  tagCounts={stats.tagCounts}
+                  onSelectFolder={handleSelectFolder}
+                  onShowTrash={handleShowTrash}
+                  onCreateFolder={() =>
+                    setFolderDialog({ isOpen: true, folder: null })
+                  }
+                  onRenameFolder={(folder) =>
+                    setFolderDialog({ isOpen: true, folder })
+                  }
+                  onDeleteFolder={setFolderToDelete}
+                  onFilter={handleFilter}
+                  onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
+                  onRenameTag={(tag) => setTagDialog({ isOpen: true, tag })}
+                  onDeleteTag={(tag) => setTagToDelete(tag)}
+                />
+              )
         }
-        mobileNav={{
-          breakpoint: "lg",
-          isOpen: isMobileNavOpen,
-          onOpenChange: setIsMobileNavOpen,
-        }}
+        mobileNav={
+          isEditorExpandedOnDesktop
+            ? undefined
+            : {
+                breakpoint: "lg",
+                isOpen: isMobileNavOpen,
+                onOpenChange: setIsMobileNavOpen,
+              }
+        }
       >
         {isNarrow ? (
           selectedId ? editor : listPanel
         ) : (
           <Layout
             height="fill"
-            start={listPanel}
+            start={isEditorExpandedOnDesktop ? undefined : listPanel}
             content={
               <LayoutContent
                 label="笔记编辑器"

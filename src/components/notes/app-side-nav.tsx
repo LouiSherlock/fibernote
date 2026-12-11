@@ -70,7 +70,12 @@ export function AppSideNav({
       <SideNav
         aria-label="笔记导航"
         footer={
-          <HStack padding={4} hAlign="end" vAlign="center">
+          <HStack
+            className="floating-action-footer"
+            padding={4}
+            hAlign="end"
+            vAlign="center"
+          >
             <HoverCard
               label="新建项目"
               placement="above"
@@ -98,10 +103,10 @@ export function AppSideNav({
             >
               <IconButton
                 label="新建文件夹或标签"
-                icon={<Icon icon={Plus} color="error" />}
+                icon={<Icon icon={Plus} color="inherit" />}
                 variant="ghost"
                 size="lg"
-                elevation="high"
+                elevation="low"
               />
             </HoverCard>
           </HStack>

@@ -45,6 +45,10 @@
     box-shadow: none !important;
   }
 
+  .floating-action-footer button {
+    border-radius: 50%;
+  }
+
   .note-editor .cm-editor {
     height: 100%;
     background: transparent !important;

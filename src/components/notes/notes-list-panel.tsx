@@ -214,13 +214,17 @@ export function NotesListPanel({
       footer={
         !isTrashView && (
           <LayoutFooter padding={4}>
-            <HStack hAlign="end" vAlign="center">
+            <HStack
+              className="floating-action-footer"
+              hAlign="end"
+              vAlign="center"
+            >
               <IconButton
                 label="新建笔记"
-                icon={<Icon icon={Plus} color="success" />}
+                icon={<Icon icon={Plus} color="inherit" />}
                 variant="ghost"
                 size="lg"
-                elevation="high"
+                elevation="low"
                 isLoading={isCreating}
                 isDisabled={isCreating}
                 onClick={onCreate}
@@ -455,7 +459,7 @@ export function NotesListPanel({
   if (isNarrow) return layout;
 
   return (
-    <LayoutPanel width={320} hasDivider padding={0} label="笔记列表">
+    <LayoutPanel width={280} hasDivider padding={0} label="笔记列表">
       {layout}
     </LayoutPanel>
   );

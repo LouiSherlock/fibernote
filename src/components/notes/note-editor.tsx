@@ -14,6 +14,8 @@ import {
   Link2,
   List,
   ListOrdered,
+  Maximize2,
+  Minimize2,
   Quote,
   Redo2,
   Sigma,
@@ -201,14 +203,20 @@ function errorMessage(error: unknown) {
 interface NoteEditorProps {
   id: string;
   accountId: string;
+  isExpanded: boolean;
+  canExpand: boolean;
   onBack?: () => void;
+  onToggleExpand: () => void;
   onCreateTag: () => void;
 }
 
 export function NoteEditor({
   id,
   accountId,
+  isExpanded,
+  canExpand,
   onBack,
+  onToggleExpand,
   onCreateTag,
 }: NoteEditorProps) {
   const note = useNoteDetail(id);
@@ -427,6 +435,21 @@ export function NoteEditor({
             </HStack>
 
             <HStack gap={2} vAlign="center">
+              {canExpand && (
+                <IconButton
+                  label={isExpanded ? "恢复编辑器布局" : "放大编辑器"}
+                  tooltip={isExpanded ? "恢复三栏布局" : "放大编辑器"}
+                  icon={
+                    <Icon
+                      icon={isExpanded ? Minimize2 : Maximize2}
+                      color="inherit"
+                    />
+                  }
+                  variant="ghost"
+                  size="sm"
+                  onClick={onToggleExpand}
+                />
+              )}
               <SegmentedControl
                 label="编辑或预览"
                 value={isPreview ? "preview" : "edit"}
