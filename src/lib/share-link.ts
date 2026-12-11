@@ -11,6 +11,13 @@ const UNLOCK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type ShareMode = "off" | "public" | "password";
 
+export {
+  SHARE_TOKEN_MIN_LENGTH,
+  SHARE_TOKEN_MAX_LENGTH,
+  isValidCustomShareToken,
+  isValidShareToken,
+} from "@/lib/share-token";
+
 export function createShareToken() {
   return randomBytes(24).toString("base64url");
 }

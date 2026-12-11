@@ -33,6 +33,7 @@ import {
 import {
   resolveShareExpiry,
 } from "@/lib/share-expiry";
+import { isValidCustomShareToken } from "@/lib/share-token";
 
 type ExpiryChoice = SharePreset | "custom";
 
@@ -51,8 +52,20 @@ const EXPIRY_OPTIONS: { value: ExpiryChoice; label: string }[] = [
   { value: "custom", label: "自定义" },
 ];
 
+const SHARE_ERROR_MESSAGES: Record<string, string> = {
+  share_token_taken: "这个自定义链接已被其他笔记占用，请换一个。",
+  invalid_custom_token:
+    "自定义链接只能包含 3 到 64 位字母、数字、连字符 (-) 或下划线 (_)。",
+  invalid_share_settings: "分享设置无效，请检查输入后重试。",
+  password_required: "请设置分享密码。",
+  invalid_expiry: "有效期设置无效，请重新选择。",
+};
+
 function messageFromError(error: unknown) {
-  return error instanceof Error ? error.message : "操作失败，请重试。";
+  if (error instanceof Error) {
+    return SHARE_ERROR_MESSAGES[error.message] ?? error.message;
+  }
+  return "操作失败，请重试。";
 }
 
 /** Formats a date as the local "YYYY-MM-DDTHH:MM:SS" value DateTimeInput uses. */
@@ -79,6 +92,10 @@ export function ShareDialog({
     noteId: string;
     mode: ShareMode;
   } | null>(null);
+  const [customTokenChoice, setCustomTokenChoice] = useState<{
+    noteId: string;
+    value: string;
+  } | null>(null);
   const [password, setPassword] = useState("");
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
   const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
@@ -93,6 +110,13 @@ export function ShareDialog({
     (modeChoice?.noteId === noteId ? modeChoice.mode : null) ??
     settings?.mode ??
     "off";
+  const tokenValue =
+    (customTokenChoice?.noteId === noteId ? customTokenChoice.value : null) ??
+    settings?.token ??
+    "";
+  const trimmedToken = tokenValue.trim();
+  const isCustomTokenInvalid =
+    trimmedToken.length > 0 && !isValidCustomShareToken(trimmedToken);
 
   const saveMutation = useMutation({
     mutationFn: (input: ShareExpiryInput | null) => {
@@ -106,13 +130,19 @@ export function ShareDialog({
           mode,
           ...(password.trim() ? { password } : {}),
           expiry,
+          customToken: trimmedToken,
         });
       }
-      return saveShareSettingsRequest(noteId, { mode, expiry });
+      return saveShareSettingsRequest(noteId, {
+        mode,
+        expiry,
+        customToken: trimmedToken,
+      });
     },
     onSuccess: (data) => {
       queryClient.setQueryData(shareSettingsKey(noteId), data);
       setModeChoice(null);
+      setCustomTokenChoice(null);
       setPassword("");
       setError(null);
       toast({
@@ -124,6 +154,10 @@ export function ShareDialog({
 
   async function saveShareSettings() {
     if (!canManage) return;
+    if (mode !== "off" && isCustomTokenInvalid) {
+      setError(SHARE_ERROR_MESSAGES.invalid_custom_token);
+      return;
+    }
     if (
       mode === "password" &&
       password.trim().length > 0 &&
@@ -228,6 +262,38 @@ export function ShareDialog({
 
           {mode !== "off" ? (
             <VStack gap={3}>
+              <TextInput
+                label="自定义链接后缀"
+                isOptional
+                value={tokenValue}
+                onChange={(next) => {
+                  setCustomTokenChoice({ noteId, value: next });
+                  setError(null);
+                }}
+                placeholder="例如 my-note（留空将自动生成）"
+                hasClear
+                autoCapitalize="none"
+                hasAutoCorrect={false}
+                hasSpellCheck={false}
+                description="支持 3–64 位字母、数字、连字符 (-) 和下划线 (_)。"
+                status={
+                  isCustomTokenInvalid
+                    ? {
+                        type: "error",
+                        message: "仅支持 3–64 位字母、数字、- 和 _",
+                      }
+                    : undefined
+                }
+              />
+              {trimmedToken &&
+              !isCustomTokenInvalid &&
+              trimmedToken !== settings?.token &&
+              typeof window !== "undefined" ? (
+                <Text type="supporting" size="sm" wordBreak="break-all">
+                  {`链接预览：${window.location.origin}/share/${trimmedToken}`}
+                </Text>
+              ) : null}
+
               <Text type="label">链接有效期</Text>
               <SegmentedControl
                 label="链接有效期"
@@ -373,7 +439,7 @@ export function ShareDialog({
       width={560}
       padding={5}
       touchPresentation="bottom-sheet"
-      bottomSheetHeight={mode === "password" ? "tall" : "capped"}
+      bottomSheetHeight={mode !== "off" ? "tall" : "capped"}
       footer={footer}
     >
       {body}

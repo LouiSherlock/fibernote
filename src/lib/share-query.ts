@@ -76,11 +76,12 @@ export function saveShareSettings(
   noteId: string,
   input:
     | { mode: "off" }
-    | { mode: "public"; expiry: ShareExpiryInput }
+    | { mode: "public"; expiry: ShareExpiryInput; customToken?: string }
     | {
         mode: "password";
         password?: string;
         expiry: ShareExpiryInput;
+        customToken?: string;
       },
 ) {
   return requestJson<ShareSettings>(`/api/notes/${noteId}/share`, {

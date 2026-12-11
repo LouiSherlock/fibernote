@@ -1,11 +1,8 @@
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { isShareExpired } from "@/lib/share-expiry";
-import { verifyUnlockToken } from "@/lib/share-link";
-
-const tokenSchema = z.string().min(10).max(128);
+import { isValidShareToken, verifyUnlockToken } from "@/lib/share-link";
 
 type RouteParams = { params: Promise<{ token: string }> };
 
@@ -17,7 +14,7 @@ function bearer(request: Request) {
 
 export async function GET(request: Request, { params }: RouteParams) {
   const { token } = await params;
-  if (!tokenSchema.safeParse(token).success) {
+  if (!isValidShareToken(token)) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 

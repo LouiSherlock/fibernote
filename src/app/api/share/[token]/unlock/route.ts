@@ -5,10 +5,10 @@ import { db } from "@/lib/db";
 import { isShareExpired } from "@/lib/share-expiry";
 import {
   createUnlockToken,
+  isValidShareToken,
   verifySharePassword,
 } from "@/lib/share-link";
 
-const tokenSchema = z.string().min(10).max(128);
 const unlockSchema = z.object({
   password: z.string().min(1).max(128),
 });
@@ -40,7 +40,7 @@ type RouteParams = { params: Promise<{ token: string }> };
 
 export async function POST(request: Request, { params }: RouteParams) {
   const { token } = await params;
-  if (!tokenSchema.safeParse(token).success) {
+  if (!isValidShareToken(token)) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 

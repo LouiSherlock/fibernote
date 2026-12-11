@@ -3,6 +3,8 @@ import {
   createShareToken,
   createUnlockToken,
   hashSharePassword,
+  isValidCustomShareToken,
+  isValidShareToken,
   shareUrlFor,
   verifySharePassword,
   verifyUnlockToken,
@@ -49,5 +51,17 @@ describe("share links", () => {
 
   it("creates unguessable tokens", () => {
     expect(createShareToken()).not.toBe(createShareToken());
+  });
+
+  it("validates custom share tokens", () => {
+    expect(isValidCustomShareToken("my-note_1")).toBe(true);
+    expect(isValidCustomShareToken("abc")).toBe(true);
+    expect(isValidCustomShareToken("ab")).toBe(false);
+    expect(isValidCustomShareToken("a".repeat(65))).toBe(false);
+    expect(isValidCustomShareToken("bad/slug")).toBe(false);
+    expect(isValidCustomShareToken("bad slug")).toBe(false);
+    expect(isValidShareToken(createShareToken())).toBe(true);
+    expect(isValidShareToken("abc")).toBe(true);
+    expect(isValidShareToken("ab")).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
@@ -6,6 +6,7 @@ import { requireNoteAccess } from "@/lib/note-access";
 import {
   createShareToken,
   hashSharePassword,
+  isValidCustomShareToken,
   shareUrlFor,
 } from "@/lib/share-link";
 import {
@@ -21,13 +22,21 @@ const shareSettingsSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("public"),
     expiry: shareExpirySchema,
+    customToken: z.string().trim().max(128).optional(),
   }),
   z.object({
     mode: z.literal("password"),
     password: z.string().min(4).max(128).optional(),
     expiry: shareExpirySchema,
+    customToken: z.string().trim().max(128).optional(),
   }),
 ]);
+
+function isUniqueViolation(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: unknown; cause?: { code?: unknown } };
+  return candidate.code === "23505" || candidate.cause?.code === "23505";
+}
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -79,16 +88,39 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
   const current = access.note;
   let nextExpiresAt: Date | null = null;
+  let nextToken: string | null = null;
   if (parsed.data.mode !== "off") {
     nextExpiresAt = resolveShareExpiry(parsed.data.expiry);
     if (!nextExpiresAt) {
       return Response.json({ error: "invalid_expiry" }, { status: 400 });
     }
+
+    const requestedToken = parsed.data.customToken;
+    if (requestedToken === undefined) {
+      nextToken = current.shareToken ?? createShareToken();
+    } else if (requestedToken === "") {
+      nextToken = createShareToken();
+    } else {
+      if (!isValidCustomShareToken(requestedToken)) {
+        return Response.json(
+          { error: "invalid_custom_token" },
+          { status: 400 },
+        );
+      }
+      const [conflict] = await db
+        .select({ id: notes.id })
+        .from(notes)
+        .where(and(eq(notes.shareToken, requestedToken), ne(notes.id, id)))
+        .limit(1);
+      if (conflict) {
+        return Response.json(
+          { error: "share_token_taken" },
+          { status: 409 },
+        );
+      }
+      nextToken = requestedToken;
+    }
   }
-  const nextToken =
-    parsed.data.mode === "off"
-      ? null
-      : (current.shareToken ?? createShareToken());
   let nextPassword: string | null = null;
   if (parsed.data.mode === "password") {
     if (parsed.data.password) {
@@ -103,17 +135,25 @@ export async function PUT(request: Request, { params }: RouteParams) {
     }
   }
 
-  const [updated] = await db
-    .update(notes)
-    .set({
-      shareMode: parsed.data.mode,
-      shareToken: nextToken,
-      sharePasswordHash: nextPassword,
-      shareExpiresAt: nextExpiresAt,
-      shareUpdatedAt: new Date(),
-    })
-    .where(eq(notes.id, id))
-    .returning();
+  let updated: typeof notes.$inferSelect | undefined;
+  try {
+    [updated] = await db
+      .update(notes)
+      .set({
+        shareMode: parsed.data.mode,
+        shareToken: nextToken,
+        sharePasswordHash: nextPassword,
+        shareExpiresAt: nextExpiresAt,
+        shareUpdatedAt: new Date(),
+      })
+      .where(eq(notes.id, id))
+      .returning();
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return Response.json({ error: "share_token_taken" }, { status: 409 });
+    }
+    throw error;
+  }
 
   if (!updated) {
     return Response.json({ error: "note_not_found" }, { status: 404 });
