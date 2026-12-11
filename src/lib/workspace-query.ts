@@ -1,6 +1,11 @@
 import { apiRequest } from "@/lib/api-client";
 import { getBrowserAccountId, getBrowserQueryClient } from "@/lib/query-client";
-import type { Note, NoteSummary, Workspace } from "@/lib/workspace-types";
+import type {
+  Note,
+  NoteListItem,
+  NoteSummary,
+  Workspace,
+} from "@/lib/workspace-types";
 
 export const workspaceKey = ["workspace"] as const;
 export const noteKey = (id: string) => ["note", id] as const;
@@ -104,7 +109,7 @@ export function patchNote(note: Note) {
   client.setQueryData(noteKey(note.id), note);
 
   const summary = summaryOf(note);
-  for (const [key, current] of client.getQueriesData<NoteSummary[]>({
+  for (const [key, current] of client.getQueriesData<NoteListItem[]>({
     queryKey: ["notes", "list"],
   })) {
     if (!current) continue;

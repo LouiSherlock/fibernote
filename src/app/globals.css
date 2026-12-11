@@ -166,18 +166,11 @@
 
   .note-row-end {
     position: relative;
-  }
-
-  .note-row-time {
-    justify-content: flex-end;
-    transition: opacity var(--duration-fast, 0.15s) var(--ease-standard, ease);
+    width: 2rem;
+    flex-shrink: 0;
   }
 
   .note-row .note-row-actions {
-    position: absolute;
-    inset-inline-end: 0;
-    inset-block-start: 50%;
-    transform: translateY(-50%);
     opacity: 0;
     pointer-events: none;
     transition: opacity var(--duration-fast, 0.15s) var(--ease-standard, ease);
@@ -189,43 +182,17 @@
   }
 
   .note-row:hover .note-row-actions,
-  .note-row:focus-within .note-row-actions,
+  .note-row:has(:focus-visible) .note-row-actions,
   .note-row[data-menu-open="true"] .note-row-actions,
-  .note-row[data-selected="selected"] .note-row-actions,
   .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-actions {
     opacity: 1;
     pointer-events: auto;
   }
 
-  .note-row:hover .note-row-time,
-  .note-row:focus-within .note-row-time,
-  .note-row[data-menu-open="true"] .note-row-time,
-  .note-row[data-selected="selected"] .note-row-time,
-  .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-time {
-    opacity: 0;
-  }
-
-  .note-row-touch .note-row-time {
-    opacity: 1 !important;
-  }
-
-  .note-row-touch .note-row-actions {
-    position: static;
-    transform: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
-
-  @media (hover: none), (pointer: coarse) {
+  @media (hover: none) and (pointer: coarse) and (any-hover: none) {
     .note-row .note-row-actions {
-      position: static;
-      transform: none;
       opacity: 1;
       pointer-events: auto;
-    }
-
-    .note-row .note-row-time {
-      opacity: 1 !important;
     }
   }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+import { useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { ContextMenu } from "@astryxdesign/core/ContextMenu";
@@ -7,7 +9,7 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import {
   SideNav,
   SideNavItem,
@@ -15,6 +17,7 @@ import {
 } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
 import {
   Folder as FolderIcon,
   FolderPlus,
@@ -39,6 +42,69 @@ interface AppSideNavProps {
   onCreateTag: () => void;
   onRenameTag: (tag: Tag) => void;
   onDeleteTag: (tag: Tag) => void;
+}
+
+interface ManagedSideNavItemProps {
+  label: string;
+  icon: ReactNode;
+  isSelected: boolean;
+  count: number;
+  onClick: () => void;
+  actions: ((onOpenChange: (isOpen: boolean) => void) => ReactNode) | null;
+}
+
+function ManagedSideNavItem({
+  label,
+  icon,
+  isSelected,
+  count,
+  onClick,
+  actions,
+}: ManagedSideNavItemProps) {
+  const isTouchOnly = useMediaQuery("(hover: none) and (any-hover: none)");
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isKeyboardNavigation, setIsKeyboardNavigation] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const showActions = Boolean(
+    actions && (isTouchOnly || isHovered || isFocused || isMenuOpen),
+  );
+
+  return (
+    <HStack
+      width="100%"
+      onPointerEnter={() => setIsHovered(true)}
+      onPointerLeave={() => setIsHovered(false)}
+      onPointerDownCapture={() => {
+        setIsKeyboardNavigation(false);
+        setIsFocused(false);
+      }}
+      onKeyDownCapture={() => setIsKeyboardNavigation(true)}
+      onFocusCapture={() => {
+        if (isKeyboardNavigation) setIsFocused(true);
+      }}
+      onBlurCapture={(event) => {
+        const nextTarget = event.relatedTarget;
+        if (
+          !(nextTarget instanceof Node) ||
+          !event.currentTarget.contains(nextTarget)
+        ) {
+          setIsFocused(false);
+        }
+      }}
+    >
+      <SideNavItem
+        label={label}
+        icon={icon}
+        isSelected={isSelected}
+        onClick={onClick}
+        endContent={
+          count > 0 ? <Badge label={count} variant="neutral" /> : null
+        }
+        actions={showActions ? actions?.(setIsMenuOpen) : null}
+      />
+    </HStack>
+  );
 }
 
 export function AppSideNav({
@@ -120,38 +186,41 @@ export function AppSideNav({
       <SideNavSection title="空间">
         <VStack gap={2}>
           {folders.map((folder) => (
-            <SideNavItem
+            <ManagedSideNavItem
               key={folder.id}
               label={folder.name}
               icon={<Icon icon={FolderIcon} size="sm" />}
               isSelected={!isTrashView && selectedFolderId === folder.id}
+              count={folderCounts[folder.id] ?? 0}
               onClick={() => onSelectFolder(folder.id)}
-              endContent={
-                folderCounts[folder.id] ? (
-                  <Badge label={folderCounts[folder.id]} variant="neutral" />
-                ) : null
-              }
               actions={
-                folder.isDefault ? null : (
-                  <MoreMenu
-                    label={`管理文件夹 ${folder.name}`}
-                    size="sm"
-                    variant="ghost"
-                    presentation="adaptive"
-                    items={[
-                      {
-                        label: "重命名",
-                        onClick: () => onRenameFolder(folder),
-                      },
-                      { type: "divider" },
-                      {
-                        label: "删除文件夹",
-                        variant: "destructive",
-                        onClick: () => onDeleteFolder(folder),
-                      },
-                    ]}
-                  />
-                )
+                folder.isDefault
+                  ? null
+                  : (onOpenChange) => (
+                      <DropdownMenu
+                        button={{
+                          label: `管理文件夹 ${folder.name}`,
+                          size: "sm",
+                          variant: "ghost",
+                          isIconOnly: true,
+                          icon: <Icon icon="moreHorizontal" />,
+                        }}
+                        presentation="adaptive"
+                        onOpenChange={onOpenChange}
+                        items={[
+                          {
+                            label: "重命名",
+                            onClick: () => onRenameFolder(folder),
+                          },
+                          { type: "divider" },
+                          {
+                            label: "删除文件夹",
+                            variant: "destructive",
+                            onClick: () => onDeleteFolder(folder),
+                          },
+                        ]}
+                      />
+                    )
               }
             />
           ))}
@@ -161,23 +230,24 @@ export function AppSideNav({
       <SideNavSection title="标签">
         <VStack gap={2}>
           {tags.map((tag) => (
-            <SideNavItem
+            <ManagedSideNavItem
               key={tag.id}
               label={tag.name}
               icon={<Icon icon={TagIcon} size="sm" />}
               isSelected={selectedTagId === tag.id}
+              count={tagCounts[tag.id] ?? 0}
               onClick={() => onFilter(tag.id)}
-              endContent={
-                tagCounts[tag.id] ? (
-                  <Badge label={tagCounts[tag.id]} variant="neutral" />
-                ) : null
-              }
-              actions={
-                <MoreMenu
-                  label={`管理标签 ${tag.name}`}
-                  size="sm"
-                  variant="ghost"
+              actions={(onOpenChange) => (
+                <DropdownMenu
+                  button={{
+                    label: `管理标签 ${tag.name}`,
+                    size: "sm",
+                    variant: "ghost",
+                    isIconOnly: true,
+                    icon: <Icon icon="moreHorizontal" />,
+                  }}
                   presentation="adaptive"
+                  onOpenChange={onOpenChange}
                   items={[
                     {
                       label: "重命名",
@@ -191,7 +261,7 @@ export function AppSideNav({
                     },
                   ]}
                 />
-              }
+              )}
             />
           ))}
           {tags.length === 0 && (

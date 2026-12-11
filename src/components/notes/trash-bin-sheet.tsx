@@ -9,27 +9,27 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import { FileText } from "lucide-react";
-import type { NoteSummary } from "@/lib/workspace-types";
+import type { NoteListItem } from "@/lib/workspace-types";
 
 interface TrashBinSheetProps {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  notes: NoteSummary[];
+  notes: NoteListItem[];
   isLoading: boolean;
   isSearching?: boolean;
   search: string;
   onSearchChange: (search: string) => void;
   isEmptying: boolean;
   onEmptyTrash: () => void;
-  onRestore: (note: NoteSummary) => void;
-  onExport: (note: NoteSummary) => void;
-  onPermanentlyDelete: (note: NoteSummary) => void;
+  onRestore: (note: NoteListItem) => void;
+  onExport: (note: NoteListItem) => void;
+  onPermanentlyDelete: (note: NoteListItem) => void;
 }
 
 export function TrashBinSheet({
@@ -151,10 +151,14 @@ export function TrashBinSheet({
                       type="supporting"
                       size="sm"
                     />
-                    <MoreMenu
-                      label={`更多回收站操作：${note.title.trim() || "无标题"}`}
-                      size="sm"
-                      variant="ghost"
+                    <DropdownMenu
+                      button={{
+                        label: `更多回收站操作：${note.title.trim() || "无标题"}`,
+                        size: "sm",
+                        variant: "ghost",
+                        isIconOnly: true,
+                        icon: <Icon icon="moreHorizontal" />,
+                      }}
                       presentation="adaptive"
                       items={[
                         {

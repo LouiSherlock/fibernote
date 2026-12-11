@@ -33,7 +33,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { LayoutHeader } from "@astryxdesign/core/Layout";
 import { Markdown } from "@astryxdesign/core/Markdown";
-import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { ScrollableArea } from "@astryxdesign/core/ScrollableArea";
 import {
   SegmentedControl,
@@ -466,10 +466,14 @@ export function NoteEditor({
                 isDisabled={!isDirty || !canEdit}
                 onClick={() => void save()}
               />
-              <MoreMenu
-                label="更多笔记操作"
-                size="sm"
-                variant="ghost"
+              <DropdownMenu
+                button={{
+                  label: "更多笔记操作",
+                  size: "sm",
+                  variant: "ghost",
+                  isIconOnly: true,
+                  icon: <Icon icon="moreHorizontal" />,
+                }}
                 items={[
                   {
                     label: "复制 Markdown",

@@ -10,10 +10,10 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useSaveNoteMutation } from "@/hooks/use-workspace-mutations";
 import { patchNote } from "@/lib/workspace-query";
-import type { NoteSummary } from "@/lib/workspace-types";
+import type { NoteListItem } from "@/lib/workspace-types";
 
 interface NoteRenameDialogProps {
-  note: NoteSummary | null;
+  note: NoteListItem | null;
   onOpenChange: (isOpen: boolean) => void;
 }
 

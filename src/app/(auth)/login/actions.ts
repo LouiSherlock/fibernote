@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { localizeAuthError } from "@/lib/auth-error";
 import {
   authFormSchema,
   type AuthActionState,
@@ -42,7 +43,7 @@ export async function submitAuth(
   } catch (error) {
     if (error instanceof APIError) {
       return {
-        message: error.message || "认证失败，请检查输入后重试。",
+        message: localizeAuthError(error, mode),
       };
     }
 

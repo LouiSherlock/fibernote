@@ -17,18 +17,14 @@ import {
   LayoutPanel,
 } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import { FileText, Folder as FolderIcon, Plus, Users } from "lucide-react";
-import type { Folder, NoteSummary as Note } from "@/lib/workspace-types";
-
-function excerpt(note: Note) {
-  return note.preview || "空白笔记";
-}
+import type { Folder, NoteListItem as Note } from "@/lib/workspace-types";
 
 interface NotesListPanelProps {
   notes: Note[];
@@ -223,34 +219,45 @@ export function NotesListPanel({
     return (
       <ListItem
         key={note.id}
-        className={isNarrow ? "note-row note-row-touch" : "note-row"}
+        className="note-row"
         data-menu-open={openMenuId === note.id ? "true" : "false"}
         label={note.title.trim() || "无标题"}
         startContent={<Icon icon={FileText} size="sm" color="secondary" />}
-        description={isOwnerNote ? excerpt(note) : `共享 · ${excerpt(note)}`}
+        description={
+          <HStack gap={1} vAlign="center">
+            {!isOwnerNote && (
+              <Text type="supporting" size="sm">
+                共享 ·
+              </Text>
+            )}
+            <Timestamp
+              value={note.updatedAt}
+              format="relative_short"
+              type="supporting"
+              size="sm"
+              hasTooltip={false}
+            />
+          </HStack>
+        }
         isSelected={note.id === selectedId}
         align="start"
         onClick={isTrashView ? undefined : () => onSelect(note.id)}
         onContextMenu={() => setContextNote(note)}
         endContent={
-          <HStack className="note-row-end" gap={1} vAlign="center">
-            <HStack className="note-row-time">
-              <Timestamp
-                value={note.updatedAt}
-                format="relative_short"
-                type="supporting"
-                size="sm"
-              />
-            </HStack>
+          <HStack className="note-row-end" hAlign="end" vAlign="center">
             <HStack
               className="note-row-actions"
               gap={1}
               onClick={(event) => event.stopPropagation()}
             >
-              <MoreMenu
-                label={`更多笔记操作：${note.title.trim() || "无标题"}`}
-                size="sm"
-                variant="ghost"
+              <DropdownMenu
+                button={{
+                  label: `更多笔记操作：${note.title.trim() || "无标题"}`,
+                  size: "sm",
+                  variant: "ghost",
+                  isIconOnly: true,
+                  icon: <Icon icon="moreHorizontal" />,
+                }}
                 presentation="adaptive"
                 onOpenChange={(open) => setOpenMenuId(open ? note.id : null)}
                 items={[

@@ -12,17 +12,22 @@ export interface Tag {
   color: string | null;
 }
 
-// What the list needs. The body is loaded separately when a note is opened.
-export interface NoteSummary {
+// List responses keep only fields used to render and operate on list rows.
+export interface NoteListItem {
   id: string;
-  ownerId: string;
   accessRole: NoteRole;
   folderId: string;
   title: string;
+  preview?: string;
+  updatedAt: string;
+}
+
+// Full summary used by note details and locally patched query caches.
+export interface NoteSummary extends NoteListItem {
+  ownerId: string;
   preview: string;
   tagIds: string[];
   deletedAt: string | null;
-  updatedAt: string;
 }
 
 export interface Note extends NoteSummary {

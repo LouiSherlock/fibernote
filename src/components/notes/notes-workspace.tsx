@@ -42,7 +42,7 @@ import {
   patchNote,
   prefetchNote,
 } from "@/lib/workspace-query";
-import type { Folder, NoteSummary as Note, Tag } from "@/lib/workspace-types";
+import type { Folder, NoteListItem as Note, Tag } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
 import { FolderDialog } from "./folder-dialog";

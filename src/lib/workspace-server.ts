@@ -16,6 +16,7 @@ import type { NoteAccess } from "@/lib/note-access";
 import type {
   Folder,
   Note,
+  NoteListItem,
   NotePatch,
   NoteRole,
   NoteSummary,
@@ -41,29 +42,26 @@ type FolderRow = typeof folders.$inferSelect;
 type NoteRow = typeof notes.$inferSelect;
 type TagRow = typeof tags.$inferSelect;
 
-// Only the first 240 characters of the body leave the database for list
-// responses. That is enough for a 120-character preview and avoids transferring
-// every note body with the workspace.
+// List queries select only fields needed by their UI; trash rows additionally
+// select a short body excerpt for the trash preview.
 const noteHeadColumns = {
   id: notes.id,
-  userId: notes.userId,
   folderId: notes.folderId,
   title: notes.title,
-  tagIds: notes.tagIds,
-  deletedAt: notes.deletedAt,
   updatedAt: notes.updatedAt,
+};
+
+const noteTrashHeadColumns = {
+  ...noteHeadColumns,
   contentHead: sql<string>`left(${notes.content}, 240)`,
 };
 
-type NoteHead = {
+type NoteListRow = {
   id: string;
-  userId: string;
   folderId: string;
   title: string;
-  tagIds: string[];
-  deletedAt: Date | null;
   updatedAt: Date;
-  contentHead: string;
+  contentHead?: string;
 };
 
 function toFolder(row: FolderRow): Folder {
@@ -85,14 +83,14 @@ export function notePreview(content: string) {
     : plain;
 }
 
-function toNoteSummary(row: NoteHead, role: NoteRole): NoteSummary {
+function toNoteSummary(row: NoteRow, role: NoteRole): NoteSummary {
   return {
     id: row.id,
     ownerId: row.userId,
     accessRole: role,
     folderId: row.folderId,
     title: row.title,
-    preview: notePreview(row.contentHead),
+    preview: notePreview(row.content),
     tagIds: row.tagIds,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     updatedAt: row.updatedAt.toISOString(),
@@ -102,7 +100,7 @@ function toNoteSummary(row: NoteHead, role: NoteRole): NoteSummary {
 // Full note, used for the editor and for writes that must return the body.
 export function toNote(row: NoteRow, role: NoteRole): Note {
   return {
-    ...toNoteSummary({ ...row, contentHead: row.content }, role),
+    ...toNoteSummary(row, role),
     content: row.content,
   };
 }
@@ -261,7 +259,7 @@ export interface NoteListFilters {
 export async function listWorkspaceNotes(
   userId: string,
   filters: NoteListFilters,
-): Promise<NoteSummary[]> {
+): Promise<NoteListItem[]> {
   const ownedConditions: SQL[] = [eq(notes.userId, userId)];
   const sharedConditions: SQL[] = [
     eq(noteMembers.userId, userId),
@@ -298,7 +296,7 @@ export async function listWorkspaceNotes(
 
   const [ownedRows, sharedRows] = await Promise.all([
     db
-      .select(noteHeadColumns)
+      .select(filters.trash ? noteTrashHeadColumns : noteHeadColumns)
       .from(notes)
       .where(and(...ownedConditions))
       .orderBy(desc(notes.updatedAt))
@@ -314,9 +312,21 @@ export async function listWorkspaceNotes(
           .limit(query ? SEARCH_LIMIT : 1000),
   ]);
 
+  const toListItem = (
+    row: NoteListRow,
+    role: NoteRole,
+  ): NoteListItem => ({
+    id: row.id,
+    accessRole: role,
+    folderId: row.folderId,
+    title: row.title,
+    ...(filters.trash ? { preview: notePreview(row.contentHead ?? "") } : {}),
+    updatedAt: row.updatedAt.toISOString(),
+  });
+
   return [
-    ...ownedRows.map((row) => toNoteSummary(row, "owner")),
-    ...sharedRows.map((row) => toNoteSummary(row, row.role)),
+    ...ownedRows.map((row) => toListItem(row, "owner")),
+    ...sharedRows.map((row) => toListItem(row, row.role)),
   ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

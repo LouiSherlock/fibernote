@@ -5,14 +5,14 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api-client";
 import { useWorkspaceQuery } from "@/hooks/use-workspace";
 import { fetchNote, noteKey, noteListKey } from "@/lib/workspace-query";
-import type { Folder, NoteSummary, Tag } from "@/lib/workspace-types";
+import type { Folder, NoteListItem, Tag } from "@/lib/workspace-types";
 
 const NO_FOLDERS: Folder[] = [];
 const NO_TAGS: Tag[] = [];
-const NO_NOTES: NoteSummary[] = [];
+const NO_NOTES: NoteListItem[] = [];
 
 export interface NotesQuery {
-  notes: NoteSummary[];
+  notes: NoteListItem[];
   isLoading: boolean;
   isSearching: boolean;
 }
@@ -53,7 +53,7 @@ export function useNotesQuery(
       if (isTrash) params.set("trash", "true");
       if (query) params.set("q", query);
       const suffix = params.size > 0 ? `?${params.toString()}` : "";
-      return apiRequest<NoteSummary[]>(`/api/notes${suffix}`);
+      return apiRequest<NoteListItem[]>(`/api/notes${suffix}`);
     },
     staleTime: 30_000,
   });
