@@ -9,7 +9,7 @@
 ## Astryx UI and generated theme (v0.7.22)
 - For a new page, use `npx astryx build "<idea>"` to choose a template, then `npx astryx template <name> <path>`; when editing an existing page, keep its composition. Prefer Astryx components and theme tokens over raw `<div>`/`<span>` markup or hardcoded styles.
 - Check component APIs with `npx astryx component <Name>`: text props commonly use `label`, boolean props use `is*`/`has*`, and inputs use `value` plus `onChange`.
-- Edit `src/themes/fibernote/fibernoteTheme.ts` for theme changes; regenerate theme outputs with `npx astryx theme build src/themes/fibernote/fibernoteTheme.ts` instead of editing generated theme files by hand.
+- Edit `src/themes/fibernote/fibernoteTheme.ts` for theme changes; regenerate theme outputs with `npm run theme:build` instead of editing generated theme files by hand.
 <!-- ASTRYX:END -->
 
 ## 自适应弹层（AdaptiveDialog）
