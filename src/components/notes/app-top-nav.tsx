@@ -12,7 +12,7 @@ interface AppTopNavProps {
   accountName: string;
   accountEmail: string;
   isNarrow: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -31,11 +31,11 @@ export function AppTopNav({
         <HStack gap={2} vAlign="center">
           <IconButton
             label="刷新"
-            tooltip="从服务器重新加载笔记"
+            tooltip="重新加载笔记"
             icon={<Icon icon={RefreshCw} color="inherit" />}
             variant="ghost"
             size="sm"
-            onClick={onRefresh}
+            clickAction={onRefresh}
           />
 
           <ThemeToggle />

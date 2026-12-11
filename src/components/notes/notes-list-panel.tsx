@@ -7,6 +7,7 @@ import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
+import { Icon } from "@astryxdesign/core/Icon";
 import {
   Layout,
   LayoutContent,
@@ -20,6 +21,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
+import { FileText } from "lucide-react";
 import type { Folder, NoteSummary as Note } from "@/lib/workspace-types";
 
 function excerpt(note: Note) {
@@ -335,6 +337,7 @@ export function NotesListPanel({
                     openMenuId === note.id ? "true" : "false"
                   }
                   label={note.title.trim() || "无标题"}
+                  startContent={<Icon icon={FileText} size="sm" color="secondary" />}
                   description={
                     isOwnerNote ? excerpt(note) : `共享 · ${excerpt(note)}`
                   }

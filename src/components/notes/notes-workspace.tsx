@@ -689,7 +689,7 @@ export function NotesWorkspace({
             accountName={accountName}
             accountEmail={accountEmail}
             isNarrow={isNarrow}
-            onRefresh={() => void refreshAll()}
+            onRefresh={refreshAll}
             onSignOut={() => void signOutNow()}
           />
         }

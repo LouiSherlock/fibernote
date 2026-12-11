@@ -397,7 +397,7 @@ export function NoteEditor({
       <LayoutHeader padding={4} hasDivider>
         <VStack gap={3}>
           <HStack hAlign="between" vAlign="center" gap={2}>
-            <HStack gap={1} vAlign="center">
+            <HStack gap={1} vAlign="center" className="min-w-0 flex-1">
               {onBack && (
                 <IconButton
                   label="返回笔记列表"
@@ -408,9 +408,17 @@ export function NoteEditor({
                   onClick={onBack}
                 />
               )}
-              <Text type="label" color="secondary">
-                笔记
-              </Text>
+              <TextInput
+                label="笔记标题"
+                isLabelHidden
+                value={value.title}
+                onChange={(next) => updateDraft({ title: next.slice(0, 500) })}
+                placeholder="无标题笔记"
+                size="lg"
+                containerClassName="min-w-0 flex-1"
+                controlClassName="note-title-input-control"
+                isDisabled={!canEdit}
+              />
               {!isOwner && (
                 <Text type="supporting" size="sm">
                   {accessRole === "editor" ? "共享 · 可编辑" : "共享 · 只读"}
@@ -501,17 +509,6 @@ export function NoteEditor({
               />
             </HStack>
           </HStack>
-
-          <TextInput
-            label="笔记标题"
-            isLabelHidden
-            value={value.title}
-            onChange={(next) => updateDraft({ title: next.slice(0, 500) })}
-            placeholder="无标题笔记"
-            size="lg"
-            controlClassName="note-title-input-control"
-            isDisabled={!canEdit}
-          />
 
           <HStack gap={3} vAlign="center" wrap="wrap">
             <Timestamp

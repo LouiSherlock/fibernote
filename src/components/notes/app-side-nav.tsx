@@ -4,6 +4,7 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
 import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import {
   SideNav,
@@ -12,6 +13,7 @@ import {
 } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { Folder as FolderIcon } from "lucide-react";
 import type { Folder, Tag } from "@/lib/workspace-types";
 
 interface AppSideNavProps {
@@ -76,6 +78,7 @@ export function AppSideNav({
             <SideNavItem
               key={folder.id}
               label={folder.name}
+              icon={<Icon icon={FolderIcon} size="sm" />}
               isSelected={!isTrashView && selectedFolderId === folder.id}
               onClick={() => onSelectFolder(folder.id)}
               endContent={
