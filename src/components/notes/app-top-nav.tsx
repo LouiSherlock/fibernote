@@ -7,7 +7,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
-import { RefreshCw, Trash2 } from "lucide-react";
+import { LogOut, RefreshCw, Trash2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 interface AppTopNavProps {
@@ -71,6 +71,7 @@ export function AppTopNav({
               { type: "divider" },
               {
                 label: "退出登录",
+                icon: LogOut,
                 variant: "destructive",
                 onClick: onSignOut,
               },

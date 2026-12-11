@@ -839,22 +839,15 @@ export function NotesWorkspace({
               : "新建一篇笔记，或在左侧选择已有笔记。编辑后点击“保存”即可写入云端。"
         }
         actions={
-          <HStack gap={2} wrap="wrap" hAlign="center">
-            <Button
-              label="新建笔记"
-              variant="primary"
-              isLoading={isCreateNoteLoading}
-              isDisabled={isCreateNoteLoading}
-              onClick={() => void addNote()}
-            />
-            {(search.trim() || selectedTagName) && (
+          (search.trim() || selectedTagName) && (
+            <HStack gap={2} wrap="wrap" hAlign="center">
               <Button
                 label="清除筛选"
                 variant="ghost"
                 onClick={clearFilterAndSearch}
               />
-            )}
-          </HStack>
+            </HStack>
+          )
         }
       />
     </Center>

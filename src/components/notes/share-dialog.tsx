@@ -4,18 +4,12 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import {
   DateTimeInput,
   type ISODateTimeString,
 } from "@astryxdesign/core/DateTimeInput";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
-import {
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-} from "@astryxdesign/core/Layout";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -27,6 +21,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Link2 } from "lucide-react";
+import { AdaptiveDialog } from "@/components/common/adaptive-dialog";
 import {
   getShareSettings,
   saveShareSettings as saveShareSettingsRequest,
@@ -177,217 +172,211 @@ export function ShareDialog({
   const presetPreview =
     expiryChoice === "custom" ? null : resolveShareExpiry({ preset: expiryChoice });
 
+  const body = (
+    <VStack gap={5}>
+      {error ? (
+        <Banner
+          status="error"
+          title="操作未完成"
+          description={error}
+          isDismissable
+          onDismiss={() => setError(null)}
+        />
+      ) : null}
+
+      {canManage && settingsQuery.isPending && !settings ? (
+        <VStack minHeight={120} hAlign="center" vAlign="center">
+          <Spinner size="md" label="正在加载分享设置…" />
+        </VStack>
+      ) : canManage && settingsQuery.isError && !settings ? (
+        <Banner
+          status="error"
+          title="无法读取分享设置"
+          description={messageFromError(settingsQuery.error)}
+          endContent={
+            <Button
+              label="重试"
+              variant="secondary"
+              size="sm"
+              onClick={() => void settingsQuery.refetch()}
+            />
+          }
+        />
+      ) : canManage ? (
+        <VStack gap={3}>
+          <Text type="label">链接分享</Text>
+          <SegmentedControl
+            label="链接分享范围"
+            value={mode}
+            onChange={(next) => {
+              setModeChoice({ noteId, mode: next as ShareMode });
+              setError(null);
+            }}
+            size="sm"
+          >
+            <SegmentedControlItem value="off" label="关闭" />
+            <SegmentedControlItem value="public" label="公开" />
+            <SegmentedControlItem value="password" label="密码" />
+          </SegmentedControl>
+          <Text type="supporting" size="sm">
+            {mode === "off"
+              ? "只有你自己可以访问。"
+              : mode === "public"
+                ? "任何拿到链接的人都可以只读查看。"
+                : "拿到链接的人需要输入密码才能查看。"}
+          </Text>
+
+          {mode !== "off" ? (
+            <VStack gap={3}>
+              <Text type="label">链接有效期</Text>
+              <SegmentedControl
+                label="链接有效期"
+                value={expiryChoice}
+                onChange={(next) =>
+                  setExpiryChoice(next as ExpiryChoice)
+                }
+                size="sm"
+              >
+                {EXPIRY_OPTIONS.map((option) => (
+                  <SegmentedControlItem
+                    key={option.value}
+                    value={option.value}
+                    label={option.label}
+                  />
+                ))}
+              </SegmentedControl>
+              {expiryChoice === "custom" ? (
+                <DateTimeInput
+                  label="过期时间"
+                  value={customExpiry as ISODateTimeString}
+                  onChange={(next) => setCustomExpiry(next ?? "")}
+                  min={toLocalDateTimeInput(new Date())}
+                  hasSeconds
+                  placeholder="选择日期"
+                  timePlaceholder="选择时间"
+                  presentation="bottom-sheet"
+                  description="精确到秒，按你当前所在时区计算。"
+                />
+              ) : presetPreview ? (
+                <HStack gap={1} vAlign="center" wrap="wrap">
+                  <Text type="supporting" size="sm">
+                    生成后链接将在
+                  </Text>
+                  <Timestamp
+                    value={presetPreview.getTime()}
+                    format="date_time"
+                    type="supporting"
+                    size="sm"
+                  />
+                  <Text type="supporting" size="sm">
+                    失效
+                  </Text>
+                </HStack>
+              ) : null}
+            </VStack>
+          ) : null}
+
+          {mode === "password" ? (
+            <TextInput
+              label="分享密码"
+              type="password"
+              value={password}
+              onChange={setPassword}
+              placeholder={
+                settings?.hasPassword
+                  ? "输入新密码以替换旧密码"
+                  : "至少 4 个字符"
+              }
+            />
+          ) : null}
+
+          {settings?.isExpired && settings.mode !== "off" ? (
+            <Banner
+              status="warning"
+              title="链接已过期"
+              description="生成新链接并设置有效期后，分享会重新生效。"
+            />
+          ) : null}
+
+          {settings?.shareUrl ? (
+            <VStack gap={1}>
+              <HStack gap={2} vAlign="center" wrap="wrap">
+                <Text
+                  type="supporting"
+                  size="sm"
+                  maxLines={2}
+                  wordBreak="break-all"
+                >
+                  {settings.shareUrl}
+                </Text>
+                <Button
+                  label="复制链接"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void copyLink()}
+                />
+              </HStack>
+              {settings.expiresAt ? (
+                <HStack gap={1} vAlign="center" wrap="wrap">
+                  <Text type="supporting" size="sm">
+                    当前有效期至
+                  </Text>
+                  <Timestamp
+                    value={settings.expiresAt}
+                    format="date_time"
+                    type="supporting"
+                    size="sm"
+                  />
+                </HStack>
+              ) : null}
+            </VStack>
+          ) : null}
+        </VStack>
+      ) : (
+        <Banner
+          status="info"
+          title="你是这篇笔记的协作者"
+          description="只有所有者可以修改链接分享。"
+        />
+      )}
+    </VStack>
+  );
+
+  const footer = (
+    <HStack gap={2} hAlign="end" wrap="wrap">
+      <Button
+        label="关闭"
+        variant="ghost"
+        onClick={() => onOpenChange(false)}
+      />
+      {canManage &&
+      settings &&
+      (mode !== "off" || settings.mode !== "off") ? (
+        <Button
+          label={mode === "off" ? "关闭链接分享" : "生成链接"}
+          variant="primary"
+          size="sm"
+          icon={<Icon icon={Link2} size="sm" />}
+          isLoading={saveMutation.isPending}
+          onClick={() => void saveShareSettings()}
+        />
+      ) : null}
+    </HStack>
+  );
+
   return (
-    <Dialog
+    <AdaptiveDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      width={560}
+      title="分享"
       purpose="required"
+      width={560}
+      padding={5}
+      touchPresentation="bottom-sheet"
+      bottomSheetHeight={mode === "password" ? "tall" : "capped"}
+      footer={footer}
     >
-      <Layout
-        height="auto"
-        header={
-          <DialogHeader
-            title="分享"
-            subtitle=""
-            onOpenChange={onOpenChange}
-          />
-        }
-        content={
-          <LayoutContent padding={5}>
-            <VStack gap={5}>
-              {error ? (
-                <Banner
-                  status="error"
-                  title="操作未完成"
-                  description={error}
-                  isDismissable
-                  onDismiss={() => setError(null)}
-                />
-              ) : null}
-
-              {canManage && settingsQuery.isPending && !settings ? (
-                <VStack minHeight={120} hAlign="center" vAlign="center">
-                  <Spinner size="md" label="正在加载分享设置…" />
-                </VStack>
-              ) : canManage && settingsQuery.isError && !settings ? (
-                <Banner
-                  status="error"
-                  title="无法读取分享设置"
-                  description={messageFromError(settingsQuery.error)}
-                  endContent={
-                    <Button
-                      label="重试"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void settingsQuery.refetch()}
-                    />
-                  }
-                />
-              ) : canManage ? (
-                <VStack gap={3}>
-                  <Text type="label">链接分享</Text>
-                  <SegmentedControl
-                    label="链接分享范围"
-                    value={mode}
-                    onChange={(next) => {
-                      setModeChoice({ noteId, mode: next as ShareMode });
-                      setError(null);
-                    }}
-                    size="sm"
-                  >
-                    <SegmentedControlItem value="off" label="关闭" />
-                    <SegmentedControlItem value="public" label="公开" />
-                    <SegmentedControlItem value="password" label="密码" />
-                  </SegmentedControl>
-                  <Text type="supporting" size="sm">
-                    {mode === "off"
-                      ? "只有你自己可以访问。"
-                      : mode === "public"
-                        ? "任何拿到链接的人都可以只读查看。"
-                        : "拿到链接的人需要输入密码才能查看。"}
-                  </Text>
-
-                  {mode !== "off" ? (
-                    <VStack gap={3}>
-                      <Text type="label">链接有效期</Text>
-                      <SegmentedControl
-                        label="链接有效期"
-                        value={expiryChoice}
-                        onChange={(next) =>
-                          setExpiryChoice(next as ExpiryChoice)
-                        }
-                        size="sm"
-                      >
-                        {EXPIRY_OPTIONS.map((option) => (
-                          <SegmentedControlItem
-                            key={option.value}
-                            value={option.value}
-                            label={option.label}
-                          />
-                        ))}
-                      </SegmentedControl>
-                      {expiryChoice === "custom" ? (
-                        <DateTimeInput
-                          label="过期时间"
-                          value={customExpiry as ISODateTimeString}
-                          onChange={(next) => setCustomExpiry(next ?? "")}
-                          min={toLocalDateTimeInput(new Date())}
-                          hasSeconds
-                          placeholder="选择日期"
-                          timePlaceholder="选择时间"
-                          presentation="bottom-sheet"
-                          description="精确到秒，按你当前所在时区计算。"
-                        />
-                      ) : presetPreview ? (
-                        <HStack gap={1} vAlign="center" wrap="wrap">
-                          <Text type="supporting" size="sm">
-                            生成后链接将在
-                          </Text>
-                          <Timestamp
-                            value={presetPreview.getTime()}
-                            format="date_time"
-                            type="supporting"
-                            size="sm"
-                          />
-                          <Text type="supporting" size="sm">
-                            失效
-                          </Text>
-                        </HStack>
-                      ) : null}
-                    </VStack>
-                  ) : null}
-
-                  {mode === "password" ? (
-                    <TextInput
-                      label="分享密码"
-                      type="password"
-                      value={password}
-                      onChange={setPassword}
-                      placeholder={
-                        settings?.hasPassword
-                          ? "输入新密码以替换旧密码"
-                          : "至少 4 个字符"
-                      }
-                    />
-                  ) : null}
-
-                  {settings?.isExpired && settings.mode !== "off" ? (
-                    <Banner
-                      status="warning"
-                      title="链接已过期"
-                      description="生成新链接并设置有效期后，分享会重新生效。"
-                    />
-                  ) : null}
-
-                  {settings?.shareUrl ? (
-                    <VStack gap={1}>
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <Text
-                          type="supporting"
-                          size="sm"
-                          maxLines={2}
-                          wordBreak="break-all"
-                        >
-                          {settings.shareUrl}
-                        </Text>
-                        <Button
-                          label="复制链接"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void copyLink()}
-                        />
-                      </HStack>
-                      {settings.expiresAt ? (
-                        <HStack gap={1} vAlign="center" wrap="wrap">
-                          <Text type="supporting" size="sm">
-                            当前有效期至
-                          </Text>
-                          <Timestamp
-                            value={settings.expiresAt}
-                            format="date_time"
-                            type="supporting"
-                            size="sm"
-                          />
-                        </HStack>
-                      ) : null}
-                    </VStack>
-                  ) : null}
-                </VStack>
-              ) : (
-                <Banner
-                  status="info"
-                  title="你是这篇笔记的协作者"
-                  description="只有所有者可以修改链接分享。"
-                />
-              )}
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter padding={5}>
-            <HStack gap={2} hAlign="end">
-              <Button
-                label="关闭"
-                variant="ghost"
-                onClick={() => onOpenChange(false)}
-              />
-              {canManage &&
-              settings &&
-              (mode !== "off" || settings.mode !== "off") ? (
-                <Button
-                  label={mode === "off" ? "关闭链接分享" : "生成链接"}
-                  variant="primary"
-                  size="sm"
-                  icon={<Icon icon={Link2} size="sm" />}
-                  isLoading={saveMutation.isPending}
-                  onClick={() => void saveShareSettings()}
-                />
-              ) : null}
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
+      {body}
+    </AdaptiveDialog>
   );
 }

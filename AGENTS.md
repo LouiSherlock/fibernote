@@ -12,6 +12,31 @@
 - Edit `src/themes/fibernote/fibernoteTheme.ts` for theme changes; regenerate theme outputs with `npx astryx theme build src/themes/fibernote/fibernoteTheme.ts` instead of editing generated theme files by hand.
 <!-- ASTRYX:END -->
 
+## 自适应弹层（AdaptiveDialog）
+
+- 位置：`src/components/common/adaptive-dialog.tsx`。所有需要「桌面 Dialog / 触屏底部抽屉」两种形态的弹层（表单、详情、设置类），优先复用它，不要在业务组件里手写 `useMediaQuery` + `Dialog`/`BottomSheet` 双份分支。
+- 触屏判定：`(max-width: 1024px) and (pointer: coarse) and (hover: none)` 时按 `touchPresentation` 渲染，其余环境渲染 `Dialog`；桌面窄窗口仍保持居中 Dialog。
+- 用法：
+  ```tsx
+  <AdaptiveDialog
+    isOpen={isOpen}
+    onOpenChange={onOpenChange}
+    title="新建标签"
+    purpose="form"            // 透传给 Dialog 与 BottomSheet
+    width={480}
+    padding={5}
+    touchPresentation="bottom-sheet"
+    bottomSheetHeight="capped" // 含输入框/密码框时用 "tall"，短内容用 "hug"
+    footer={<HStack gap={2} hAlign="end"><Button label="取消" … /></HStack>}
+  >
+    {body}
+  </AdaptiveDialog>
+  ```
+- 正文和页脚只写一份：Dialog 形态自动套 `Layout`/`LayoutContent`/`LayoutFooter`，底部抽屉形态套 `Heading` + `VStack`。
+- `presentation="dialog" | "fullscreen" | "bottom-sheet"` 可显式覆盖媒体查询，供测试或异常环境使用；`touchPresentation` 只影响触屏环境。
+- `purpose` 在两种形态下语义一致：`info` 允许下滑/点遮罩关闭，`form` 阻止下滑和遮罩（保留 Escape），`required` 阻止所有隐式关闭。破坏性确认仍按 Astryx 指引使用 `AlertDialog`。
+- 参考实现：`src/components/notes/share-dialog.tsx`。
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
