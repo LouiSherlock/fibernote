@@ -221,9 +221,9 @@ export const fibernoteTheme = {
     "--radius-container": "18px",
     "--radius-page": "42px",
     "--radius-chat": "28px",
-    "--size-element-sm": "32px",
-    "--size-element-md": "36px",
-    "--size-element-lg": "40px",
+    "--size-element-sm": "36px",
+    "--size-element-md": "40px",
+    "--size-element-lg": "44px",
     "--shadow-low": "0 2px 4px #3e481d0d, 0 4px 8px #3e481d1a",
     "--shadow-med": "0 2px 4px #3e481d0d, 0 4px 12px #3e481d1a",
     "--shadow-high": "0 4px 6px #3e481d1a, 0 12px 24px #3e481d26",
@@ -377,24 +377,6 @@ export const fibernoteTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
-      }
-    },
-    "icon": {
-      "size:xsm": {
-        "width": "1rem",
-        "height": "1rem"
-      },
-      "size:sm": {
-        "width": "1.25rem",
-        "height": "1.25rem"
-      },
-      "size:md": {
-        "width": "1.5rem",
-        "height": "1.5rem"
-      },
-      "size:lg": {
-        "width": "1.75rem",
-        "height": "1.75rem"
       }
     }
   },
