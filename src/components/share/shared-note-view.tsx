@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -61,6 +61,10 @@ function isRetryable(error: unknown) {
     error instanceof ShareRequestError &&
     (error.status === 404 || error.status === 410)
   );
+}
+
+function isShareExpired(error: unknown) {
+  return error instanceof ShareRequestError && error.status === 410;
 }
 
 /**
@@ -197,6 +201,18 @@ export function SharedNoteView({ token }: { token: string }) {
   const requiresPassword = meta?.requiresPassword ?? false;
   const isLocked = requiresPassword && sharedContent?.status !== "ready";
   const isLoading = metaQuery.isPending || contentQuery.isPending;
+  const hasExpired =
+    isShareExpired(metaQuery.error) || isShareExpired(contentQuery.error);
+
+  // A page left open can outlive its share link. Reload once so the expired
+  // state replaces the stale article; the session flag stops a reload loop.
+  useEffect(() => {
+    if (!hasExpired) return;
+    const key = `cloud-notes-share-expired-refresh:${token}`;
+    if (window.sessionStorage.getItem(key)) return;
+    window.sessionStorage.setItem(key, "1");
+    window.location.reload();
+  }, [hasExpired, token]);
 
   if (isLoading) {
     return (
