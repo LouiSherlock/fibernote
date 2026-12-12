@@ -6,7 +6,6 @@
  * Core: @astryxdesign/core@0.7.22
  */
 
-/// <reference path="./fibernote.variants.d.ts" />
 import type { DefinedTheme } from '@astryxdesign/core/theme';
 import type { IconRegistry } from '@astryxdesign/core/Icon';
 export declare const themeIcons: IconRegistry;

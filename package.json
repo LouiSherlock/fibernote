@@ -17,6 +17,7 @@
   "dependencies": {
     "@astryxdesign/cli": "^0.7.22",
     "@astryxdesign/core": "^0.7.22",
+    "@astryxdesign/theme-matcha": "^0.7.22",
     "@astryxdesign/theme-neutral": "^0.7.22",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.3",
