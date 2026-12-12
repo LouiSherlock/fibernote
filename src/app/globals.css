@@ -155,16 +155,33 @@
   }
 
   .note-editor .cm-scroller {
-    padding: var(--spacing-4) var(--spacing-1);
+    justify-content: center;
+    padding: var(--spacing-5) var(--spacing-6);
     background: transparent !important;
   }
 
   .note-editor .cm-content {
+    flex: 0 1 1024px !important;
+    width: 100%;
+    max-width: 1024px !important;
+    min-width: 0;
+    margin-inline: auto;
     padding: 0;
     background: transparent !important;
     color: var(--color-text-primary) !important;
     font-family: var(--font-family-body) !important;
     caret-color: var(--color-text-primary);
+  }
+
+  @media (max-width: 767px) {
+    .note-editor .cm-scroller {
+      padding: var(--spacing-4) var(--spacing-4)
+        calc(5rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .note-preview-scroll-mobile {
+      padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
   }
 
   .note-editor .cm-line {
@@ -223,8 +240,10 @@
 
   .note-row-end {
     position: relative;
-    width: 2rem;
+    width: 0;
+    overflow: hidden;
     flex-shrink: 0;
+    transition: width var(--duration-fast, 0.15s) var(--ease-standard, ease);
   }
 
   .note-row .note-row-actions {
@@ -238,6 +257,14 @@
     background-color: var(--color-overlay-hover) !important;
   }
 
+  .note-row:hover .note-row-end,
+  .note-row:has(:focus-visible) .note-row-end,
+  .note-row[data-menu-open="true"] .note-row-end,
+  .note-row:has(.note-row-actions [aria-expanded="true"]) .note-row-end {
+    width: 2rem;
+    overflow: visible;
+  }
+
   .note-row:hover .note-row-actions,
   .note-row:has(:focus-visible) .note-row-actions,
   .note-row[data-menu-open="true"] .note-row-actions,
@@ -247,6 +274,11 @@
   }
 
   @media (hover: none) and (pointer: coarse) and (any-hover: none) {
+    .note-row .note-row-end {
+      width: 2rem;
+      overflow: visible;
+    }
+
     .note-row .note-row-actions {
       opacity: 1;
       pointer-events: auto;

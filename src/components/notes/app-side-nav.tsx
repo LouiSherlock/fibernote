@@ -146,7 +146,7 @@ export function AppSideNav({
   const createActions = (
     <HStack
       className="floating-action-footer"
-      padding={4}
+      padding={3}
       hAlign="end"
       vAlign="center"
     >
@@ -251,6 +251,21 @@ export function AppSideNav({
       <SideNav
         aria-label="笔记导航"
         footer={sideNavFooter}
+        collapsible={
+          isDrawerNav
+            ? false
+            : { hasButton: true, buttonLabel: "折叠或展开侧边栏" }
+        }
+        resizable={
+          isDrawerNav
+            ? false
+            : {
+                defaultWidth: 236,
+                minWidth: 192,
+                maxWidth: 320,
+                autoSaveId: "fibernote-sidenav-width",
+              }
+        }
         onContextMenu={(event) => {
           if (
             event.target instanceof Element &&

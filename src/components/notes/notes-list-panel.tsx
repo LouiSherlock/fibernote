@@ -9,13 +9,8 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import {
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-} from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
+import type { ResizableRegion } from "@astryxdesign/core/Resizable";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
@@ -35,7 +30,9 @@ interface NotesListPanelProps {
   folders: Folder[];
   isTrashView: boolean;
   selectedTagName: string | null;
+  activeScopeTitle?: string;
   isNarrow: boolean;
+  resizable?: ResizableRegion;
   onSearchChange: (value: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
@@ -63,7 +60,9 @@ export function NotesListPanel({
   folders,
   isTrashView,
   selectedTagName,
+  activeScopeTitle,
   isNarrow,
+  resizable,
   onSearchChange,
   onSelect,
   onCreate,
@@ -347,9 +346,9 @@ export function NotesListPanel({
     <Layout
       height="fill"
       header={
-        <LayoutHeader padding={4} hasDivider>
+        <LayoutHeader padding={3} hasDivider>
           <VStack gap={3}>
-            {isTrashView && (
+            {isTrashView ? (
               <HStack hAlign="between" vAlign="center" gap={2}>
                 <HStack gap={2} vAlign="center">
                   <Heading level={2}>回收站</Heading>
@@ -364,7 +363,12 @@ export function NotesListPanel({
                   />
                 )}
               </HStack>
-            )}
+            ) : isNarrow && activeScopeTitle ? (
+              <HStack hAlign="between" vAlign="center" gap={2}>
+                <Heading level={2}>{activeScopeTitle}</Heading>
+                {notes.length > 0 && <Badge label={notes.length} />}
+              </HStack>
+            ) : null}
 
             <TextInput
               label="搜索笔记"
@@ -398,7 +402,7 @@ export function NotesListPanel({
       }
       footer={
         !isTrashView && (
-          <LayoutFooter padding={4}>
+          <LayoutFooter padding={3}>
             <HStack
               className="floating-action-footer"
               hAlign="end"
@@ -566,8 +570,21 @@ export function NotesListPanel({
 
   if (isNarrow) return layout;
 
+  if (resizable) {
+    return (
+      <LayoutPanel
+        resizable={resizable}
+        hasDivider={false}
+        padding={0}
+        label="笔记列表"
+      >
+        {layout}
+      </LayoutPanel>
+    );
+  }
+
   return (
-    <LayoutPanel width={280} hasDivider padding={0} label="笔记列表">
+    <LayoutPanel width={272} hasDivider padding={0} label="笔记列表">
       {layout}
     </LayoutPanel>
   );

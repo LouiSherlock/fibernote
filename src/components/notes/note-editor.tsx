@@ -19,6 +19,7 @@ import {
   ListOrdered,
   Maximize2,
   Minimize2,
+  PanelLeftOpen,
   Plus,
   Quote,
   Redo2,
@@ -218,6 +219,7 @@ interface NoteEditorProps {
   isExpanded: boolean;
   canExpand: boolean;
   onBack?: () => void;
+  onShowList?: () => void;
   onToggleExpand: () => void;
   onCreateTag: () => void;
   onExportPdf: (note: Pick<Note, "title" | "content">) => Promise<void>;
@@ -231,6 +233,7 @@ export function NoteEditor({
   isExpanded,
   canExpand,
   onBack,
+  onShowList,
   onToggleExpand,
   onCreateTag,
   onExportPdf,
@@ -570,8 +573,11 @@ export function NoteEditor({
 
   return (
     <VStack height="100%" minHeight={0} gap={0}>
-      <LayoutHeader padding={4} hasDivider>
-        <VStack gap={3}>
+      <LayoutHeader
+        padding={isNarrow ? 3 : 4}
+        hasDivider
+      >
+        <VStack gap={2}>
           <HStack hAlign="between" vAlign="center" gap={2}>
             <HStack gap={1} vAlign="center" className="min-w-0 flex-1">
               {onBack && (
@@ -582,6 +588,16 @@ export function NoteEditor({
                   size="sm"
                   tooltip="返回笔记列表"
                   onClick={onBack}
+                />
+              )}
+              {!onBack && onShowList && (
+                <IconButton
+                  label="展开笔记列表"
+                  icon={<Icon icon={PanelLeftOpen} color="inherit" />}
+                  variant="ghost"
+                  size="sm"
+                  tooltip="展开笔记列表"
+                  onClick={onShowList}
                 />
               )}
               <TextInput
@@ -596,13 +612,13 @@ export function NoteEditor({
                 isDisabled={!canEdit}
               />
               {!isOwner && (
-                <Text type="supporting" size="sm">
+                <Text type="supporting" size="sm" className="shrink-0">
                   {accessRole === "editor" ? "共享 · 可编辑" : "共享 · 只读"}
                 </Text>
               )}
             </HStack>
 
-            <HStack gap={2} vAlign="center">
+            <HStack gap={2} vAlign="center" className="shrink-0">
               {canExpand && (
                 <IconButton
                   label={isExpanded ? "恢复编辑器布局" : "放大编辑器"}
@@ -648,15 +664,9 @@ export function NoteEditor({
         </VStack>
       </LayoutHeader>
 
-      <VStack
-        className="min-h-0 flex-1"
-        height="100%"
-        gap={4}
-        paddingInline={5}
-        paddingBlock={4}
-      >
-        <VStack className="min-h-0 flex-1" height="100%" gap={0}>
-          {isPreview || !canEdit ? null : (
+      <VStack className="min-h-0 flex-1" height="100%" gap={0}>
+        {isPreview || !canEdit ? null : (
+          <VStack paddingInline={isNarrow ? 3 : 5}>
             <Toolbar
               label="Markdown 编辑工具栏"
               size="sm"
@@ -694,62 +704,65 @@ export function NoteEditor({
                 </HStack>
               }
             />
-          )}
+          </VStack>
+        )}
 
-          {isPreview ? null : (
-            <CodeMirror
-              aria-label="笔记 Markdown 内容"
-              className="note-editor min-h-0 flex-1"
-              height="100%"
-              value={value.content}
-              extensions={markdownExtensions}
-              editable={canEdit}
-              basicSetup={editorSetup}
-              placeholder="写点什么..."
-              onCreateEditor={(view) => {
-                editorViewRef.current = view;
-              }}
-              onChange={(next) => updateDraft({ content: next })}
-            />
-          )}
+        {isPreview ? null : (
+          <CodeMirror
+            aria-label="笔记 Markdown 内容"
+            className="note-editor min-h-0 flex-1"
+            height="100%"
+            value={value.content}
+            extensions={markdownExtensions}
+            editable={canEdit}
+            basicSetup={editorSetup}
+            placeholder="写点什么..."
+            onCreateEditor={(view) => {
+              editorViewRef.current = view;
+            }}
+            onChange={(next) => updateDraft({ content: next })}
+          />
+        )}
 
-          {isPreview ? (
-            <ScrollableArea
-              axis="block"
-              label="笔记预览"
-              height="100%"
-              padding={6}
-              paddingInline={isNarrow ? 0 : 6}
-            >
-              {previewContent.trim() ? (
+        {isPreview ? (
+          <ScrollableArea
+            axis="block"
+            label="笔记预览"
+            className={isNarrow ? "note-preview-scroll-mobile" : undefined}
+            height="100%"
+            paddingBlock={6}
+            paddingInline={isNarrow ? 4 : 6}
+          >
+            {previewContent.trim() ? (
+              <VStack width="100%" maxWidth={1024} className="mx-auto">
                 <Markdown
                   density="default"
-                  contentWidth={isNarrow ? "100%" : "80%"}
+                  contentWidth={1024}
                   contentAlign="center"
                   plugins={noteMarkdownPlugins}
                   components={noteMarkdownComponents}
                 >
                   {previewContent}
                 </Markdown>
-              ) : (
-                <EmptyState
-                  isCompact
-                  headingLevel={2}
-                  title="还没有内容"
-                  description="切回编辑，写下第一条想法。"
-                  actions={
-                    <Button
-                      label="继续编辑"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setIsPreview(false)}
-                    />
-                  }
-                />
-              )}
-            </ScrollableArea>
-          ) : null}
-        </VStack>
+              </VStack>
+            ) : (
+              <EmptyState
+                isCompact
+                headingLevel={2}
+                title="还没有内容"
+                description="切回编辑，写下第一条想法。"
+                actions={
+                  <Button
+                    label="继续编辑"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setIsPreview(false)}
+                  />
+                }
+              />
+            )}
+          </ScrollableArea>
+        ) : null}
       </VStack>
 
       {isNarrow ? (

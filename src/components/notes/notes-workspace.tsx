@@ -17,6 +17,7 @@ import { Center } from "@astryxdesign/core/Center";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
+import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
 import { useToast } from "@astryxdesign/core/Toast";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -104,6 +105,13 @@ export function NotesWorkspace({
   const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
   const leaveEditorAlert = useImperativeAlertDialog();
   const isNarrow = useMediaQuery("(max-width: 767px)");
+  const listPanel = useResizable({
+    defaultSize: 272,
+    minSize: 220,
+    maxSize: 400,
+    collapsible: true,
+    autoSaveId: "fibernote-notelist-width",
+  });
   const createNoteMutation = useCreateNoteMutation();
   const isCreateNoteLoading = useDelayedLoading(createNoteMutation.isPending);
   const restoreNoteMutation = useRestoreNoteMutation();
@@ -227,6 +235,10 @@ export function NotesWorkspace({
 
   const selectedTagName =
     tags.find((tag) => tag.id === activeTagId)?.name ?? null;
+  const activeScopeTitle =
+    selectedTagName ??
+    folders.find((folder) => folder.id === activeFolderId)?.name ??
+    "笔记";
 
   // API calls dispatch this instead of hard-reloading the page.
   useEffect(() => {
@@ -793,7 +805,7 @@ export function NotesWorkspace({
     />
   ) : undefined;
 
-  const listPanel = (
+  const listPanelNode = (
     <NotesListPanel
       notes={notes}
       isLoading={isLoading}
@@ -803,7 +815,9 @@ export function NotesWorkspace({
       folders={folders}
       isTrashView={isTrashView}
       selectedTagName={selectedTagName}
+      activeScopeTitle={activeScopeTitle}
       isNarrow={isNarrow}
+      resizable={isNarrow ? undefined : listPanel}
       onSearchChange={setSearch}
       onSelect={openNote}
       onCreate={() => void addNote()}
@@ -842,6 +856,11 @@ export function NotesWorkspace({
           isExpanded={isEditorFrameExpanded}
           canExpand={!isNarrow}
           onBack={isNarrow ? closeNote : undefined}
+          onShowList={
+            !isNarrow && listPanel.isCollapsed
+              ? () => listPanel.expand()
+              : undefined
+          }
           onToggleExpand={toggleEditorExpanded}
           onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
           onExportPdf={exportPdf}
@@ -950,11 +969,22 @@ export function NotesWorkspace({
         }}
       >
         {isNarrow ? (
-          selectedId ? editor : listPanel
+          selectedId ? editor : listPanelNode
         ) : (
           <Layout
             height="fill"
-            start={listPanel}
+            start={
+              <>
+                {listPanelNode}
+                <ResizeHandle
+                  direction="horizontal"
+                  hasDivider
+                  isAlwaysVisible={false}
+                  resizable={listPanel.props}
+                  label="调整笔记列表宽度"
+                />
+              </>
+            }
             content={
               <LayoutContent
                 ref={editorHostRef}
