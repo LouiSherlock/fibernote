@@ -14,6 +14,43 @@
     height: 100%;
   }
 
+  /*
+   * App-wide scrollbars. Firefox gets the thin track and theme color; WebKit
+   * gets an 8px rail with a slim, rounded thumb inset by a transparent border.
+   */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-emphasized) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--color-border-emphasized);
+    background-clip: content-box;
+    border: 1px solid transparent;
+    border-radius: var(--radius-full);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-text-secondary);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--color-text-primary);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   #nprogress .bar {
     background: var(--color-text-accent);
   }

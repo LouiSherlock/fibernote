@@ -91,6 +91,7 @@ export function NotesListPanel({
   const hasSearch = deferredSearch.trim().length > 0;
   const isGroupedSearch = hasSearch && !isTrashView;
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [menuResetKey, setMenuResetKey] = useState(0);
   const [contextNote, setContextNote] = useState<Note | null>(null);
 
   const handleSearchChange = (nextValue: string) => {
@@ -250,7 +251,11 @@ export function NotesListPanel({
         isSelected={note.id === selectedId}
         align="center"
         onClick={isTrashView ? undefined : () => onSelect(note.id)}
-        onContextMenu={() => setContextNote(note)}
+        onContextMenu={() => {
+          setOpenMenuId(null);
+          setMenuResetKey((key) => key + 1);
+          setContextNote(note);
+        }}
         endContent={
           <HStack className="note-row-end" hAlign="end" vAlign="center">
             <HStack
@@ -259,6 +264,7 @@ export function NotesListPanel({
               onClick={(event) => event.stopPropagation()}
             >
               <DropdownMenu
+                key={`${note.id}-${menuResetKey}`}
                 button={{
                   label: `更多笔记操作：${note.title.trim() || "无标题"}`,
                   size: "sm",
