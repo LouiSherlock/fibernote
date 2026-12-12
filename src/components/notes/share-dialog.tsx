@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import {
   DateTimeInput,
   type ISODateTimeString,
 } from "@astryxdesign/core/DateTimeInput";
+import { Divider } from "@astryxdesign/core/Divider";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
 import {
@@ -15,12 +17,13 @@ import {
   SegmentedControlItem,
 } from "@astryxdesign/core/SegmentedControl";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Link2 } from "lucide-react";
+import { Check, Copy, Link2 } from "lucide-react";
 import { AdaptiveDialog } from "@/components/common/adaptive-dialog";
 import {
   getShareSettings,
@@ -96,9 +99,35 @@ export function ShareDialog({
     noteId: string;
     value: string;
   } | null>(null);
+  const [customTokenModeChoice, setCustomTokenModeChoice] = useState<{
+    noteId: string;
+    enabled: boolean;
+  } | null>(null);
   const [password, setPassword] = useState("");
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
   const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  function handleOpenChange(open: boolean) {
+    if (!open) {
+      if (hasDraftChanges) {
+        setCustomTokenChoice(null);
+        setCustomTokenModeChoice(null);
+      }
+      setModeChoice(null);
+      setPassword("");
+      setError(null);
+      setCopied(false);
+    }
+    onOpenChange(open);
+  }
+
   const settingsQuery = useQuery({
     queryKey: shareSettingsKey(noteId),
     queryFn: () => getShareSettings(noteId),
@@ -112,11 +141,28 @@ export function ShareDialog({
     "off";
   const tokenValue =
     (customTokenChoice?.noteId === noteId ? customTokenChoice.value : null) ??
-    settings?.token ??
     "";
   const trimmedToken = tokenValue.trim();
+  const isCustomTokenEnabled =
+    customTokenModeChoice?.noteId === noteId
+      ? customTokenModeChoice.enabled
+      : false;
+  const customTokenInput =
+    customTokenModeChoice?.noteId === noteId
+      ? isCustomTokenEnabled
+        ? trimmedToken
+        : ""
+      : undefined;
   const isCustomTokenInvalid =
-    trimmedToken.length > 0 && !isValidCustomShareToken(trimmedToken);
+    isCustomTokenEnabled && !isValidCustomShareToken(trimmedToken);
+  const hasDraftChanges = Boolean(
+    settings &&
+      (mode !== settings.mode ||
+        (customTokenModeChoice?.noteId === noteId &&
+          (!customTokenModeChoice.enabled ||
+            trimmedToken !== (settings.token ?? ""))) ||
+        password.trim().length > 0),
+  );
 
   const saveMutation = useMutation({
     mutationFn: (input: ShareExpiryInput | null) => {
@@ -130,19 +176,31 @@ export function ShareDialog({
           mode,
           ...(password.trim() ? { password } : {}),
           expiry,
-          customToken: trimmedToken,
+          ...(customTokenInput !== undefined
+            ? { customToken: customTokenInput }
+            : {}),
         });
       }
       return saveShareSettingsRequest(noteId, {
         mode,
         expiry,
-        customToken: trimmedToken,
+        ...(customTokenInput !== undefined
+          ? { customToken: customTokenInput }
+          : {}),
       });
     },
     onSuccess: (data) => {
       queryClient.setQueryData(shareSettingsKey(noteId), data);
       setModeChoice(null);
-      setCustomTokenChoice(null);
+      setCustomTokenChoice(
+        customTokenInput
+          ? { noteId, value: data.token ?? customTokenInput }
+          : null,
+      );
+      setCustomTokenModeChoice(
+        customTokenInput ? { noteId, enabled: true } : null,
+      );
+      setCustomTokenModeChoice(null);
       setPassword("");
       setError(null);
       toast({
@@ -155,7 +213,11 @@ export function ShareDialog({
   async function saveShareSettings() {
     if (!canManage) return;
     if (mode !== "off" && isCustomTokenInvalid) {
-      setError(SHARE_ERROR_MESSAGES.invalid_custom_token);
+      setError(
+        isCustomTokenEnabled && !trimmedToken
+          ? "请填写自定义链接后缀，或关闭开关使用自动生成的后缀。"
+          : SHARE_ERROR_MESSAGES.invalid_custom_token,
+      );
       return;
     }
     if (
@@ -197,6 +259,7 @@ export function ShareDialog({
     if (!settings?.shareUrl) return;
     try {
       await navigator.clipboard.writeText(settings.shareUrl);
+      setCopied(true);
       toast({ body: "分享链接已复制。" });
     } catch {
       toast({ body: "复制失败，请手动选择链接。", type: "error" });
@@ -205,6 +268,15 @@ export function ShareDialog({
 
   const presetPreview =
     expiryChoice === "custom" ? null : resolveShareExpiry({ preset: expiryChoice });
+
+  const primaryActionLabel =
+    mode === "off"
+      ? "关闭链接分享"
+      : settings?.mode === "off"
+        ? "生成分享链接"
+        : settings?.isExpired
+          ? "重新激活链接"
+          : "保存并更新链接";
 
   const body = (
     <VStack gap={5}>
@@ -237,136 +309,38 @@ export function ShareDialog({
           }
         />
       ) : canManage ? (
-        <VStack gap={3}>
-          <Text type="label">链接分享</Text>
-          <SegmentedControl
-            label="链接分享范围"
-            value={mode}
-            onChange={(next) => {
-              setModeChoice({ noteId, mode: next as ShareMode });
-              setError(null);
-            }}
-            size="sm"
-          >
-            <SegmentedControlItem value="off" label="关闭" />
-            <SegmentedControlItem value="public" label="公开" />
-            <SegmentedControlItem value="password" label="密码" />
-          </SegmentedControl>
-          <Text type="supporting" size="sm">
-            {mode === "off"
-              ? "只有你自己可以访问。"
-              : mode === "public"
-                ? "任何拿到链接的人都可以只读查看。"
-                : "拿到链接的人需要输入密码才能查看。"}
-          </Text>
-
-          {mode !== "off" ? (
-            <VStack gap={3}>
-              <TextInput
-                label="自定义链接后缀"
-                isOptional
-                value={tokenValue}
-                onChange={(next) => {
-                  setCustomTokenChoice({ noteId, value: next });
-                  setError(null);
-                }}
-                placeholder="例如 my-note（留空将自动生成）"
-                hasClear
-                autoCapitalize="none"
-                hasAutoCorrect={false}
-                hasSpellCheck={false}
-                description="支持 3–64 位字母、数字、连字符 (-) 和下划线 (_)。"
-                status={
-                  isCustomTokenInvalid
-                    ? {
-                        type: "error",
-                        message: "仅支持 3–64 位字母、数字、- 和 _",
-                      }
-                    : undefined
-                }
-              />
-              {trimmedToken &&
-              !isCustomTokenInvalid &&
-              trimmedToken !== settings?.token &&
-              typeof window !== "undefined" ? (
-                <Text type="supporting" size="sm" wordBreak="break-all">
-                  {`链接预览：${window.location.origin}/share/${trimmedToken}`}
-                </Text>
-              ) : null}
-
-              <Text type="label">链接有效期</Text>
-              <SegmentedControl
-                label="链接有效期"
-                value={expiryChoice}
-                onChange={(next) =>
-                  setExpiryChoice(next as ExpiryChoice)
-                }
-                size="sm"
-              >
-                {EXPIRY_OPTIONS.map((option) => (
-                  <SegmentedControlItem
-                    key={option.value}
-                    value={option.value}
-                    label={option.label}
-                  />
-                ))}
-              </SegmentedControl>
-              {expiryChoice === "custom" ? (
-                <DateTimeInput
-                  label="过期时间"
-                  value={customExpiry as ISODateTimeString}
-                  onChange={(next) => setCustomExpiry(next ?? "")}
-                  min={toLocalDateTimeInput(new Date())}
-                  hasSeconds
-                  placeholder="选择日期"
-                  timePlaceholder="选择时间"
-                  presentation="bottom-sheet"
-                  description="精确到秒，按你当前所在时区计算。"
-                />
-              ) : presetPreview ? (
-                <HStack gap={1} vAlign="center" wrap="wrap">
-                  <Text type="supporting" size="sm">
-                    生成后链接将在
-                  </Text>
-                  <Timestamp
-                    value={presetPreview.getTime()}
-                    format="date_time"
-                    type="supporting"
-                    size="sm"
-                  />
-                  <Text type="supporting" size="sm">
-                    失效
-                  </Text>
-                </HStack>
-              ) : null}
-            </VStack>
-          ) : null}
-
-          {mode === "password" ? (
-            <TextInput
-              label="分享密码"
-              type="password"
-              value={password}
-              onChange={setPassword}
-              placeholder={
-                settings?.hasPassword
-                  ? "输入新密码以替换旧密码"
-                  : "至少 4 个字符"
-              }
-            />
-          ) : null}
-
-          {settings?.isExpired && settings.mode !== "off" ? (
-            <Banner
-              status="warning"
-              title="链接已过期"
-              description="生成新链接并设置有效期后，分享会重新生效。"
-            />
-          ) : null}
-
+        <VStack gap={4}>
           {settings?.shareUrl ? (
-            <VStack gap={1}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
+            <>
+              <VStack gap={2}>
+                <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+                  <HStack gap={2} vAlign="center">
+                    <Text type="label">当前分享链接</Text>
+                    <Badge
+                      variant={
+                        settings.isExpired
+                          ? "warning"
+                          : settings.mode === "password"
+                            ? "info"
+                            : "success"
+                      }
+                      label={
+                        settings.isExpired
+                          ? "已过期"
+                          : settings.mode === "password"
+                            ? "密码保护"
+                            : "公开生效中"
+                      }
+                    />
+                  </HStack>
+                  <Button
+                    label={copied ? "已复制" : "复制链接"}
+                    variant="secondary"
+                    size="sm"
+                    icon={<Icon icon={copied ? Check : Copy} size="sm" />}
+                    onClick={() => void copyLink()}
+                  />
+                </HStack>
                 <Text
                   type="supporting"
                   size="sm"
@@ -375,27 +349,193 @@ export function ShareDialog({
                 >
                   {settings.shareUrl}
                 </Text>
-                <Button
-                  label="复制链接"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void copyLink()}
-                />
-              </HStack>
-              {settings.expiresAt ? (
-                <HStack gap={1} vAlign="center" wrap="wrap">
+                {settings.expiresAt ? (
+                  <HStack gap={1} vAlign="center" wrap="wrap">
+                    <Text type="supporting" size="sm">
+                      {settings.isExpired ? "已于" : "有效期至"}
+                    </Text>
+                    <Timestamp
+                      value={settings.expiresAt}
+                      format="date_time"
+                      type="supporting"
+                      size="sm"
+                    />
+                    {settings.isExpired ? (
+                      <Text type="supporting" size="sm">
+                        失效
+                      </Text>
+                    ) : null}
+                  </HStack>
+                ) : null}
+                {hasDraftChanges ? (
                   <Text type="supporting" size="sm">
-                    当前有效期至
+                    下方设置已修改，保存后将更新生效链接。
                   </Text>
-                  <Timestamp
-                    value={settings.expiresAt}
-                    format="date_time"
-                    type="supporting"
-                    size="sm"
+                ) : null}
+              </VStack>
+              <Divider />
+            </>
+          ) : null}
+
+          <VStack gap={2}>
+            <Text type="label">访问权限</Text>
+            <SegmentedControl
+              label="访问权限"
+              value={mode}
+              onChange={(next) => {
+                setModeChoice({ noteId, mode: next as ShareMode });
+                setError(null);
+              }}
+              size="sm"
+            >
+              <SegmentedControlItem value="off" label="关闭" />
+              <SegmentedControlItem value="public" label="公开" />
+              <SegmentedControlItem value="password" label="密码" />
+            </SegmentedControl>
+            <Text type="supporting" size="sm">
+              {mode === "off"
+                ? settings?.mode !== "off"
+                  ? "保存后将立即关闭分享，现有链接会即刻失效。"
+                  : "只有你自己可以访问这篇笔记。"
+                : mode === "public"
+                  ? "任何拿到链接的人都可以只读查看。"
+                  : "访客需要输入你设置的密码才能查看内容。"}
+            </Text>
+
+            {mode === "password" ? (
+              <TextInput
+                label="分享密码"
+                type="password"
+                value={password}
+                onChange={(next) => {
+                  setPassword(next);
+                  if (error) setError(null);
+                }}
+                onEnter={() => void saveShareSettings()}
+                placeholder={
+                  settings?.hasPassword
+                    ? "输入新密码以替换旧密码"
+                    : "至少 4 个字符"
+                }
+                description={
+                  settings?.hasPassword
+                    ? "已设置密码：留空将沿用当前密码，输入新密码可替换。"
+                    : "至少 4 个字符，设置后访问时需输入此密码。"
+                }
+              />
+            ) : null}
+          </VStack>
+
+          {mode !== "off" ? (
+            <>
+              <Divider />
+              <VStack gap={2}>
+                <Text type="label">链接有效期</Text>
+                <SegmentedControl
+                  label="链接有效期"
+                  value={expiryChoice}
+                  onChange={(next) => {
+                    setExpiryChoice(next as ExpiryChoice);
+                    if (error) setError(null);
+                  }}
+                  size="sm"
+                >
+                  {EXPIRY_OPTIONS.map((option) => (
+                    <SegmentedControlItem
+                      key={option.value}
+                      value={option.value}
+                      label={option.label}
+                    />
+                  ))}
+                </SegmentedControl>
+                {expiryChoice === "custom" ? (
+                  <DateTimeInput
+                    label="过期时间"
+                    value={customExpiry as ISODateTimeString}
+                    onChange={(next) => {
+                      setCustomExpiry(next ?? "");
+                      if (error) setError(null);
+                    }}
+                    min={toLocalDateTimeInput(new Date())}
+                    hasSeconds
+                    placeholder="选择日期"
+                    timePlaceholder="选择时间"
+                    presentation="bottom-sheet"
+                    description="精确到秒，按你当前所在时区计算。"
                   />
-                </HStack>
-              ) : null}
-            </VStack>
+                ) : presetPreview ? (
+                  <HStack gap={1} vAlign="center" wrap="wrap">
+                    <Text type="supporting" size="sm">
+                      保存后链接将在
+                    </Text>
+                    <Timestamp
+                      value={presetPreview.getTime()}
+                      format="date_time"
+                      type="supporting"
+                      size="sm"
+                    />
+                    <Text type="supporting" size="sm">
+                      失效
+                    </Text>
+                  </HStack>
+                ) : null}
+              </VStack>
+
+              <Divider />
+              <VStack gap={2}>
+                <Switch
+                  label="自定义链接后缀"
+                  value={isCustomTokenEnabled}
+                  labelPosition="start"
+                  labelSpacing="spread"
+                  width="100%"
+                  onChange={(enabled) => {
+                    setCustomTokenModeChoice({ noteId, enabled });
+                    setCustomTokenChoice({ noteId, value: "" });
+                    setError(null);
+                  }}
+                  description={
+                    isCustomTokenEnabled
+                      ? "已开启：填写专属后缀；关闭后将使用自动生成的后缀。"
+                      : "关闭时使用自动生成的后缀；开启后可设置专属链接。"
+                  }
+                />
+                {isCustomTokenEnabled ? (
+                  <>
+                    <TextInput
+                      label="链接后缀"
+                      value={tokenValue}
+                      onChange={(next) => {
+                        setCustomTokenChoice({ noteId, value: next });
+                        setError(null);
+                      }}
+                      onEnter={() => void saveShareSettings()}
+                      placeholder="例如 my-note"
+                      hasClear
+                      autoCapitalize="none"
+                      hasAutoCorrect={false}
+                      hasSpellCheck={false}
+                      description="3–64 位字母、数字、连字符 (-) 或下划线 (_)。"
+                      status={
+                        isCustomTokenInvalid && trimmedToken
+                          ? {
+                              type: "error",
+                              message: "仅支持 3–64 位字母、数字、- 和 _",
+                            }
+                          : undefined
+                      }
+                    />
+                    {trimmedToken &&
+                    !isCustomTokenInvalid &&
+                    typeof window !== "undefined" ? (
+                      <Text type="supporting" size="sm" wordBreak="break-all">
+                        {`链接预览：${window.location.origin}/share/${trimmedToken}`}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : null}
+              </VStack>
+            </>
           ) : null}
         </VStack>
       ) : (
@@ -413,14 +553,14 @@ export function ShareDialog({
       <Button
         label="关闭"
         variant="ghost"
-        onClick={() => onOpenChange(false)}
+        onClick={() => handleOpenChange(false)}
       />
       {canManage &&
       settings &&
       (mode !== "off" || settings.mode !== "off") ? (
         <Button
-          label={mode === "off" ? "关闭链接分享" : "生成链接"}
-          variant="primary"
+          label={primaryActionLabel}
+          variant={mode === "off" ? "destructive" : "primary"}
           size="sm"
           icon={<Icon icon={Link2} size="sm" />}
           isLoading={saveMutation.isPending}
@@ -433,7 +573,7 @@ export function ShareDialog({
   return (
     <AdaptiveDialog
       isOpen={isOpen}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       title="分享"
       purpose="required"
       width={560}

@@ -124,7 +124,16 @@ export function SharedNoteView({ token }: { token: string }) {
             label="分享密码"
             type="password"
             value={password}
-            onChange={setPassword}
+            hasAutoFocus
+            onChange={(next) => {
+              setPassword(next);
+              if (error) setError(null);
+            }}
+            onEnter={() => {
+              if (!password || unlockMutation.isPending) return;
+              setError(null);
+              unlockMutation.mutate(password);
+            }}
             placeholder="输入分享密码"
           />
           <Button
