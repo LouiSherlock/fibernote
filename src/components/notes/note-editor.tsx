@@ -11,6 +11,7 @@ import {
   Code2,
   Copy,
   Download,
+  FileDown,
   Heading1,
   Italic,
   Link2,
@@ -219,6 +220,7 @@ interface NoteEditorProps {
   onBack?: () => void;
   onToggleExpand: () => void;
   onCreateTag: () => void;
+  onExportPdf: (note: Pick<Note, "title" | "content">) => Promise<void>;
 }
 
 export function NoteEditor({
@@ -231,6 +233,7 @@ export function NoteEditor({
   onBack,
   onToggleExpand,
   onCreateTag,
+  onExportPdf,
 }: NoteEditorProps) {
   const note = useNoteDetail(id);
   const tags = useTags();
@@ -422,6 +425,15 @@ export function NoteEditor({
     }
   }
 
+  async function exportPdf() {
+    try {
+      await onExportPdf({ title: value.title, content: value.content });
+      toast({ body: "已导出 PDF 文件。" });
+    } catch {
+      toast({ body: "导出 PDF 失败，请重试。", type: "error" });
+    }
+  }
+
   function runHistoryCommand(command: "undo" | "redo") {
     const view = editorViewRef.current;
     if (!view) return;
@@ -490,6 +502,11 @@ export function NoteEditor({
           label: "导出 Markdown",
           icon: Download,
           onClick: exportMarkdown,
+        },
+        {
+          label: "导出 PDF",
+          icon: FileDown,
+          onClick: () => void exportPdf(),
         },
         ...(isOwner
           ? [

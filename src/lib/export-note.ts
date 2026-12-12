@@ -1,6 +1,6 @@
 import type { Note } from "@/lib/workspace-types";
 
-function safeFileName(title: string) {
+export function noteExportFileName(title: string) {
   const value = title
     .trim()
     .replace(/[\\/:*?"<>|]/g, " ")
@@ -26,7 +26,7 @@ export function exportNoteAsMarkdown(
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${safeFileName(note.title)}.md`;
+  anchor.download = `${noteExportFileName(note.title)}.md`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

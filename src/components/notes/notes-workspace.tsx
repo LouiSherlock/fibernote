@@ -42,12 +42,21 @@ import {
   patchNote,
   prefetchNote,
 } from "@/lib/workspace-query";
-import type { Folder, NoteListItem as Note, Tag } from "@/lib/workspace-types";
+import type {
+  Folder,
+  Note as FullNote,
+  NoteListItem as Note,
+  Tag,
+} from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
 import { FolderDialog } from "./folder-dialog";
 import { MarkdownImportDialog } from "./markdown-import-dialog";
 import { NoteEditor } from "./note-editor";
+import {
+  NotePdfExporter,
+  type NotePdfExporterHandle,
+} from "./note-pdf-exporter";
 import { NoteRenameDialog } from "./note-rename-dialog";
 import { NotesListPanel } from "./notes-list-panel";
 import { ShareDialog } from "./share-dialog";
@@ -92,6 +101,7 @@ export function NotesWorkspace({
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
+  const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
   const leaveEditorAlert = useImperativeAlertDialog();
   const isNarrow = useMediaQuery("(max-width: 767px)");
   const createNoteMutation = useCreateNoteMutation();
@@ -649,6 +659,22 @@ export function NotesWorkspace({
     }
   }
 
+  async function exportNotePdf(note: Note) {
+    try {
+      const fullNote = await fetchNote(note.id);
+      await exportPdf(fullNote);
+      toast({ body: "已导出 PDF 文件。" });
+    } catch {
+      toast({ body: "导出 PDF 失败，请重试。", type: "error" });
+    }
+  }
+
+  async function exportPdf(note: Pick<FullNote, "title" | "content">) {
+    const exporter = notePdfExporterRef.current;
+    if (!exporter) throw new Error("PDF exporter is not available.");
+    await exporter.exportNote(note);
+  }
+
   async function confirmDeleteNote() {
     if (!noteToDelete) return;
     try {
@@ -788,6 +814,7 @@ export function NotesWorkspace({
       isImporting={isImporting}
       onClearFilter={clearFilterAndSearch}
       onExport={exportNote}
+      onExportPdf={(note) => void exportNotePdf(note)}
       onDelete={(note) => setNoteToDelete(note)}
       onMoveNote={(note, folderId) =>
         void handleMoveNote(note, folderId)
@@ -817,6 +844,7 @@ export function NotesWorkspace({
           onBack={isNarrow ? closeNote : undefined}
           onToggleExpand={toggleEditorExpanded}
           onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
+          onExportPdf={exportPdf}
         />
       </div>
     </div>
@@ -953,8 +981,11 @@ export function NotesWorkspace({
         onEmptyTrash={() => setIsEmptyTrashOpen(true)}
         onRestore={(note) => void restoreTrashedNote(note)}
         onExport={(note) => void exportNote(note)}
+        onExportPdf={(note) => void exportNotePdf(note)}
         onPermanentlyDelete={setNoteToPurge}
       />
+
+      <NotePdfExporter ref={notePdfExporterRef} />
 
       {leaveEditorAlert.element}
 

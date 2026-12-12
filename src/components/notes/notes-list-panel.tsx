@@ -46,6 +46,7 @@ interface NotesListPanelProps {
   isImporting?: boolean;
   onClearFilter: () => void;
   onExport: (note: Note) => void;
+  onExportPdf: (note: Note) => void;
   onDelete: (note: Note) => void;
   onMoveNote: (note: Note, folderId: string) => void;
   onRestore: (note: Note) => void;
@@ -73,6 +74,7 @@ export function NotesListPanel({
   isImporting = false,
   onClearFilter,
   onExport,
+  onExportPdf,
   onDelete,
   onMoveNote,
   onRestore,
@@ -157,6 +159,10 @@ export function NotesListPanel({
             label: "导出 Markdown",
             onClick: () => onExport(contextNote),
           },
+          {
+            label: "导出 PDF",
+            onClick: () => onExportPdf(contextNote),
+          },
         ]
       : [
           ...(contextNote.accessRole === "owner"
@@ -191,6 +197,10 @@ export function NotesListPanel({
           {
             label: "导出 Markdown",
             onClick: () => onExport(contextNote),
+          },
+          {
+            label: "导出 PDF",
+            onClick: () => onExportPdf(contextNote),
           },
           ...(contextNote.accessRole === "owner"
             ? [
@@ -290,6 +300,10 @@ export function NotesListPanel({
                   {
                     label: "导出 Markdown",
                     onClick: () => onExport(note),
+                  },
+                  {
+                    label: "导出 PDF",
+                    onClick: () => onExportPdf(note),
                   },
                   ...(isOwnerNote
                     ? [

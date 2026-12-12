@@ -29,6 +29,7 @@ interface TrashBinSheetProps {
   onEmptyTrash: () => void;
   onRestore: (note: NoteListItem) => void;
   onExport: (note: NoteListItem) => void;
+  onExportPdf: (note: NoteListItem) => void;
   onPermanentlyDelete: (note: NoteListItem) => void;
 }
 
@@ -44,6 +45,7 @@ export function TrashBinSheet({
   onEmptyTrash,
   onRestore,
   onExport,
+  onExportPdf,
   onPermanentlyDelete,
 }: TrashBinSheetProps) {
   const [inputValue, setInputValue] = useState(search);
@@ -168,6 +170,10 @@ export function TrashBinSheet({
                         {
                           label: "导出 Markdown",
                           onClick: () => onExport(note),
+                        },
+                        {
+                          label: "导出 PDF",
+                          onClick: () => onExportPdf(note),
                         },
                         { type: "divider" },
                         {
