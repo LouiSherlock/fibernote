@@ -230,7 +230,7 @@ export function NotesListPanel({
         className="note-row"
         data-menu-open={openMenuId === note.id ? "true" : "false"}
         label={note.title.trim() || "无标题"}
-        startContent={<Icon icon={FileText} size="sm" color="secondary" />}
+        startContent={<Icon icon={FileText} size="lg" color="secondary" />}
         description={
           <HStack gap={1} vAlign="center">
             {!isOwnerNote && (
@@ -248,7 +248,7 @@ export function NotesListPanel({
           </HStack>
         }
         isSelected={note.id === selectedId}
-        align="start"
+        align="center"
         onClick={isTrashView ? undefined : () => onSelect(note.id)}
         onContextMenu={() => setContextNote(note)}
         endContent={

@@ -670,44 +670,46 @@ export function NoteEditor({
 
       <VStack className="min-h-0 flex-1" height="100%" gap={0}>
         {isPreview || !canEdit ? null : (
-          <VStack paddingInline={isNarrow ? 3 : 5}>
-            <Toolbar
-              label="Markdown 编辑工具栏"
-              size="sm"
-              gap={1}
-              dividers={["bottom"]}
-              startContent={
-                <HStack gap={1} wrap="wrap">
-                  <IconButton
-                    label="撤销"
-                    tooltip="撤销 (Ctrl+Z)"
-                    icon={<Icon icon={Undo2} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => runHistoryCommand("undo")}
-                  />
-                  <IconButton
-                    label="重做"
-                    tooltip="重做 (Ctrl+Shift+Z)"
-                    icon={<Icon icon={Redo2} color="inherit" />}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => runHistoryCommand("redo")}
-                  />
-                  {TOOLBAR_SNIPPETS.map((snippet) => (
+          <VStack paddingInline={isNarrow ? 4 : 6}>
+            <VStack className="mx-auto" width="100%" maxWidth={1024}>
+              <Toolbar
+                label="Markdown 编辑工具栏"
+                size="sm"
+                gap={1}
+                dividers={["bottom"]}
+                startContent={
+                  <HStack gap={1} wrap="wrap">
                     <IconButton
-                      key={snippet.label}
-                      label={snippet.label}
-                      tooltip={snippet.label}
-                      icon={<Icon icon={snippet.icon} color="inherit" />}
+                      label="撤销"
+                      tooltip="撤销 (Ctrl+Z)"
+                      icon={<Icon icon={Undo2} color="inherit" />}
                       variant="ghost"
                       size="sm"
-                      onClick={() => insertSnippet(snippet)}
+                      onClick={() => runHistoryCommand("undo")}
                     />
-                  ))}
-                </HStack>
-              }
-            />
+                    <IconButton
+                      label="重做"
+                      tooltip="重做 (Ctrl+Shift+Z)"
+                      icon={<Icon icon={Redo2} color="inherit" />}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => runHistoryCommand("redo")}
+                    />
+                    {TOOLBAR_SNIPPETS.map((snippet) => (
+                      <IconButton
+                        key={snippet.label}
+                        label={snippet.label}
+                        tooltip={snippet.label}
+                        icon={<Icon icon={snippet.icon} color="inherit" />}
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => insertSnippet(snippet)}
+                      />
+                    ))}
+                  </HStack>
+                }
+              />
+            </VStack>
           </VStack>
         )}
 

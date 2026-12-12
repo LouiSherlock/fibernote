@@ -142,7 +142,6 @@ export function NotesWorkspace({
     folder: null,
   });
   const [isTrashSheetOpen, setIsTrashSheetOpen] = useState(false);
-  const [trashSearch, setTrashSearch] = useState("");
   const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [newNoteId, setNewNoteId] = useState<string | null>(null);
@@ -229,8 +228,7 @@ export function NotesWorkspace({
   const {
     notes: trashedNotes,
     isLoading: isTrashLoading,
-    isSearching: isTrashSearching,
-  } = useNotesQuery(trashSearch, null, null, true, isTrashSheetOpen);
+  } = useNotesQuery("", null, null, true, isTrashSheetOpen);
   const stats = useNoteStats();
 
   const selectedTagName =
@@ -1008,14 +1006,9 @@ export function NotesWorkspace({
         onOpenChange={setIsTrashSheetOpen}
         notes={trashedNotes}
         isLoading={isTrashLoading}
-        isSearching={isTrashSearching}
-        search={trashSearch}
-        onSearchChange={setTrashSearch}
         isEmptying={emptyTrashMutation.isPending}
         onEmptyTrash={() => setIsEmptyTrashOpen(true)}
         onRestore={(note) => void restoreTrashedNote(note)}
-        onExport={(note) => void exportNote(note)}
-        onExportPdf={(note) => void exportNotePdf(note)}
         onPermanentlyDelete={setNoteToPurge}
       />
 

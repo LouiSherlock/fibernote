@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useDeferredValue, useState } from "react";
+import { useDeferredValue } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
@@ -11,7 +11,6 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import { FileText } from "lucide-react";
@@ -22,14 +21,9 @@ interface TrashBinSheetProps {
   onOpenChange: (isOpen: boolean) => void;
   notes: NoteListItem[];
   isLoading: boolean;
-  isSearching?: boolean;
-  search: string;
-  onSearchChange: (search: string) => void;
   isEmptying: boolean;
   onEmptyTrash: () => void;
   onRestore: (note: NoteListItem) => void;
-  onExport: (note: NoteListItem) => void;
-  onExportPdf: (note: NoteListItem) => void;
   onPermanentlyDelete: (note: NoteListItem) => void;
 }
 
@@ -38,33 +32,12 @@ export function TrashBinSheet({
   onOpenChange,
   notes,
   isLoading,
-  isSearching = false,
-  search,
-  onSearchChange,
   isEmptying,
   onEmptyTrash,
   onRestore,
-  onExport,
-  onExportPdf,
   onPermanentlyDelete,
 }: TrashBinSheetProps) {
-  const [inputValue, setInputValue] = useState(search);
-  const [prevSearch, setPrevSearch] = useState(search);
-  if (search !== prevSearch) {
-    setPrevSearch(search);
-    setInputValue(search);
-  }
-
-  const deferredSearch = useDeferredValue(search);
   const deferredNotes = useDeferredValue(notes);
-  const hasSearch = deferredSearch.trim().length > 0;
-
-  const handleSearchChange = (nextValue: string) => {
-    setInputValue(nextValue);
-    startTransition(() => {
-      onSearchChange(nextValue);
-    });
-  };
 
   return (
     <BottomSheet
@@ -94,19 +67,6 @@ export function TrashBinSheet({
           )}
         </HStack>
 
-        <TextInput
-          label="搜索回收站"
-          isLabelHidden
-          type="search"
-          enterKeyHint="search"
-          value={inputValue}
-          onChange={handleSearchChange}
-          placeholder="搜索标题或正文"
-          startIcon="search"
-          hasClear
-          isLoading={isSearching}
-        />
-
         {isLoading ? (
           <VStack gap={2}>
             <Skeleton height={48} radius={2} />
@@ -117,22 +77,8 @@ export function TrashBinSheet({
           <EmptyState
             isCompact
             headingLevel={3}
-            title={hasSearch ? "没有找到相关笔记" : "回收站是空的"}
-            description={
-              hasSearch
-                ? "换个关键词试试，或清空搜索查看全部笔记。"
-                : "删除的笔记会暂存在这里，你可以恢复或永久删除。"
-            }
-            actions={
-              hasSearch ? (
-                <Button
-                  label="清空搜索"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => handleSearchChange("")}
-                />
-              ) : undefined
-            }
+            title="回收站是空的"
+            description="删除的笔记会暂存在这里，你可以恢复或永久删除。"
           />
         ) : (
           <List density="compact">
@@ -166,14 +112,6 @@ export function TrashBinSheet({
                         {
                           label: "恢复笔记",
                           onClick: () => onRestore(note),
-                        },
-                        {
-                          label: "导出 Markdown",
-                          onClick: () => onExport(note),
-                        },
-                        {
-                          label: "导出 PDF",
-                          onClick: () => onExportPdf(note),
                         },
                         { type: "divider" },
                         {
