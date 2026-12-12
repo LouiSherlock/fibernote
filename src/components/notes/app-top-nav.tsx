@@ -35,7 +35,7 @@ export function AppTopNav({
   return (
     <TopNav
       label="云笺主导航"
-      heading={<TopNavHeading heading="云笺" subheading="个人知识空间" />}
+      heading={<TopNavHeading heading="云笺" subheading="" />}
       endContent={
         <HStack gap={2} vAlign="center">
           <IconButton

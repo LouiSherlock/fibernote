@@ -28,7 +28,7 @@ describe("authFormSchema", () => {
     if (!result.success) {
       const fields = result.error.flatten().fieldErrors;
       expect(fields.email).toContain("请输入有效的邮箱地址。");
-      expect(fields.password).toContain("密码至少需要 8 个字符。");
+      expect(fields.password).toContain("请输入密码。");
     }
   });
 

@@ -9,6 +9,8 @@ import { EditorView } from "@codemirror/view";
 import {
   Bold,
   Code2,
+  Copy,
+  Download,
   Heading1,
   Italic,
   Link2,
@@ -16,11 +18,16 @@ import {
   ListOrdered,
   Maximize2,
   Minimize2,
+  Plus,
   Quote,
   Redo2,
+  Share2,
   Sigma,
   SquareRadical,
   Strikethrough,
+  Tag as TagIcon,
+  Tags,
+  Trash2,
   Undo2,
   Workflow,
 } from "lucide-react";
@@ -476,16 +483,19 @@ export function NoteEditor({
       items={[
         {
           label: "复制 Markdown",
+          icon: Copy,
           onClick: () => void copyMarkdown(),
         },
         {
           label: "导出 Markdown",
+          icon: Download,
           onClick: exportMarkdown,
         },
         ...(isOwner
           ? [
               {
                 label: "标记标签",
+                icon: Tags,
                 items:
                   tags.length > 0
                     ? [
@@ -494,22 +504,27 @@ export function NoteEditor({
                           label: tag.name,
                           icon: value.tagIds.includes(tag.id) ? (
                             <Icon icon="check" color="accent" size="sm" />
-                          ) : undefined,
+                          ) : (
+                            <Icon icon={TagIcon} color="secondary" size="sm" />
+                          ),
                           onClick: () => toggleTag(tag),
                         })),
                         { type: "divider" as const },
                         {
-                          label: "新建标签…",
+                          label: "新建标签",
+                          icon: Plus,
                           onClick: onCreateTag,
                         },
                       ]
                     : [
                         {
                           label: "还没有标签",
+                          icon: TagIcon,
                           isDisabled: true,
                         },
                         {
-                          label: "新建标签…",
+                          label: "新建标签",
+                          icon: Plus,
                           onClick: onCreateTag,
                         },
                       ],
@@ -518,6 +533,7 @@ export function NoteEditor({
           : []),
         {
           label: "分享",
+          icon: Share2,
           onClick: () => setIsShareOpen(true),
         },
         ...(isOwner
@@ -525,6 +541,7 @@ export function NoteEditor({
               { type: "divider" as const },
               {
                 label: "删除笔记",
+                icon: Trash2,
                 variant: "destructive" as const,
                 onClick: () => setIsDeleteOpen(true),
               },

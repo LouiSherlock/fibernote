@@ -40,7 +40,7 @@ export function localizeAuthError(
     normalized.includes("password is too short") ||
     normalized.includes("password too short")
   ) {
-    return "密码至少需要 8 个字符。";
+    return "请输入密码。";
   }
 
   if (

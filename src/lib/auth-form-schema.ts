@@ -5,7 +5,7 @@ export const authFormSchema = z
     mode: z.enum(["login", "register"]),
     name: z.string().trim(),
     email: z.string().trim().email("请输入有效的邮箱地址。"),
-    password: z.string().min(8, "密码至少需要 8 个字符。"),
+    password: z.string().min(8, "请输入密码。"),
   })
   .superRefine(({ mode, name }, context) => {
     if (mode === "register" && name.length < 2) {
