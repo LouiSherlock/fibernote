@@ -32,6 +32,7 @@ import {
   type ShareExpiryInput,
   type ShareMode,
   type SharePreset,
+  type ShareSettings,
 } from "@/lib/share-query";
 import {
   resolveShareExpiry,
@@ -144,8 +145,8 @@ export function ShareDialog({
   const settings = settingsQuery.data ?? null;
   const mode =
     (modeChoice?.noteId === noteId ? modeChoice.mode : null) ??
-    settings?.mode ??
-    "off";
+    (settings?.mode === "off" ? "public" : settings?.mode) ??
+    "public";
   const tokenValue =
     (customTokenChoice?.noteId === noteId ? customTokenChoice.value : null) ??
     "";
@@ -177,11 +178,27 @@ export function ShareDialog({
       ? sharePasswordUrl(settings.shareUrl, settings.password)
       : null;
 
+  function applySavedSettings(data: ShareSettings) {
+    queryClient.setQueryData(shareSettingsKey(noteId), data);
+    setModeChoice(null);
+    setCustomTokenChoice(
+      customTokenInput
+        ? { noteId, value: data.token ?? customTokenInput }
+        : null,
+    );
+    setCustomTokenModeChoice(
+      customTokenInput ? { noteId, enabled: true } : null,
+    );
+    setCustomTokenModeChoice(null);
+    setPassword("");
+    setError(null);
+    toast({
+      body: data.mode === "off" ? "链接分享已关闭。" : "分享链接已生成。",
+    });
+  }
+
   const saveMutation = useMutation({
     mutationFn: (input: ShareExpiryInput | null) => {
-      if (mode === "off") {
-        return saveShareSettingsRequest(noteId, { mode: "off" });
-      }
       const expiry = input;
       if (!expiry) throw new Error("请选择分享有效期。");
       if (mode === "password") {
@@ -202,25 +219,12 @@ export function ShareDialog({
           : {}),
       });
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(shareSettingsKey(noteId), data);
-      setModeChoice(null);
-      setCustomTokenChoice(
-        customTokenInput
-          ? { noteId, value: data.token ?? customTokenInput }
-          : null,
-      );
-      setCustomTokenModeChoice(
-        customTokenInput ? { noteId, enabled: true } : null,
-      );
-      setCustomTokenModeChoice(null);
-      setPassword("");
-      setError(null);
-      toast({
-        body:
-          data.mode === "off" ? "链接分享已关闭。" : "分享链接已生成。",
-      });
-    },
+    onSuccess: applySavedSettings,
+  });
+
+  const closeShareMutation = useMutation({
+    mutationFn: () => saveShareSettingsRequest(noteId, { mode: "off" }),
+    onSuccess: applySavedSettings,
   });
 
   async function saveShareSettings() {
@@ -268,6 +272,16 @@ export function ShareDialog({
     }
   }
 
+  async function closeShare() {
+    if (!canManage) return;
+    setError(null);
+    try {
+      await closeShareMutation.mutateAsync();
+    } catch (closeError) {
+      setError(messageFromError(closeError));
+    }
+  }
+
   async function copyValue(
     value: string,
     target: "url" | "passwordLink" | "password",
@@ -286,13 +300,11 @@ export function ShareDialog({
     expiryChoice === "custom" ? null : resolveShareExpiry({ preset: expiryChoice });
 
   const primaryActionLabel =
-    mode === "off"
-      ? "关闭链接分享"
-      : settings?.mode === "off"
-        ? "生成分享链接"
-        : settings?.isExpired
-          ? "重新激活链接"
-          : "保存并更新链接";
+    !settings || settings.mode === "off"
+      ? "生成分享链接"
+      : settings.isExpired
+        ? "重新激活链接"
+        : "保存并更新链接";
 
   const body = (
     <VStack gap={5}>
@@ -511,18 +523,13 @@ export function ShareDialog({
               }}
               size="sm"
             >
-              <SegmentedControlItem value="off" label="关闭" />
               <SegmentedControlItem value="public" label="公开" />
               <SegmentedControlItem value="password" label="密码" />
             </SegmentedControl>
             <Text type="supporting" size="sm">
-              {mode === "off"
-                ? settings?.mode !== "off"
-                  ? "保存后将立即关闭分享，现有链接会即刻失效。"
-                  : "只有你自己可以访问这篇笔记。"
-                : mode === "public"
-                  ? "任何拿到链接的人都可以只读查看。"
-                  : "访客需要输入你设置的密码才能查看内容。"}
+              {mode === "password"
+                ? "访客需要输入你设置的密码才能查看内容。"
+                : "任何拿到链接的人都可以只读查看。"}
             </Text>
 
             {mode === "password" ? (
@@ -679,24 +686,36 @@ export function ShareDialog({
   );
 
   const footer = (
-    <HStack gap={2} hAlign="end" wrap="wrap">
-      <Button
-        label="关闭"
-        variant="ghost"
-        onClick={() => handleOpenChange(false)}
-      />
-      {canManage &&
-      settings &&
-      (mode !== "off" || settings.mode !== "off") ? (
+    <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
+      <HStack gap={2} wrap="wrap">
+        {canManage && settings && settings.mode !== "off" ? (
+          <Button
+            label="关闭分享"
+            variant="destructive"
+            size="sm"
+            isLoading={closeShareMutation.isPending}
+            isDisabled={closeShareMutation.isPending}
+            onClick={() => void closeShare()}
+          />
+        ) : null}
+      </HStack>
+      <HStack gap={2} hAlign="end" wrap="wrap">
         <Button
-          label={primaryActionLabel}
-          variant={mode === "off" ? "destructive" : "primary"}
-          size="sm"
-          icon={<Icon icon={Link2} size="sm" />}
-          isLoading={saveMutation.isPending}
-          onClick={() => void saveShareSettings()}
+          label="关闭"
+          variant="ghost"
+          onClick={() => handleOpenChange(false)}
         />
-      ) : null}
+        {canManage && settings ? (
+          <Button
+            label={primaryActionLabel}
+            variant="primary"
+            size="sm"
+            icon={<Icon icon={Link2} size="sm" />}
+            isLoading={saveMutation.isPending}
+            onClick={() => void saveShareSettings()}
+          />
+        ) : null}
+      </HStack>
     </HStack>
   );
 

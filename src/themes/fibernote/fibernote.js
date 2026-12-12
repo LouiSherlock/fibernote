@@ -332,6 +332,9 @@ export const fibernoteTheme = {
     "button": {
       "base": {
         "borderRadius": "var(--radius-full)"
+      },
+      "variant:destructive": {
+        "color": "#fff"
       }
     },
     "card": {
@@ -377,6 +380,40 @@ export const fibernoteTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
+      }
+    },
+    "badge": {
+      "variant:neutral": {
+        "backgroundColor": "light-dark(#EADCC6, #3A3024)",
+        "color": "light-dark(#5E4A32, #EADCC6)"
+      },
+      "variant:info": {
+        "backgroundColor": "light-dark(#D5DCEC, #263346)",
+        "color": "light-dark(#334B73, #D5DCEC)"
+      },
+      "variant:success": {
+        "backgroundColor": "light-dark(#C8E4B6, #24351F)",
+        "color": "light-dark(#2E5C29, #C8E4B6)"
+      },
+      "variant:warning": {
+        "backgroundColor": "light-dark(#F7E8B4, #3A3418)",
+        "color": "light-dark(#6B5A1E, #F7E8B4)"
+      },
+      "variant:green": {
+        "backgroundColor": "light-dark(#D6E9C7, #283B22)",
+        "color": "light-dark(#33612E, #D6E9C7)"
+      },
+      "variant:orange": {
+        "backgroundColor": "light-dark(#F3DDC4, #3D2B1C)",
+        "color": "light-dark(#6B4A28, #F3DDC4)"
+      },
+      "variant:blue": {
+        "backgroundColor": "light-dark(#D5DCEC, #263346)",
+        "color": "light-dark(#334B73, #D5DCEC)"
+      },
+      "variant:yellow": {
+        "backgroundColor": "light-dark(#F7E8B4, #3A3418)",
+        "color": "light-dark(#6B5A1E, #F7E8B4)"
       }
     }
   },

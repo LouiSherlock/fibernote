@@ -439,6 +439,10 @@
     --_button-radius: var(--radius-full);
   }
 
+  .astryx-button[data-variant="destructive"] {
+    color: #fff;
+  }
+
   .astryx-card {
     border-radius: var(--radius-page);
     --astryx-card-padding: var(--spacing-3);
@@ -500,6 +504,46 @@
 
   .astryx-section {
     --astryx-section-padding: var(--spacing-3);
+  }
+
+  .astryx-badge[data-variant="neutral"] {
+    background-color: light-dark(#EADCC6, #3A3024);
+    color: light-dark(#5E4A32, #EADCC6);
+  }
+
+  .astryx-badge[data-variant="info"] {
+    background-color: light-dark(#D5DCEC, #263346);
+    color: light-dark(#334B73, #D5DCEC);
+  }
+
+  .astryx-badge[data-variant="success"] {
+    background-color: light-dark(#C8E4B6, #24351F);
+    color: light-dark(#2E5C29, #C8E4B6);
+  }
+
+  .astryx-badge[data-variant="warning"] {
+    background-color: light-dark(#F7E8B4, #3A3418);
+    color: light-dark(#6B5A1E, #F7E8B4);
+  }
+
+  .astryx-badge[data-variant="green"] {
+    background-color: light-dark(#D6E9C7, #283B22);
+    color: light-dark(#33612E, #D6E9C7);
+  }
+
+  .astryx-badge[data-variant="orange"] {
+    background-color: light-dark(#F3DDC4, #3D2B1C);
+    color: light-dark(#6B4A28, #F3DDC4);
+  }
+
+  .astryx-badge[data-variant="blue"] {
+    background-color: light-dark(#D5DCEC, #263346);
+    color: light-dark(#334B73, #D5DCEC);
+  }
+
+  .astryx-badge[data-variant="yellow"] {
+    background-color: light-dark(#F7E8B4, #3A3418);
+    color: light-dark(#6B5A1E, #F7E8B4);
   }
 
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }
