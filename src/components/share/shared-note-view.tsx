@@ -33,6 +33,9 @@ function errorMessage(error: unknown) {
   if (error instanceof ShareRequestError && error.status === 410) {
     return "这个分享链接已过期。";
   }
+  if (error instanceof ShareRequestError && error.status === 429) {
+    return "尝试次数过多，请稍后再试。";
+  }
   return error instanceof Error ? error.message : "读取分享内容失败。";
 }
 
@@ -103,9 +106,9 @@ export function SharedNoteView({ token }: { token: string }) {
             <Text type="label" color="secondary">
               受保护的分享
             </Text>
-            <Heading level={1}>{meta.title || "无标题笔记"}</Heading>
+            <Heading level={1}>需要密码查看</Heading>
             <Text type="supporting">
-              {meta.ownerName} 分享了这篇笔记，请输入密码查看。
+              这篇分享笔记已加密，请输入密码查看。
             </Text>
           </VStack>
           {error || unlockMutation.isError ? (
@@ -152,16 +155,18 @@ export function SharedNoteView({ token }: { token: string }) {
             只读分享
           </Text>
           <Text type="supporting" size="sm">
-            {meta.ownerName} 分享
+            {document?.ownerName ?? meta.ownerName ?? "一位用户"} 分享
           </Text>
         </HStack>
         <Heading level={1}>{document?.title || meta.title || "无标题笔记"}</Heading>
-        <Timestamp
-          value={document?.updatedAt ?? meta.updatedAt}
-          format="relative"
-          type="supporting"
-          size="sm"
-        />
+        {document?.updatedAt ?? meta.updatedAt ? (
+          <Timestamp
+            value={(document?.updatedAt ?? meta.updatedAt)!}
+            format="relative"
+            type="supporting"
+            size="sm"
+          />
+        ) : null}
         {contentQuery.isError ? (
           <Banner
             status="error"

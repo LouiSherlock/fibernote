@@ -4,13 +4,18 @@ import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { isShareExpired } from "@/lib/share-expiry";
 import { isValidShareToken } from "@/lib/share-link";
+import { resolveClientIp, shareReadLimiter } from "@/lib/share-rate-limit";
 
 type RouteParams = { params: Promise<{ token: string }> };
 
-export async function GET(_request: Request, { params }: RouteParams) {
+export async function GET(request: Request, { params }: RouteParams) {
   const { token } = await params;
   if (!isValidShareToken(token)) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
+  }
+
+  if (shareReadLimiter.hit(resolveClientIp(request))) {
+    return Response.json({ error: "too_many_requests" }, { status: 429 });
   }
 
   const [note] = await db
@@ -34,6 +39,19 @@ export async function GET(_request: Request, { params }: RouteParams) {
     return Response.json({ error: "share_expired" }, { status: 410 });
   }
 
+  if (note.shareMode === "password") {
+    return Response.json(
+      {
+        title: null,
+        ownerName: null,
+        mode: note.shareMode,
+        requiresPassword: true,
+        updatedAt: null,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const [owner] = await db
     .select({ name: user.name })
     .from(user)
@@ -45,7 +63,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
       title: note.title,
       ownerName: owner?.name ?? "一位用户",
       mode: note.shareMode,
-      requiresPassword: note.shareMode === "password",
+      requiresPassword: false,
       updatedAt: note.updatedAt.toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } },

@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
+import { user } from "@/db/auth-schema";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { isShareExpired } from "@/lib/share-expiry";
 import { isValidShareToken, verifyUnlockToken } from "@/lib/share-link";
+import { resolveClientIp, shareReadLimiter } from "@/lib/share-rate-limit";
 
 type RouteParams = { params: Promise<{ token: string }> };
 
@@ -18,9 +20,14 @@ export async function GET(request: Request, { params }: RouteParams) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 
+  if (shareReadLimiter.hit(resolveClientIp(request))) {
+    return Response.json({ error: "too_many_requests" }, { status: 429 });
+  }
+
   const [note] = await db
     .select({
       id: notes.id,
+      ownerId: notes.userId,
       title: notes.title,
       content: notes.content,
       shareMode: notes.shareMode,
@@ -41,9 +48,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
 
   if (note.shareMode === "password") {
-    const unlock =
-      bearer(request) ??
-      new URL(request.url).searchParams.get("unlock");
+    const unlock = bearer(request);
     if (
       !unlock ||
       !verifyUnlockToken(
@@ -57,10 +62,17 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
   }
 
+  const [owner] = await db
+    .select({ name: user.name })
+    .from(user)
+    .where(eq(user.id, note.ownerId))
+    .limit(1);
+
   return Response.json(
     {
       title: note.title,
       content: note.content,
+      ownerName: owner?.name ?? "一位用户",
       updatedAt: note.updatedAt.toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } },

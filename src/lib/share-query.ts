@@ -18,16 +18,17 @@ export type ShareExpiryInput =
   | { expiresAt: string };
 
 export interface ShareMeta {
-  title: string;
-  ownerName: string;
+  title: string | null;
+  ownerName: string | null;
   mode: "public" | "password";
   requiresPassword: boolean;
-  updatedAt: string;
+  updatedAt: string | null;
 }
 
 export interface SharedDocument {
   title: string;
   content: string;
+  ownerName: string;
   updatedAt: string;
 }
 

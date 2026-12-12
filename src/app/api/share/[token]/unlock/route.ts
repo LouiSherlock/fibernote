@@ -8,33 +8,15 @@ import {
   isValidShareToken,
   verifySharePassword,
 } from "@/lib/share-link";
+import {
+  resolveClientIp,
+  unlockClientLimiter,
+  unlockTokenLimiter,
+} from "@/lib/share-rate-limit";
 
 const unlockSchema = z.object({
   password: z.string().min(1).max(128),
 });
-
-const attempts = new Map<string, { count: number; resetAt: number }>();
-const WINDOW_MS = 10 * 60 * 1000;
-const MAX_ATTEMPTS = 10;
-
-function clientKey(request: Request, token: string) {
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    request.headers.get("x-real-ip") ??
-    "unknown";
-  return `${token}:${ip}`;
-}
-
-function hitLimit(key: string) {
-  const now = Date.now();
-  const entry = attempts.get(key);
-  if (!entry || entry.resetAt < now) {
-    attempts.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > MAX_ATTEMPTS;
-}
 
 type RouteParams = { params: Promise<{ token: string }> };
 
@@ -44,8 +26,8 @@ export async function POST(request: Request, { params }: RouteParams) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 
-  const key = clientKey(request, token);
-  if (hitLimit(key)) {
+  const clientKey = `${token}:${resolveClientIp(request)}`;
+  if (unlockClientLimiter.hit(clientKey) || unlockTokenLimiter.hit(token)) {
     return Response.json({ error: "too_many_attempts" }, { status: 429 });
   }
 
@@ -83,7 +65,8 @@ export async function POST(request: Request, { params }: RouteParams) {
     return Response.json({ error: "invalid_password" }, { status: 401 });
   }
 
-  attempts.delete(key);
+  unlockClientLimiter.reset(clientKey);
+  unlockTokenLimiter.reset(token);
   return Response.json(
     createUnlockToken({ noteId: note.id, shareToken: token }),
     { headers: { "Cache-Control": "no-store" } },
