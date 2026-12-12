@@ -78,6 +78,63 @@
     box-shadow: none !important;
   }
 
+  /*
+   * Mobile note actions: the header's edit/preview, save and more controls move
+   * to a floating bar within thumb reach. It slides out while the reader
+   * scrolls down and returns on an upward scroll.
+   */
+  .note-mobile-action-bar {
+    position: fixed;
+    inset-inline: var(--spacing-4);
+    bottom: calc(var(--spacing-4) + env(safe-area-inset-bottom, 0px));
+    z-index: 1500;
+    visibility: visible;
+    transition:
+      transform var(--duration-fast) var(--ease-standard),
+      opacity var(--duration-fast) var(--ease-standard);
+  }
+
+  .note-mobile-action-bar.is-hidden {
+    transform: translateY(calc(100% + var(--spacing-4)));
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform var(--duration-fast) var(--ease-standard),
+      opacity var(--duration-fast) var(--ease-standard),
+      visibility 0s linear var(--duration-fast);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note-mobile-action-bar,
+    .note-mobile-action-bar.is-hidden {
+      transition: none;
+    }
+  }
+
+  /*
+   * The mobile drawer keeps its account block in the SideNav footer. A column
+   * layout lets that footer's built-in margin-top: auto pin it to the bottom.
+   */
+  dialog[open] nav:has(.note-drawer-account) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog[open] nav:has(.note-drawer-account) > div,
+  dialog[open] nav:has(.note-drawer-account) > div > div:first-child {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* Keep the drawer brand and close button off the viewport edge. */
+  .astryx-mobile-nav-drawer > div:first-child {
+    padding-block: calc(var(--spacing-3) + env(safe-area-inset-top, 0px))
+      var(--spacing-2);
+  }
+
   .floating-action-footer button[aria-label="新建文件夹或标签"],
   .floating-action-footer button[aria-label="新建笔记"] {
     border-radius: 50%;

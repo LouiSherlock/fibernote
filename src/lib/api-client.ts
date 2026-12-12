@@ -14,7 +14,7 @@ const MESSAGES: Record<string, string> = {
   note_not_found: "笔记不存在或已被删除。",
   note_deleted: "这篇笔记已被移入回收站，无法保存。",
   not_in_trash: "只有回收站中的笔记可以永久删除。",
-  default_folder: "默认空间不能修改或删除。",
+  default_folder: "默认文件夹不能修改或删除。",
   forbidden: "没有权限执行这个操作。",
 };
 

@@ -25,7 +25,7 @@ import type {
   WorkspaceStats,
 } from "@/lib/workspace-types";
 
-export const DEFAULT_FOLDER_NAME = "默认空间";
+export const DEFAULT_FOLDER_NAME = "默认文件夹";
 const PREVIEW_LENGTH = 120;
 const SEARCH_LIMIT = 200;
 

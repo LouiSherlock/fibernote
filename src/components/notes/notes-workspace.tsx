@@ -435,7 +435,7 @@ export function NotesWorkspace({
     createNoteLock.current = true;
     try {
       const targetFolderId = activeFolderId ?? defaultFolder?.id;
-      if (!targetFolderId) throw new Error("正在准备默认空间，请稍后重试。");
+      if (!targetFolderId) throw new Error("正在准备默认文件夹，请稍后重试。");
       const id = await createNoteMutation.mutateAsync(targetFolderId);
       // A new note starts empty, so clear the filters that would hide it.
       setSearch("");
@@ -682,7 +682,7 @@ export function NotesWorkspace({
         navigateTo(folderPath(defaultFolder.id));
       }
       toast({
-        body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认空间。`,
+        body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认文件夹。`,
       });
       setFolderToDelete(null);
       setError(null);
@@ -731,12 +731,20 @@ export function NotesWorkspace({
   }
 
   function signOutNow() {
-    confirmLeaveEditor(
-      () => {
+    const hasUnsavedChanges = useUi.getState().hasUnsavedChanges;
+    leaveEditorAlert.show({
+      title: "退出登录？",
+      description: hasUnsavedChanges
+        ? "当前笔记有未保存的修改，退出后将丢失。确定退出登录吗？"
+        : "退出后需要重新登录才能继续使用云笺。",
+      actionLabel: "退出登录",
+      actionVariant: "destructive",
+      cancelLabel: "取消",
+      onAction: () => {
+        leaveEditorAlert.hide();
         void signOutAfterConfirmation();
       },
-      "当前笔记有未保存的修改，退出后将丢失。确定退出吗？",
-    );
+    });
   }
 
   async function signOutAfterConfirmation() {
@@ -874,23 +882,37 @@ export function NotesWorkspace({
           <AppSideNav
             folders={folders}
             tags={tags}
+            accountName={accountName}
+            accountEmail={accountEmail}
             selectedFolderId={activeFolderId ?? ""}
             isTrashView={isTrashView}
             selectedTagId={activeTagId}
             folderCounts={stats.folderCounts}
             tagCounts={stats.tagCounts}
             onSelectFolder={handleSelectFolder}
-            onCreateFolder={() =>
-              setFolderDialog({ isOpen: true, folder: null })
-            }
+            onCreateFolder={() => {
+              setIsMobileNavOpen(false);
+              setFolderDialog({ isOpen: true, folder: null });
+            }}
             onRenameFolder={(folder) =>
               setFolderDialog({ isOpen: true, folder })
             }
             onDeleteFolder={setFolderToDelete}
             onFilter={handleFilter}
-            onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
+            onCreateTag={() => {
+              setIsMobileNavOpen(false);
+              setTagDialog({ isOpen: true, tag: null });
+            }}
             onRenameTag={(tag) => setTagDialog({ isOpen: true, tag })}
             onDeleteTag={(tag) => setTagToDelete(tag)}
+            onOpenTrash={() => {
+              setIsMobileNavOpen(false);
+              setIsTrashSheetOpen(true);
+            }}
+            onSignOut={() => {
+              setIsMobileNavOpen(false);
+              void signOutNow();
+            }}
           />
         }
         mobileNav={{
@@ -1022,7 +1044,7 @@ export function NotesWorkspace({
           if (!open) setFolderToDelete(null);
         }}
         title={`删除文件夹“${folderToDelete?.name ?? ""}”？`}
-        description="其中的笔记会移动到默认空间。此操作无法撤销。"
+        description="其中的笔记会移动到默认文件夹。此操作无法撤销。"
         actionLabel="删除文件夹"
         cancelLabel="保留文件夹"
         isActionLoading={deleteFolderMutation.isPending}

@@ -359,7 +359,7 @@ export function NotesListPanel({
               enterKeyHint="search"
               value={inputValue}
               onChange={handleSearchChange}
-              placeholder="搜索标题或正文"
+              placeholder="全站搜索标题或正文"
               startIcon="search"
               hasClear
               isLoading={isSearching}

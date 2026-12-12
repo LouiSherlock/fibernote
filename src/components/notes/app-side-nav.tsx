@@ -2,9 +2,14 @@
 
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
+import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { ContextMenu } from "@astryxdesign/core/ContextMenu";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { HoverCard } from "@astryxdesign/core/HoverCard";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -21,14 +26,19 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 import {
   Folder as FolderIcon,
   FolderPlus,
+  LogOut,
   Plus,
   Tag as TagIcon,
+  Trash2,
 } from "lucide-react";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import type { Folder, Tag } from "@/lib/workspace-types";
 
 interface AppSideNavProps {
   folders: Folder[];
   tags: Tag[];
+  accountName: string;
+  accountEmail: string;
   selectedFolderId: string;
   isTrashView: boolean;
   selectedTagId: string | null;
@@ -42,6 +52,8 @@ interface AppSideNavProps {
   onCreateTag: () => void;
   onRenameTag: (tag: Tag) => void;
   onDeleteTag: (tag: Tag) => void;
+  onOpenTrash: () => void;
+  onSignOut: () => void;
 }
 
 interface ManagedSideNavItemProps {
@@ -110,6 +122,8 @@ function ManagedSideNavItem({
 export function AppSideNav({
   folders,
   tags,
+  accountName,
+  accountEmail,
   selectedFolderId,
   isTrashView,
   selectedTagId,
@@ -123,56 +137,120 @@ export function AppSideNav({
   onCreateTag,
   onRenameTag,
   onDeleteTag,
+  onOpenTrash,
+  onSignOut,
 }: AppSideNavProps) {
-  return (
-    <ContextMenu
-      label="空间导航操作"
-      items={[{ label: "新建文件夹", onClick: onCreateFolder }]}
+  const isDrawerNav = useMediaQuery("(max-width: 1023px)");
+  const [isCreateSheetOpen, setIsCreateSheetOpen] = useState(false);
+
+  const createActions = (
+    <HStack
+      className="floating-action-footer"
+      padding={4}
+      hAlign="end"
+      vAlign="center"
     >
+      <HoverCard
+        label="新建项目"
+        placement="above"
+        alignment="end"
+        delay={150}
+        hideDelay={350}
+        content={
+          <VStack gap={1}>
+            <Button
+              label="新建文件夹"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={FolderPlus} size="sm" color="secondary" />}
+              onClick={onCreateFolder}
+            />
+            <Button
+              label="新增标签"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={TagIcon} size="sm" color="secondary" />}
+              onClick={onCreateTag}
+            />
+          </VStack>
+        }
+      >
+        <IconButton
+          label="新建文件夹或标签"
+          icon={<Icon icon={Plus} color="inherit" />}
+          variant="ghost"
+          size="lg"
+          elevation="low"
+        />
+      </HoverCard>
+    </HStack>
+  );
+
+  const sideNavFooter = isDrawerNav ? (
+    <VStack className="note-drawer-account" gap={3}>
+      <HStack hAlign="end" paddingInline={1}>
+        <IconButton
+          label="新建"
+          tooltip="新建文件夹或标签"
+          icon={<Icon icon={Plus} color="inherit" />}
+          variant="ghost"
+          size="lg"
+          elevation="low"
+          onClick={() => setIsCreateSheetOpen(true)}
+        />
+      </HStack>
+      <SideNavSection title="">
+        <Card variant="muted" padding={3}>
+          <VStack gap={3}>
+            <HStack width="100%" gap={2} vAlign="center" hAlign="between">
+              <HStack gap={2} vAlign="center" className="min-w-0">
+                <Avatar name={accountName} size="sm" />
+                <VStack gap={0} className="min-w-0">
+                  <Text type="label" size="sm" weight="medium" maxLines={1}>
+                    {accountName}
+                  </Text>
+                  <Text
+                    type="supporting"
+                    size="2xs"
+                    color="secondary"
+                    maxLines={1}
+                  >
+                    {accountEmail}
+                  </Text>
+                </VStack>
+              </HStack>
+              <ThemeToggle />
+            </HStack>
+            <Divider />
+            <VStack gap={1}>
+              <SideNavItem
+                label="回收站"
+                icon={<Icon icon={Trash2} size="sm" />}
+                onClick={onOpenTrash}
+              />
+              <SideNavItem
+                label="退出登录"
+                icon={<Icon icon={LogOut} size="sm" />}
+                onClick={onSignOut}
+              />
+            </VStack>
+          </VStack>
+        </Card>
+      </SideNavSection>
+    </VStack>
+  ) : (
+    createActions
+  );
+
+  return (
+    <>
+      <ContextMenu
+        label="文件夹导航操作"
+        items={[{ label: "新建文件夹", onClick: onCreateFolder }]}
+      >
       <SideNav
         aria-label="笔记导航"
-        footer={
-          <HStack
-            className="floating-action-footer"
-            padding={4}
-            hAlign="end"
-            vAlign="center"
-          >
-            <HoverCard
-              label="新建项目"
-              placement="above"
-              alignment="end"
-              delay={150}
-              hideDelay={350}
-              content={
-                <VStack gap={1}>
-                  <Button
-                    label="新建文件夹"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Icon icon={FolderPlus} size="sm" color="secondary" />}
-                    onClick={onCreateFolder}
-                  />
-                  <Button
-                    label="新增标签"
-                    variant="ghost"
-                    size="sm"
-                    icon={<Icon icon={TagIcon} size="sm" color="secondary" />}
-                    onClick={onCreateTag}
-                  />
-                </VStack>
-              }
-            >
-              <IconButton
-                label="新建文件夹或标签"
-                icon={<Icon icon={Plus} color="inherit" />}
-                variant="ghost"
-                size="lg"
-                elevation="low"
-              />
-            </HoverCard>
-          </HStack>
-        }
+        footer={sideNavFooter}
         onContextMenu={(event) => {
           if (
             event.target instanceof Element &&
@@ -183,7 +261,7 @@ export function AppSideNav({
           }
         }}
       >
-      <SideNavSection title="空间">
+      <SideNavSection title="文件夹">
         <VStack gap={2}>
           {folders.map((folder) => (
             <ManagedSideNavItem
@@ -272,6 +350,44 @@ export function AppSideNav({
         </VStack>
       </SideNavSection>
       </SideNav>
-    </ContextMenu>
+      </ContextMenu>
+
+      <BottomSheet
+        isOpen={isCreateSheetOpen}
+        onOpenChange={setIsCreateSheetOpen}
+        label="新建"
+        height="hug"
+        padding={5}
+      >
+        <VStack gap={4}>
+          <VStack gap={1}>
+            <Heading level={2}>新建</Heading>
+            <Text type="supporting">选择要创建的内容。</Text>
+          </VStack>
+          <VStack gap={2} hAlign="stretch">
+            <Button
+              label="新建文件夹"
+              variant="secondary"
+              size="lg"
+              icon={<Icon icon={FolderPlus} />}
+              onClick={() => {
+                setIsCreateSheetOpen(false);
+                onCreateFolder();
+              }}
+            />
+            <Button
+              label="新建标签"
+              variant="secondary"
+              size="lg"
+              icon={<Icon icon={TagIcon} />}
+              onClick={() => {
+                setIsCreateSheetOpen(false);
+                onCreateTag();
+              }}
+            />
+          </VStack>
+        </VStack>
+      </BottomSheet>
+    </>
   );
 }

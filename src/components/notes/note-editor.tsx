@@ -27,6 +27,7 @@ import {
 import { tags as highlightTags } from "@lezer/highlight";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -46,6 +47,7 @@ import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useNoteDetail, useTags } from "@/hooks/use-notes";
 import {
   useDeleteNoteMutation,
@@ -225,6 +227,7 @@ export function NoteEditor({
 }: NoteEditorProps) {
   const note = useNoteDetail(id);
   const tags = useTags();
+  const isNarrow = useMediaQuery("(max-width: 767px)");
   const select = useUi((state) => state.select);
   const setError = useUi((state) => state.setError);
   const setUnsavedChanges = useUi((state) => state.setUnsavedChanges);
@@ -240,8 +243,13 @@ export function NoteEditor({
   const [isPreview, setIsPreview] = useState(!isNew);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isActionBarVisible, setIsActionBarVisible] = useState(true);
   const editorViewRef = useRef<EditorView | null>(null);
   const draftRef = useRef(draft);
+  const actionBarScroll = useRef<{ target: EventTarget | null; top: number }>({
+    target: null,
+    top: 0,
+  });
 
   // Keep the draft empty until the user edits. A clean editor then always
   // reflects the latest detail query, including another tab's updates.
@@ -270,6 +278,36 @@ export function NoteEditor({
   }, [id, isNew, onNewNoteInitialized]);
 
   useEffect(() => () => setUnsavedChanges(false), [setUnsavedChanges]);
+
+  // The mobile action bar follows the scroll direction: it steps out of the
+  // way while reading downward and returns as soon as the reader scrolls up.
+  useEffect(() => {
+    if (!isNarrow) return;
+
+    function handleScroll(event: Event) {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const next = target.scrollTop;
+      const last = actionBarScroll.current;
+      if (last.target !== target) {
+        actionBarScroll.current = { target, top: next };
+        return;
+      }
+      const delta = next - last.top;
+      if (Math.abs(delta) < 6) return;
+      actionBarScroll.current = { target, top: next };
+      if (next <= 8) {
+        setIsActionBarVisible(true);
+        return;
+      }
+      setIsActionBarVisible(delta < 0);
+    }
+
+    // Scroll events do not bubble, so listen in the capture phase to see the
+    // editor and preview scroll regions as well as the page itself.
+    document.addEventListener("scroll", handleScroll, true);
+    return () => document.removeEventListener("scroll", handleScroll, true);
+  }, [isNarrow]);
 
   function updateDraft(patch: Partial<NoteDraft>) {
     const currentDraft = draftRef.current;
@@ -399,6 +437,103 @@ export function NoteEditor({
   const lastUpdated =
     savedAt && savedAt > note.updatedAt ? savedAt : note.updatedAt;
 
+  const viewModeControl = (
+    <SegmentedControl
+      label="编辑或预览"
+      value={isPreview ? "preview" : "edit"}
+      onChange={(next) => {
+        setIsPreview(next === "preview");
+        setIsActionBarVisible(true);
+        actionBarScroll.current = { target: null, top: 0 };
+      }}
+      size="sm"
+    >
+      <SegmentedControlItem value="edit" label="编辑" />
+      <SegmentedControlItem value="preview" label="预览" />
+    </SegmentedControl>
+  );
+
+  const saveButton = (
+    <Button
+      label="保存"
+      variant="primary"
+      size="sm"
+      isLoading={saveMutation.isPending}
+      isDisabled={!isDirty || !canEdit}
+      onClick={() => void save()}
+    />
+  );
+
+  const moreActions = (
+    <DropdownMenu
+      button={{
+        label: "更多笔记操作",
+        size: "sm",
+        variant: "ghost",
+        isIconOnly: true,
+        icon: <Icon icon="moreHorizontal" />,
+      }}
+      items={[
+        {
+          label: "复制 Markdown",
+          onClick: () => void copyMarkdown(),
+        },
+        {
+          label: "导出 Markdown",
+          onClick: exportMarkdown,
+        },
+        ...(isOwner
+          ? [
+              {
+                label: "标记标签",
+                items:
+                  tags.length > 0
+                    ? [
+                        ...tags.map((tag) => ({
+                          id: tag.id,
+                          label: tag.name,
+                          icon: value.tagIds.includes(tag.id) ? (
+                            <Icon icon="check" color="accent" size="sm" />
+                          ) : undefined,
+                          onClick: () => toggleTag(tag),
+                        })),
+                        { type: "divider" as const },
+                        {
+                          label: "新建标签…",
+                          onClick: onCreateTag,
+                        },
+                      ]
+                    : [
+                        {
+                          label: "还没有标签",
+                          isDisabled: true,
+                        },
+                        {
+                          label: "新建标签…",
+                          onClick: onCreateTag,
+                        },
+                      ],
+              },
+            ]
+          : []),
+        {
+          label: "分享",
+          onClick: () => setIsShareOpen(true),
+        },
+        ...(isOwner
+          ? [
+              { type: "divider" as const },
+              {
+                label: "删除笔记",
+                variant: "destructive" as const,
+                onClick: () => setIsDeleteOpen(true),
+              },
+            ]
+          : []),
+      ]}
+    />
+  );
+
   return (
     <VStack height="100%" minHeight={0} gap={0}>
       <LayoutHeader padding={4} hasDivider>
@@ -449,90 +584,13 @@ export function NoteEditor({
                   onClick={onToggleExpand}
                 />
               )}
-              <SegmentedControl
-                label="编辑或预览"
-                value={isPreview ? "preview" : "edit"}
-                onChange={(next) => setIsPreview(next === "preview")}
-                size="sm"
-              >
-                <SegmentedControlItem value="edit" label="编辑" />
-                <SegmentedControlItem value="preview" label="预览" />
-              </SegmentedControl>
-              <Button
-                label="保存"
-                variant="primary"
-                size="sm"
-                isLoading={saveMutation.isPending}
-                isDisabled={!isDirty || !canEdit}
-                onClick={() => void save()}
-              />
-              <DropdownMenu
-                button={{
-                  label: "更多笔记操作",
-                  size: "sm",
-                  variant: "ghost",
-                  isIconOnly: true,
-                  icon: <Icon icon="moreHorizontal" />,
-                }}
-                items={[
-                  {
-                    label: "复制 Markdown",
-                    onClick: () => void copyMarkdown(),
-                  },
-                  {
-                    label: "导出 Markdown",
-                    onClick: exportMarkdown,
-                  },
-                  ...(isOwner
-                    ? [
-                        {
-                          label: "标记标签",
-                          items:
-                            tags.length > 0
-                              ? [
-                                  ...tags.map((tag) => ({
-                                    id: tag.id,
-                                    label: tag.name,
-                                    icon: value.tagIds.includes(tag.id) ? (
-                                      <Icon icon="check" color="accent" size="sm" />
-                                    ) : undefined,
-                                    onClick: () => toggleTag(tag),
-                                  })),
-                                  { type: "divider" as const },
-                                  {
-                                    label: "新建标签…",
-                                    onClick: onCreateTag,
-                                  },
-                                ]
-                              : [
-                                  {
-                                    label: "还没有标签",
-                                    isDisabled: true,
-                                  },
-                                  {
-                                    label: "新建标签…",
-                                    onClick: onCreateTag,
-                                  },
-                                ],
-                        },
-                      ]
-                    : []),
-                  {
-                    label: "分享",
-                    onClick: () => setIsShareOpen(true),
-                  },
-                  ...(isOwner
-                    ? [
-                        { type: "divider" as const },
-                        {
-                          label: "删除笔记",
-                          variant: "destructive" as const,
-                          onClick: () => setIsDeleteOpen(true),
-                        },
-                      ]
-                    : []),
-                ]}
-              />
+              {!isNarrow ? (
+                <>
+                  {viewModeControl}
+                  {saveButton}
+                </>
+              ) : null}
+              {moreActions}
             </HStack>
           </HStack>
 
@@ -627,11 +685,13 @@ export function NoteEditor({
               label="笔记预览"
               height="100%"
               padding={6}
+              paddingInline={isNarrow ? 0 : 6}
             >
               {previewContent.trim() ? (
                 <Markdown
                   density="default"
-                  contentWidth={720}
+                  contentWidth={isNarrow ? "100%" : "80%"}
+                  contentAlign="center"
                   plugins={noteMarkdownPlugins}
                   components={noteMarkdownComponents}
                 >
@@ -657,6 +717,20 @@ export function NoteEditor({
           ) : null}
         </VStack>
       </VStack>
+
+      {isNarrow ? (
+        <VStack
+          className={`note-mobile-action-bar${isActionBarVisible ? "" : " is-hidden"}`}
+          gap={0}
+        >
+          <Card padding={2} elevation="med">
+            <HStack gap={2} vAlign="center" hAlign="between">
+              {viewModeControl}
+              {saveButton}
+            </HStack>
+          </Card>
+        </VStack>
+      ) : null}
 
       <AlertDialog
         isOpen={isDeleteOpen}

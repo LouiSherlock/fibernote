@@ -7,6 +7,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { LogOut, RefreshCw, Trash2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
@@ -27,6 +28,10 @@ export function AppTopNav({
   onOpenTrash,
   onSignOut,
 }: AppTopNavProps) {
+  // Below the shell's side-nav breakpoint (lg) the drawer owns the theme and
+  // account controls, so the compact top bar keeps only refresh and the menu.
+  const isDrawerNav = useMediaQuery("(max-width: 1023px)");
+
   return (
     <TopNav
       label="云笺主导航"
@@ -42,41 +47,43 @@ export function AppTopNav({
             clickAction={onRefresh}
           />
 
-          <ThemeToggle />
+          {isDrawerNav ? null : <ThemeToggle />}
 
-          <DropdownMenu
-            presentation="adaptive"
-            button={{
-              label: isNarrow ? "账户" : accountName,
-              variant: "ghost",
-              size: "sm",
-            }}
-            header={
-              <VStack gap={0.5} padding={2}>
-                <Text type="label" color="primary" weight="semibold">
-                  {accountName}
-                </Text>
-                <Text type="supporting" size="sm" color="secondary">
-                  {accountEmail}
-                </Text>
-              </VStack>
-            }
-            items={[
-              { type: "divider" },
-              {
-                label: "回收站",
-                icon: Trash2,
-                onClick: onOpenTrash,
-              },
-              { type: "divider" },
-              {
-                label: "退出登录",
-                icon: LogOut,
-                variant: "destructive",
-                onClick: onSignOut,
-              },
-            ]}
-          />
+          {isDrawerNav ? null : (
+            <DropdownMenu
+              presentation="adaptive"
+              button={{
+                label: isNarrow ? "账户" : accountName,
+                variant: "ghost",
+                size: "sm",
+              }}
+              header={
+                <VStack gap={0.5} padding={2}>
+                  <Text type="label" color="primary" weight="semibold">
+                    {accountName}
+                  </Text>
+                  <Text type="supporting" size="sm" color="secondary">
+                    {accountEmail}
+                  </Text>
+                </VStack>
+              }
+              items={[
+                { type: "divider" },
+                {
+                  label: "回收站",
+                  icon: Trash2,
+                  onClick: onOpenTrash,
+                },
+                { type: "divider" },
+                {
+                  label: "退出登录",
+                  icon: LogOut,
+                  variant: "destructive",
+                  onClick: onSignOut,
+                },
+              ]}
+            />
+          )}
         </HStack>
       }
     />

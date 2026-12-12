@@ -73,7 +73,7 @@ export function FolderDialog({
             subtitle={
               isEditing
                 ? "文件夹内的笔记会保留原样。"
-                : "把笔记按空间分类整理。"
+                : "把笔记按文件夹分类整理。"
             }
             onOpenChange={onOpenChange}
           />
