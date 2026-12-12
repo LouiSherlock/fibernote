@@ -8,6 +8,7 @@ export interface ShareSettings {
   token: string | null;
   shareUrl: string | null;
   hasPassword: boolean;
+  password: string | null;
   updatedAt: string | null;
   expiresAt: string | null;
   isExpired: boolean;

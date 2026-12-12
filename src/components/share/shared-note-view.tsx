@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -23,7 +23,7 @@ import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { AlertCircle, FileText, Lock, NotebookPen } from "lucide-react";
+import { AlertCircle, FileText, Lock } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import {
@@ -213,6 +213,25 @@ export function SharedNoteView({ token }: { token: string }) {
     window.sessionStorage.setItem(key, "1");
     window.location.reload();
   }, [hasExpired, token]);
+
+  // Password links carry the password as `?q=`. Try it once after the content
+  // reports locked, then strip it from the address bar so it is not left on
+  // screen or in history.
+  const autoUnlockAttempted = useRef(false);
+  useEffect(() => {
+    if (autoUnlockAttempted.current) return;
+    if (!meta?.requiresPassword) return;
+    if (sharedContent?.status !== "locked") return;
+
+    const url = new URL(window.location.href);
+    const autoPassword = url.searchParams.get("q")?.trim();
+    if (!autoPassword) return;
+
+    autoUnlockAttempted.current = true;
+    url.searchParams.delete("q");
+    window.history.replaceState(null, "", url.toString());
+    unlockMutation.mutate(autoPassword);
+  }, [meta, sharedContent, unlockMutation]);
 
   if (isLoading) {
     return (

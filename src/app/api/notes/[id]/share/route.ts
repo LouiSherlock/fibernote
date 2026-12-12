@@ -9,6 +9,7 @@ import {
   isValidCustomShareToken,
   shareUrlFor,
 } from "@/lib/share-link";
+import { isValidSharePassword } from "@/lib/share-password";
 import {
   isShareExpired,
   resolveShareExpiry,
@@ -26,7 +27,7 @@ const shareSettingsSchema = z.discriminatedUnion("mode", [
   }),
   z.object({
     mode: z.literal("password"),
-    password: z.string().min(4).max(128).optional(),
+    password: z.string().refine(isValidSharePassword).optional(),
     expiry: shareExpirySchema,
     customToken: z.string().trim().max(128).optional(),
   }),
@@ -52,6 +53,7 @@ function responseFor(
         ? shareUrlFor(request, note.shareToken)
         : null,
     hasPassword: Boolean(note.sharePasswordHash),
+    password: note.sharePasswordText,
     updatedAt: note.shareUpdatedAt?.toISOString() ?? null,
     expiresAt: note.shareMode === "off"
       ? null
@@ -122,11 +124,14 @@ export async function PUT(request: Request, { params }: RouteParams) {
     }
   }
   let nextPassword: string | null = null;
+  let nextPasswordText: string | null = null;
   if (parsed.data.mode === "password") {
     if (parsed.data.password) {
       nextPassword = await hashSharePassword(parsed.data.password);
+      nextPasswordText = parsed.data.password;
     } else if (current.sharePasswordHash) {
       nextPassword = current.sharePasswordHash;
+      nextPasswordText = current.sharePasswordText;
     } else {
       return Response.json(
         { error: "password_required" },
@@ -143,6 +148,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
         shareMode: parsed.data.mode,
         shareToken: nextToken,
         sharePasswordHash: nextPassword,
+        sharePasswordText: nextPasswordText,
         shareExpiresAt: nextExpiresAt,
         shareUpdatedAt: new Date(),
       })

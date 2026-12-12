@@ -36,6 +36,11 @@ import {
 import {
   resolveShareExpiry,
 } from "@/lib/share-expiry";
+import {
+  isValidSharePassword,
+  SHARE_PASSWORD_LENGTH,
+  sharePasswordUrl,
+} from "@/lib/share-password";
 import { isValidCustomShareToken } from "@/lib/share-token";
 
 type ExpiryChoice = SharePreset | "custom";
@@ -106,11 +111,13 @@ export function ShareDialog({
   const [password, setPassword] = useState("");
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
   const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<
+    "url" | "passwordLink" | "password" | null
+  >(null);
 
   useEffect(() => {
     if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
+    const timer = window.setTimeout(() => setCopied(null), 2000);
     return () => window.clearTimeout(timer);
   }, [copied]);
 
@@ -123,7 +130,7 @@ export function ShareDialog({
       setModeChoice(null);
       setPassword("");
       setError(null);
-      setCopied(false);
+      setCopied(null);
     }
     onOpenChange(open);
   }
@@ -163,6 +170,12 @@ export function ShareDialog({
             trimmedToken !== (settings.token ?? ""))) ||
         password.trim().length > 0),
   );
+  const passwordLink =
+    settings?.shareUrl &&
+    settings.mode === "password" &&
+    settings.password
+      ? sharePasswordUrl(settings.shareUrl, settings.password)
+      : null;
 
   const saveMutation = useMutation({
     mutationFn: (input: ShareExpiryInput | null) => {
@@ -174,7 +187,7 @@ export function ShareDialog({
       if (mode === "password") {
         return saveShareSettingsRequest(noteId, {
           mode,
-          ...(password.trim() ? { password } : {}),
+          ...(password.trim() ? { password: password.trim() } : {}),
           expiry,
           ...(customTokenInput !== undefined
             ? { customToken: customTokenInput }
@@ -223,13 +236,13 @@ export function ShareDialog({
     if (
       mode === "password" &&
       password.trim().length > 0 &&
-      password.trim().length < 4
+      !isValidSharePassword(password.trim())
     ) {
-      setError("密码至少需要 4 个字符。");
+      setError("分享密码需为 6 位数字或字母。");
       return;
     }
     if (mode === "password" && !settings?.hasPassword && !password.trim()) {
-      setError("请设置分享密码。");
+      setError("请设置 6 位数字或字母的分享密码。");
       return;
     }
 
@@ -255,14 +268,17 @@ export function ShareDialog({
     }
   }
 
-  async function copyLink() {
-    if (!settings?.shareUrl) return;
+  async function copyValue(
+    value: string,
+    target: "url" | "passwordLink" | "password",
+    successMessage: string,
+  ) {
     try {
-      await navigator.clipboard.writeText(settings.shareUrl);
-      setCopied(true);
-      toast({ body: "分享链接已复制。" });
+      await navigator.clipboard.writeText(value);
+      setCopied(target);
+      toast({ body: successMessage });
     } catch {
-      toast({ body: "复制失败，请手动选择链接。", type: "error" });
+      toast({ body: "复制失败，请手动选择内容。", type: "error" });
     }
   }
 
@@ -313,42 +329,149 @@ export function ShareDialog({
           {settings?.shareUrl ? (
             <>
               <VStack gap={2}>
-                <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
-                  <HStack gap={2} vAlign="center">
-                    <Text type="label">当前分享链接</Text>
-                    <Badge
-                      variant={
-                        settings.isExpired
-                          ? "warning"
-                          : settings.mode === "password"
-                            ? "info"
-                            : "success"
+                <HStack gap={2} vAlign="center" wrap="wrap">
+                  <Text type="label">当前分享链接</Text>
+                  <Badge
+                    variant={
+                      settings.isExpired
+                        ? "warning"
+                        : settings.mode === "password"
+                          ? "info"
+                          : "success"
+                    }
+                    label={
+                      settings.isExpired
+                        ? "已过期"
+                        : settings.mode === "password"
+                          ? "密码保护"
+                          : "公开生效中"
+                    }
+                  />
+                </HStack>
+
+                <VStack gap={1}>
+                  <HStack
+                    gap={2}
+                    vAlign="center"
+                    hAlign="between"
+                    wrap="wrap"
+                  >
+                    <Text type="label" size="sm">
+                      普通链接
+                    </Text>
+                    <Button
+                      label={copied === "url" ? "已复制" : "复制"}
+                      variant="secondary"
+                      size="sm"
+                      icon={
+                        <Icon
+                          icon={copied === "url" ? Check : Copy}
+                          size="sm"
+                        />
                       }
-                      label={
-                        settings.isExpired
-                          ? "已过期"
-                          : settings.mode === "password"
-                            ? "密码保护"
-                            : "公开生效中"
+                      onClick={() =>
+                        void copyValue(
+                          settings.shareUrl!,
+                          "url",
+                          "普通链接已复制。",
+                        )
                       }
                     />
                   </HStack>
-                  <Button
-                    label={copied ? "已复制" : "复制链接"}
-                    variant="secondary"
+                  <Text
+                    type="supporting"
                     size="sm"
-                    icon={<Icon icon={copied ? Check : Copy} size="sm" />}
-                    onClick={() => void copyLink()}
-                  />
-                </HStack>
-                <Text
-                  type="supporting"
-                  size="sm"
-                  maxLines={2}
-                  wordBreak="break-all"
-                >
-                  {settings.shareUrl}
-                </Text>
+                    maxLines={2}
+                    wordBreak="break-all"
+                  >
+                    {settings.shareUrl}
+                  </Text>
+                </VStack>
+
+                {passwordLink ? (
+                  <VStack gap={1}>
+                    <HStack
+                      gap={2}
+                      vAlign="center"
+                      hAlign="between"
+                      wrap="wrap"
+                    >
+                      <Text type="label" size="sm">
+                        带密码链接
+                      </Text>
+                      <Button
+                        label={copied === "passwordLink" ? "已复制" : "复制"}
+                        variant="secondary"
+                        size="sm"
+                        icon={
+                          <Icon
+                            icon={copied === "passwordLink" ? Check : Copy}
+                            size="sm"
+                          />
+                        }
+                        onClick={() =>
+                          void copyValue(
+                            passwordLink,
+                            "passwordLink",
+                            "带密码链接已复制。",
+                          )
+                        }
+                      />
+                    </HStack>
+                    <Text
+                      type="supporting"
+                      size="sm"
+                      maxLines={2}
+                      wordBreak="break-all"
+                    >
+                      {passwordLink}
+                    </Text>
+                  </VStack>
+                ) : null}
+
+                {settings.mode === "password" && settings.password ? (
+                  <VStack gap={1}>
+                    <HStack
+                      gap={2}
+                      vAlign="center"
+                      hAlign="between"
+                      wrap="wrap"
+                    >
+                      <Text type="label" size="sm">
+                        分享密码
+                      </Text>
+                      <Button
+                        label={copied === "password" ? "已复制" : "复制密码"}
+                        variant="secondary"
+                        size="sm"
+                        icon={
+                          <Icon
+                            icon={copied === "password" ? Check : Copy}
+                            size="sm"
+                          />
+                        }
+                        onClick={() =>
+                          void copyValue(
+                            settings.password!,
+                            "password",
+                            "分享密码已复制。",
+                          )
+                        }
+                      />
+                    </HStack>
+                    <Text type="code" size="lg" wordBreak="break-all">
+                      {settings.password}
+                    </Text>
+                  </VStack>
+                ) : null}
+
+                {settings.mode === "password" &&
+                settings.hasPassword &&
+                !settings.password ? (
+                  <Text type="supporting" size="sm">
+                    这篇分享的密码来自旧版本，重新输入并保存后可显示密码和带密码链接。
+                  </Text>
+                ) : null}
                 {settings.expiresAt ? (
                   <HStack gap={1} vAlign="center" wrap="wrap">
                     <Text type="supporting" size="sm">
@@ -408,19 +531,26 @@ export function ShareDialog({
                 type="password"
                 value={password}
                 onChange={(next) => {
-                  setPassword(next);
+                  setPassword(
+                    next
+                      .replace(/[^A-Za-z0-9]/g, "")
+                      .slice(0, SHARE_PASSWORD_LENGTH),
+                  );
                   if (error) setError(null);
                 }}
                 onEnter={() => void saveShareSettings()}
+                autoCapitalize="none"
+                hasAutoCorrect={false}
+                hasSpellCheck={false}
                 placeholder={
                   settings?.hasPassword
                     ? "输入新密码以替换旧密码"
-                    : "至少 4 个字符"
+                    : "6 位数字或字母"
                 }
                 description={
                   settings?.hasPassword
-                    ? "已设置密码：留空将沿用当前密码，输入新密码可替换。"
-                    : "至少 4 个字符，设置后访问时需输入此密码。"
+                    ? "已设置密码：留空将沿用当前密码，输入 6 位数字或字母可替换。"
+                    : "6 位数字或字母，设置后访问时需输入此密码。"
                 }
               />
             ) : null}

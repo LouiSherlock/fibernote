@@ -1,0 +1,1 @@
+ALTER TABLE "notes" ADD COLUMN "share_password_text" text;

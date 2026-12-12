@@ -54,6 +54,9 @@ export const notes = pgTable(
       .default("off"),
     shareToken: text("share_token"),
     sharePasswordHash: text("share_password_hash"),
+    // Kept so the owner can see and copy the password-protected share link.
+    // It is never returned by the public share endpoints.
+    sharePasswordText: text("share_password_text"),
     shareUpdatedAt: timestamp("share_updated_at", { withTimezone: true }),
     shareExpiresAt: timestamp("share_expires_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
