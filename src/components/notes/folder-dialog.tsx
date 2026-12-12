@@ -70,11 +70,6 @@ export function FolderDialog({
         header={
           <DialogHeader
             title={isEditing ? "重命名文件夹" : "新建文件夹"}
-            subtitle={
-              isEditing
-                ? "文件夹内的笔记会保留原样。"
-                : "把笔记按文件夹分类整理。"
-            }
             onOpenChange={onOpenChange}
           />
         }
@@ -98,7 +93,7 @@ export function FolderDialog({
                 }
               />
               <Text type="supporting" size="sm">
-                最多 50 个字符，同一账号下不能重名。
+                最多 50 个字符
               </Text>
             </VStack>
           </LayoutContent>

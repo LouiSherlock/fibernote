@@ -79,11 +79,6 @@ export function TagDialog({
         header={
           <DialogHeader
             title={isEditing ? "重命名标签" : "新建标签"}
-            subtitle={
-              isEditing
-                ? "新名称会同步到所有设备，已有笔记不受影响。"
-                : "用标签把相关笔记收在一起。"
-            }
             onOpenChange={onOpenChange}
           />
         }
@@ -107,7 +102,7 @@ export function TagDialog({
                 }
               />
               <Text type="supporting" size="sm">
-                最多 50 个字符，重复名称会提示。
+                最多 50 个字符
               </Text>
             </VStack>
           </LayoutContent>
