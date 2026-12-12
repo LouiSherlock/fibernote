@@ -8,8 +8,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
+import { Layout, LayoutContent, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
 import type { ResizableRegion } from "@astryxdesign/core/Resizable";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
@@ -18,7 +17,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import { FileText, Folder as FolderIcon, Plus, Users } from "lucide-react";
+import { FileText, Folder as FolderIcon, Users } from "lucide-react";
 import type { Folder, NoteListItem as Note } from "@/lib/workspace-types";
 
 interface NotesListPanelProps {
@@ -399,29 +398,6 @@ export function NotesListPanel({
             )}
           </VStack>
         </LayoutHeader>
-      }
-      footer={
-        !isTrashView && (
-          <LayoutFooter padding={3}>
-            <HStack
-              className="floating-action-footer"
-              hAlign="end"
-              vAlign="center"
-            >
-              <IconButton
-                label="新建笔记"
-                tooltip="新建笔记"
-                icon={<Icon icon={Plus} color="inherit" />}
-                variant="ghost"
-                size="lg"
-                elevation="low"
-                isLoading={isCreating}
-                isDisabled={isCreating}
-                onClick={onCreate}
-              />
-            </HStack>
-          </LayoutFooter>
-        )
       }
       content={
         <ContextMenu

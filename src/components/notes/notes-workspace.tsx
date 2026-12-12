@@ -937,6 +937,10 @@ export function NotesWorkspace({
             folderCounts={stats.folderCounts}
             tagCounts={stats.tagCounts}
             onSelectFolder={handleSelectFolder}
+            onCreateNote={() => {
+              setIsMobileNavOpen(false);
+              void addNote();
+            }}
             onCreateFolder={() => {
               setIsMobileNavOpen(false);
               setFolderDialog({ isOpen: true, folder: null });

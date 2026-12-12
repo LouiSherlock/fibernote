@@ -62,6 +62,7 @@ import {
   useDeleteNoteMutation,
   useSaveNoteMutation,
 } from "@/hooks/use-workspace-mutations";
+import { BrandIllustration } from "@/components/forms/brand-illustration";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { useUi } from "@/lib/ui-store";
@@ -381,7 +382,10 @@ export function NoteEditor({
 
   if (!note) {
     return (
-      <VStack padding={8} gap={2}>
+      <VStack height="100%" hAlign="center" vAlign="center" padding={8} gap={4}>
+        <VStack width="100%" maxWidth={200}>
+          <BrandIllustration />
+        </VStack>
         <Text type="large">正在打开笔记…</Text>
       </VStack>
     );

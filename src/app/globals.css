@@ -22,8 +22,39 @@
     box-shadow: 0 0 10px var(--color-text-accent), 0 0 5px var(--color-text-accent);
   }
 
-  .astryx-app-shell-sidenav > div:has(> nav[aria-label="笔记导航"]) {
+  /*
+   * The split create control fills the sidebar: the primary half stretches
+   * and the menu trigger keeps its square width. Matcha's pill radius applies
+   * to every button, so square only the inner edges of this group.
+   */
+  .sidenav-create > .astryx-button-group {
+    width: 100%;
+  }
+
+  .sidenav-create > .astryx-button-group > button:first-child {
+    flex: 1 1 auto;
+    border-start-start-radius: var(--radius-full);
+    border-start-end-radius: 0;
+    border-end-start-radius: var(--radius-full);
+    border-end-end-radius: 0;
+  }
+
+  .sidenav-create > .astryx-button-group > button:last-of-type {
+    border-start-start-radius: 0;
+    border-start-end-radius: var(--radius-full);
+    border-end-start-radius: 0;
+    border-end-end-radius: var(--radius-full);
+  }
+
+  /*
+   * The SideNav fills the shell panel, but its own wrappers size to content.
+   * Stretch them so the footer (new item and collapse controls) stays pinned
+   * to the bottom of the sidebar.
+   */
+  .astryx-app-shell-sidenav > div:has(nav[aria-label="笔记导航"]),
+  .astryx-app-shell-sidenav > div:has(nav[aria-label="笔记导航"]) > div {
     height: 100%;
+    min-height: 0;
   }
 
   div:has(> [aria-label="笔记"]) {
