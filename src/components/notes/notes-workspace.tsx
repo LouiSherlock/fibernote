@@ -23,6 +23,7 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
 import { useFolders, useNotesQuery, useNoteStats, useTags } from "@/hooks/use-notes";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
+import type { AiNoteContext } from "@/lib/ai/types";
 import {
   useCreateNoteMutation,
   useDeleteFolderMutation,
@@ -51,6 +52,7 @@ import type {
 } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
+import { AiAssistantPanel } from "./ai-assistant-panel";
 import { FolderDialog } from "./folder-dialog";
 import { MarkdownImportDialog } from "./markdown-import-dialog";
 import { NoteEditor } from "./note-editor";
@@ -103,8 +105,12 @@ export function NotesWorkspace({
   const pathname = usePathname();
   const toast = useToast();
   const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
+  const aiNoteRef = useRef<AiNoteContext | null>(null);
+  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const leaveEditorAlert = useImperativeAlertDialog();
   const isNarrow = useMediaQuery("(max-width: 767px)");
+  const isCompact = useMediaQuery("(max-width: 1023px)");
   const listPanel = useResizable({
     defaultSize: 272,
     minSize: 220,
@@ -786,6 +792,11 @@ export function NotesWorkspace({
     }
   }
 
+  function toggleAiPanel() {
+    if (!isAiOpen) setIsSideNavCollapsed(true);
+    setIsAiOpen((open) => !open);
+  }
+
   function signOutNow() {
     const hasUnsavedChanges = useUi.getState().hasUnsavedChanges;
     leaveEditorAlert.show({
@@ -870,6 +881,7 @@ export function NotesWorkspace({
           key={selectedId}
           id={selectedId}
           accountId={accountId}
+          aiNoteRef={aiNoteRef}
           isNew={newNoteId === selectedId}
           onNewNoteInitialized={handleNewNoteInitialized}
           isExpanded={isEditorFrameExpanded}
@@ -939,6 +951,8 @@ export function NotesWorkspace({
             accountName={accountName}
             accountEmail={accountEmail}
             isNarrow={isNarrow}
+            isAiOpen={isAiOpen}
+            onToggleAi={toggleAiPanel}
             onRefresh={refreshAll}
             onOpenTrash={() => setIsTrashSheetOpen(true)}
             onSignOut={() => void signOutNow()}
@@ -955,6 +969,8 @@ export function NotesWorkspace({
             selectedTagId={activeTagId}
             folderCounts={stats.folderCounts}
             tagCounts={stats.tagCounts}
+            isCollapsed={isSideNavCollapsed}
+            onCollapsedChange={setIsSideNavCollapsed}
             onSelectFolder={handleSelectFolder}
             onCreateNote={() => {
               setIsMobileNavOpen(false);
@@ -1023,9 +1039,30 @@ export function NotesWorkspace({
                 {editor}
               </LayoutContent>
             }
+            end={
+              isAiOpen && !isCompact ? (
+                <AiAssistantPanel
+                  isOpen
+                  onClose={() => setIsAiOpen(false)}
+                  noteId={selectedId}
+                  getNoteContext={() => aiNoteRef.current}
+                  isNarrow={false}
+                />
+              ) : undefined
+            }
           />
         )}
       </AppShell>
+
+      {isCompact ? (
+        <AiAssistantPanel
+          isOpen={isAiOpen}
+          onClose={() => setIsAiOpen(false)}
+          noteId={selectedId}
+          getNoteContext={() => aiNoteRef.current}
+          isNarrow
+        />
+      ) : null}
 
       <TrashBinSheet
         isOpen={isTrashSheetOpen}

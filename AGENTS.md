@@ -43,6 +43,13 @@
 - 跨标签页同步依赖 `BroadcastChannel` / localStorage；新增写操作时沿用 `patchNote` / `invalidateWorkspace`，不要绕开缓存层。
 - Dashboard 首屏由 `src/app/(dashboard)/layout.tsx` 在服务端预取 workspace 并 hydration，客户端不要重复请求。
 
+## AI 助手
+
+- 入口：顶栏 `AI 助手` 按钮。打开时左侧导航折叠为图标栏，AI 面板作为 `Layout end` 出现在顶栏下方；移动端使用 BottomSheet。
+- UI 位于 `src/components/notes/ai-assistant-panel.tsx`，使用 Astryx Chat 组件（`ChatLayout` / `ChatComposer` / `ChatMessage`）。笔记上下文由 `NoteEditor` 写入 `aiNoteRef` 的实时草稿，包含未保存内容。
+- 服务端逻辑在 `src/lib/ai/`：`/api/ai/models` 返回模型白名单，`/api/ai/chat` 返回流式回复。请求必须 `requireUser`，按 `noteId` 校验读取权限，并按用户限流。
+- Provider Key 只在服务端：`PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；可选 `PROVIDER_MODEL`、`PROVIDER_MODELS`、`PROVIDER_SESSION`。客户端传来的模型必须经过服务端白名单校验。
+
 ## UI 与 Astryx
 
 - 优先使用 Astryx 组件和主题令牌：`var(--color-* | --spacing-* | --radius-*)`；避免新增裸 `<div>` / `<span>`、硬编码颜色或像素值。

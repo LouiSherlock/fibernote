@@ -1,0 +1,54 @@
+import {
+  convertToModelMessages,
+  type ModelMessage,
+  type UIMessage,
+} from "ai";
+import { z } from "zod";
+import { AiError } from "@/lib/ai/errors";
+import { streamChatCompletion } from "@/lib/ai/client";
+import {
+  buildNoteContext,
+  noteAssistantSystemPrompt,
+} from "@/lib/ai/prompts";
+
+const noteSchema = z.object({
+  title: z.string().max(500),
+  content: z.string().max(1_000_000),
+});
+
+const chatRequestSchema = z.object({
+  noteId: z.string().uuid().optional(),
+  note: noteSchema.optional(),
+  model: z.string().max(200).optional(),
+  messages: z.array(z.unknown()).min(1).max(40),
+});
+
+export type AiChatRequest = z.infer<typeof chatRequestSchema>;
+
+export function parseAiChatRequest(body: unknown): AiChatRequest {
+  const parsed = chatRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new AiError("invalid-request", "对话内容无效。");
+  }
+  return parsed.data;
+}
+
+export async function streamAssistantReply(input: {
+  messages: UIMessage[];
+  note?: AiChatRequest["note"];
+  model: string;
+  signal?: AbortSignal;
+}) {
+  const noteContext = buildNoteContext(input.note);
+  const history = await convertToModelMessages(input.messages);
+  const messages: ModelMessage[] = [
+    { role: "system", content: noteAssistantSystemPrompt },
+    ...(noteContext ? [{ role: "system" as const, content: noteContext }] : []),
+    ...history,
+  ];
+
+  return streamChatCompletion(input.model, messages, {
+    timeoutMs: 60_000,
+    signal: input.signal,
+  });
+}

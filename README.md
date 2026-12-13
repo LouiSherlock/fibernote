@@ -7,6 +7,7 @@
 ## 功能
 
 - **Markdown 笔记**：CodeMirror 编辑器、编辑/预览切换、格式工具栏、KaTeX 数学公式、Mermaid 流程图。
+- **AI 助手**：顶栏入口、右侧对话面板、当前笔记作为上下文、模型可切换。
 - **整理与检索**：文件夹、标签、标题/正文搜索、回收站恢复与永久删除。
 - **只读分享**：公开链接或密码保护、自定义链接后缀、有效期设置、解锁会话、分享接口限流。
 - **导出**：导出 Markdown 或 PDF，支持复制 Markdown 内容。
@@ -55,6 +56,15 @@ DATABASE_URL=postgresql://user:password@host/db?sslmode=require
 # Better Auth
 BETTER_AUTH_SECRET=replace-with-a-long-random-secret
 BETTER_AUTH_URL=http://localhost:3000
+
+# AI 助手（OpenAI 兼容提供方）
+PROVIDER_BASE_URL=https://opencode.ai/inference/go/openai/v1
+PROVIDER_API_KEY=replace-with-your-provider-key
+# 可选：默认模型与模型白名单（英文逗号分隔）
+# PROVIDER_MODEL=deepseek-v4.1-flash
+# PROVIDER_MODELS=deepseek-v4.1-flash,deepseek-v4-pro
+# 可选：提供方会话标识，未设置时每个服务进程自动生成
+# PROVIDER_SESSION=
 ```
 
 说明：
@@ -172,7 +182,7 @@ npm run build
 推荐使用 Vercel + Neon：
 
 1. 在 Neon 创建数据库，并执行 `npm run db:migrate`。
-2. 在部署平台配置 `DATABASE_URL_POOLED`、`DATABASE_URL`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`。
+2. 在部署平台配置 `DATABASE_URL_POOLED`、`DATABASE_URL`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`，以及 AI 助手需要的 `PROVIDER_BASE_URL`、`PROVIDER_API_KEY`。
 3. `BETTER_AUTH_URL` 使用生产环境的公开域名。
 4. 执行 `npm run build` 并部署。
 

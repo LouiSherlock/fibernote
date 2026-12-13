@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MutableRefObject } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { redo, undo } from "@codemirror/commands";
@@ -62,6 +63,7 @@ import {
   useDeleteNoteMutation,
   useSaveNoteMutation,
 } from "@/hooks/use-workspace-mutations";
+import type { AiNoteContext } from "@/lib/ai/types";
 import { BrandIllustration } from "@/components/forms/brand-illustration";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
@@ -216,6 +218,7 @@ interface NoteEditorProps {
   id: string;
   accountId: string;
   isNew: boolean;
+  aiNoteRef?: MutableRefObject<AiNoteContext | null>;
   onNewNoteInitialized: (id: string) => void;
   isExpanded: boolean;
   canExpand: boolean;
@@ -230,6 +233,7 @@ export function NoteEditor({
   id,
   accountId,
   isNew,
+  aiNoteRef,
   onNewNoteInitialized,
   isExpanded,
   canExpand,
@@ -286,6 +290,20 @@ export function NoteEditor({
   useEffect(() => {
     setUnsavedChanges(isDirty);
   }, [isDirty, setUnsavedChanges]);
+
+  // The AI panel lives beside the editor, so hand it the live draft rather than
+  // the last saved body. Writing to a ref avoids a parent render per keystroke.
+  useEffect(() => {
+    if (!aiNoteRef) return;
+    aiNoteRef.current = {
+      id,
+      title: value.title,
+      content: value.content,
+    };
+    return () => {
+      aiNoteRef.current = null;
+    };
+  }, [aiNoteRef, id, value.title, value.content]);
 
   useEffect(() => {
     if (isNew) onNewNoteInitialized(id);

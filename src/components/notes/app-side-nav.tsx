@@ -26,7 +26,9 @@ import {
   Folder as FolderIcon,
   FolderPlus,
   LogOut,
+  NotebookPen,
   Pencil,
+  Plus,
   Tag as TagIcon,
   Trash2,
 } from "lucide-react";
@@ -43,6 +45,8 @@ interface AppSideNavProps {
   selectedTagId: string | null;
   folderCounts: Record<string, number>;
   tagCounts: Record<string, number>;
+  isCollapsed?: boolean;
+  onCollapsedChange?: (isCollapsed: boolean) => void;
   onSelectFolder: (folderId: string) => void;
   onCreateNote: () => void;
   onImport: () => void;
@@ -131,6 +135,8 @@ export function AppSideNav({
   selectedTagId,
   folderCounts,
   tagCounts,
+  isCollapsed,
+  onCollapsedChange,
   onSelectFolder,
   onCreateNote,
   onImport,
@@ -146,9 +152,51 @@ export function AppSideNav({
   onSignOut,
 }: AppSideNavProps) {
   const isDrawerNav = useMediaQuery("(max-width: 1023px)");
-  const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
+  const [internalCollapsed, setInternalCollapsed] = useState(false);
+  const resolvedCollapsed = isCollapsed ?? internalCollapsed;
+  const setCollapsed = onCollapsedChange ?? setInternalCollapsed;
 
-  const createNoteControl = isSideNavCollapsed ? null : (
+  const createNoteControl = resolvedCollapsed ? (
+    <VStack paddingBlock={2} width="100%" hAlign="center">
+      <DropdownMenu
+        button={{
+          label: "新建",
+          tooltip: "新建",
+          variant: "primary",
+          size: "sm",
+          isIconOnly: true,
+          icon: <Icon icon={Plus} />,
+        }}
+        presentation="adaptive"
+        placement="below"
+        alignment="start"
+        items={[
+          {
+            label: "新建笔记",
+            icon: NotebookPen,
+            onClick: onCreateNote,
+          },
+          {
+            label: "新建文件夹",
+            icon: FolderPlus,
+            onClick: onCreateFolder,
+          },
+          {
+            label: "新建标签",
+            icon: TagIcon,
+            onClick: onCreateTag,
+          },
+          { type: "divider" as const },
+          {
+            label: "导入 Markdown",
+            icon: FileInput,
+            isDisabled: isImporting,
+            onClick: onImport,
+          },
+        ]}
+      />
+    </VStack>
+  ) : (
     <VStack className="sidenav-create" paddingBlock={2}>
       <ButtonGroup label="新建" size="lg" orientation="horizontal">
         <Button
@@ -251,8 +299,8 @@ export function AppSideNav({
           isDrawerNav
             ? false
             : {
-                isCollapsed: isSideNavCollapsed,
-                onCollapsedChange: setIsSideNavCollapsed,
+                isCollapsed: resolvedCollapsed,
+                onCollapsedChange: setCollapsed,
                 hasButton: true,
                 buttonLabel: "折叠或展开侧边栏",
               }
@@ -364,7 +412,7 @@ export function AppSideNav({
               )}
             />
           ))}
-          {tags.length === 0 && (isDrawerNav || !isSideNavCollapsed) && (
+          {tags.length === 0 && (isDrawerNav || !resolvedCollapsed) && (
             <Text type="supporting" size="sm">
               还没有标签。创建标签后，可以给笔记分类。
             </Text>

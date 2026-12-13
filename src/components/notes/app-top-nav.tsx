@@ -8,13 +8,15 @@ import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { LogOut, RefreshCw, Trash2 } from "lucide-react";
+import { LogOut, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 interface AppTopNavProps {
   accountName: string;
   accountEmail: string;
   isNarrow: boolean;
+  isAiOpen: boolean;
+  onToggleAi: () => void;
   onRefresh: () => Promise<void>;
   onOpenTrash: () => void;
   onSignOut: () => void;
@@ -24,6 +26,8 @@ export function AppTopNav({
   accountName,
   accountEmail,
   isNarrow,
+  isAiOpen,
+  onToggleAi,
   onRefresh,
   onOpenTrash,
   onSignOut,
@@ -38,6 +42,16 @@ export function AppTopNav({
       heading={<TopNavHeading heading="云笺" subheading="" />}
       endContent={
         <HStack gap={2} vAlign="center">
+          <IconButton
+            label="AI 助手"
+            tooltip="AI 助手"
+            icon={<Icon icon={Sparkles} color="inherit" />}
+            variant={isAiOpen ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={isAiOpen}
+            onClick={onToggleAi}
+          />
+
           <IconButton
             label="刷新"
             tooltip="重新加载笔记"
