@@ -1,12 +1,15 @@
 import {
   convertToModelMessages,
+  stepCountIs,
   type ModelMessage,
+  type ToolSet,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
 import { AiError } from "@/lib/ai/errors";
 import { streamChatCompletion } from "@/lib/ai/client";
 import {
+  buildFolderContext,
   buildNoteContext,
   noteAssistantSystemPrompt,
 } from "@/lib/ai/prompts";
@@ -38,11 +41,17 @@ export async function streamAssistantReply(input: {
   note?: AiChatRequest["note"];
   model: string;
   signal?: AbortSignal;
+  tools?: ToolSet;
+  folders?: { name: string; isDefault: boolean }[];
 }) {
   const noteContext = buildNoteContext(input.note);
+  const folderContext = buildFolderContext(input.folders ?? []);
   const history = await convertToModelMessages(input.messages);
   const messages: ModelMessage[] = [
     { role: "system", content: noteAssistantSystemPrompt },
+    ...(folderContext
+      ? [{ role: "system" as const, content: folderContext }]
+      : []),
     ...(noteContext ? [{ role: "system" as const, content: noteContext }] : []),
     ...history,
   ];
@@ -50,5 +59,7 @@ export async function streamAssistantReply(input: {
   return streamChatCompletion(input.model, messages, {
     timeoutMs: 60_000,
     signal: input.signal,
+    ...(input.tools ? { tools: input.tools } : {}),
+    ...(input.tools ? { stopWhen: stepCountIs(3) } : {}),
   });
 }

@@ -48,6 +48,7 @@
 - 入口：顶栏 `AI 助手` 按钮。打开时左侧导航折叠为图标栏，AI 面板作为 `Layout end` 出现在顶栏下方；移动端使用 BottomSheet。
 - UI 位于 `src/components/notes/ai-assistant-panel.tsx`，使用 Astryx Chat 组件（`ChatLayout` / `ChatComposer` / `ChatMessage`）。笔记上下文由 `NoteEditor` 写入 `aiNoteRef` 的实时草稿，包含未保存内容。
 - 服务端逻辑在 `src/lib/ai/`：`/api/ai/models` 返回模型白名单，`/api/ai/chat` 返回流式回复。请求必须 `requireUser`，按 `noteId` 校验读取权限，并按用户限流。
+- AI 工具只准备内容，不直接写数据库：追加/替换应用到编辑器草稿，由用户手动保存；新建笔记通过现有 `/api/notes` 在客户端创建。生成期间锁定编辑器，完成后解锁。
 - Provider Key 只在服务端：`PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；可选 `PROVIDER_MODEL`、`PROVIDER_MODELS`、`PROVIDER_SESSION`。客户端传来的模型必须经过服务端白名单校验。
 
 ## UI 与 Astryx

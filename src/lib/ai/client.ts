@@ -4,6 +4,8 @@ import {
   RetryError,
   streamText,
   type ModelMessage,
+  type StopCondition,
+  type ToolSet,
 } from "ai";
 import { AiError } from "@/lib/ai/errors";
 import { aiProvider, readProviderAPIKey } from "@/lib/ai/settings";
@@ -20,6 +22,8 @@ type ChatOptions = {
   timeoutMs?: number;
   /** Caller's abort signal (client disconnect, page navigation). */
   signal?: AbortSignal;
+  tools?: ToolSet;
+  stopWhen?: StopCondition<ToolSet>;
 };
 
 function failure(status: number): AiError {
@@ -131,6 +135,8 @@ export function streamChatCompletion(
       maxRetries: 0,
       timeout: options.timeoutMs ?? 60_000,
       ...(options.signal ? { abortSignal: options.signal } : {}),
+      ...(options.tools ? { tools: options.tools } : {}),
+      ...(options.stopWhen ? { stopWhen: options.stopWhen } : {}),
       onError: ({ error }) => providerError(error),
     });
   } catch (error) {

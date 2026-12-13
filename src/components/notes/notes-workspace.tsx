@@ -21,9 +21,15 @@ import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
 import { useToast } from "@astryxdesign/core/Toast";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
-import { useFolders, useNotesQuery, useNoteStats, useTags } from "@/hooks/use-notes";
+import { useFolders, useNotesQuery, useNoteDetail, useNoteStats, useTags } from "@/hooks/use-notes";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
-import type { AiNoteContext } from "@/lib/ai/types";
+import type {
+  AiNoteAction,
+  AiNoteActionResult,
+  AiNoteContext,
+  NoteEditorActions,
+} from "@/lib/ai/types";
+import { apiRequest } from "@/lib/api-client";
 import {
   useCreateNoteMutation,
   useDeleteFolderMutation,
@@ -106,7 +112,9 @@ export function NotesWorkspace({
   const toast = useToast();
   const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
   const aiNoteRef = useRef<AiNoteContext | null>(null);
+  const aiEditorActionsRef = useRef<NoteEditorActions | null>(null);
   const [isAiOpen, setIsAiOpen] = useState(false);
+  const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const leaveEditorAlert = useImperativeAlertDialog();
   const isNarrow = useMediaQuery("(max-width: 767px)");
@@ -174,6 +182,7 @@ export function NotesWorkspace({
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
   const selectedTagId = useUi((state) => state.selectedTagId);
+  const selectedNote = useNoteDetail(selectedId);
   const isTrashView = useUi((state) => state.isTrashView);
   const errorMessage = useUi((state) => state.errorMessage);
   const select = useUi((state) => state.select);
@@ -797,6 +806,50 @@ export function NotesWorkspace({
     setIsAiOpen((open) => !open);
   }
 
+  async function applyAiNoteAction(
+    action: AiNoteAction,
+  ): Promise<AiNoteActionResult> {
+    if (action.type !== "create") {
+      if (action.noteId && action.noteId !== selectedId) {
+        throw new Error("笔记已切换，未写入。");
+      }
+      const actions = aiEditorActionsRef.current;
+      const ok =
+        action.type === "append"
+          ? actions?.appendContent(action.content)
+          : actions?.replaceContent(action.content);
+      if (!ok) throw new Error("当前笔记不可编辑，无法写入。");
+      return {};
+    }
+
+    const note = await apiRequest<FullNote>("/api/notes", {
+      method: "POST",
+      body: {
+        folderId: action.folderId,
+        title: action.title,
+        content: action.content,
+        tagIds: [],
+      },
+    });
+    patchNote(note);
+    await invalidateWorkspace();
+    return {
+      noteId: note.id,
+      folderId: note.folderId,
+      title: note.title,
+    };
+  }
+
+  function openAiCreatedNote(noteId: string, folderId?: string) {
+    select(noteId);
+    if (folderId) {
+      selectFolder(folderId);
+      navigateTo(folderPath(folderId, noteId));
+      return;
+    }
+    if (activeFolderId) navigateTo(folderPath(activeFolderId, noteId));
+  }
+
   function signOutNow() {
     const hasUnsavedChanges = useUi.getState().hasUnsavedChanges;
     leaveEditorAlert.show({
@@ -882,6 +935,8 @@ export function NotesWorkspace({
           id={selectedId}
           accountId={accountId}
           aiNoteRef={aiNoteRef}
+          editorActionsRef={aiEditorActionsRef}
+          isLocked={isAiGenerating}
           isNew={newNoteId === selectedId}
           onNewNoteInitialized={handleNewNoteInitialized}
           isExpanded={isEditorFrameExpanded}
@@ -1045,7 +1100,15 @@ export function NotesWorkspace({
                   isOpen
                   onClose={() => setIsAiOpen(false)}
                   noteId={selectedId}
+                  noteTitle={
+                    selectedNote?.title ??
+                    notes.find((note) => note.id === selectedId)?.title ??
+                    ""
+                  }
                   getNoteContext={() => aiNoteRef.current}
+                  onBusyChange={setIsAiGenerating}
+                  onOpenNote={openAiCreatedNote}
+                  onApplyAction={applyAiNoteAction}
                   isNarrow={false}
                 />
               ) : undefined
@@ -1059,7 +1122,15 @@ export function NotesWorkspace({
           isOpen={isAiOpen}
           onClose={() => setIsAiOpen(false)}
           noteId={selectedId}
+          noteTitle={
+            selectedNote?.title ??
+            notes.find((note) => note.id === selectedId)?.title ??
+            ""
+          }
           getNoteContext={() => aiNoteRef.current}
+          onBusyChange={setIsAiGenerating}
+          onOpenNote={openAiCreatedNote}
+          onApplyAction={applyAiNoteAction}
           isNarrow
         />
       ) : null}

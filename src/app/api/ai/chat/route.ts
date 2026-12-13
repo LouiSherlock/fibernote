@@ -1,10 +1,12 @@
 import { validateUIMessages } from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
+import { createNoteTools } from "@/lib/ai/note-tools";
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
 import { readModel } from "@/lib/ai/settings";
-import { requireNoteAccess } from "@/lib/note-access";
+import { requireNoteAccess, type NoteAccess } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
+import { listFolders } from "@/lib/workspace-server";
 
 export const maxDuration = 60;
 
@@ -32,9 +34,11 @@ export async function POST(request: Request) {
 
     // Defense in depth: the client sends the current draft, but only notes the
     // user may read are allowed as conversation context.
+    let noteAccess: NoteAccess | null = null;
     if (input.noteId) {
       const access = await requireNoteAccess(request, input.noteId, "read");
       if (!access.ok) return access.response;
+      noteAccess = { note: access.note, role: access.role };
     }
 
     let messages;
@@ -45,11 +49,19 @@ export async function POST(request: Request) {
     }
 
     const model = readModel({ model: input.model });
+    const folders = await listFolders(user.id);
+    const tools = createNoteTools({
+      access: noteAccess,
+      folders,
+    });
+
     const result = await streamAssistantReply({
       messages,
       note: input.note,
       model,
       signal: request.signal,
+      tools,
+      folders,
     });
 
     return result.toUIMessageStreamResponse({

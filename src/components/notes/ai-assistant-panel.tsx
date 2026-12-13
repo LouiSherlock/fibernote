@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { useQuery } from "@tanstack/react-query";
@@ -26,15 +26,22 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
+  AlertCircle,
   Bot,
   Check,
   Copy,
   FileText,
+  LoaderCircle,
   Plus,
   Sparkles,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
-import type { AiModelsResponse, AiNoteContext } from "@/lib/ai/types";
+import type {
+  AiModelsResponse,
+  AiNoteAction,
+  AiNoteActionResult,
+  AiNoteContext,
+} from "@/lib/ai/types";
 
 const MODEL_STORAGE_KEY = "fibernote.ai.model";
 
@@ -50,13 +57,25 @@ interface AiAssistantPanelProps {
   isNarrow?: boolean;
   onClose: () => void;
   noteId: string | null;
+  noteTitle?: string;
   getNoteContext: () => AiNoteContext | null;
+  onBusyChange?: (busy: boolean) => void;
+  onOpenNote?: (noteId: string, folderId?: string) => void;
+  onApplyAction?: (
+    action: AiNoteAction,
+  ) => Promise<AiNoteActionResult | void>;
 }
 
 interface AiAssistantContentProps {
   onClose: () => void;
   noteId: string | null;
+  noteTitle?: string;
   getNoteContext: () => AiNoteContext | null;
+  onBusyChange?: (busy: boolean) => void;
+  onOpenNote?: (noteId: string, folderId?: string) => void;
+  onApplyAction?: (
+    action: AiNoteAction,
+  ) => Promise<AiNoteActionResult | void>;
 }
 
 async function aiFetch(input: RequestInfo | URL, init?: RequestInit) {
@@ -80,6 +99,181 @@ function messageText(message: UIMessage) {
     .join("");
 }
 
+interface ToolPartLike {
+  type: string;
+  state?: string;
+  output?: unknown;
+  toolName?: string;
+  toolCallId?: string;
+}
+
+interface NoteToolResult {
+  ok?: boolean;
+  action?: "append" | "replace" | "create";
+  noteId?: string;
+  folderId?: string;
+  title?: string;
+  error?: string;
+}
+
+interface ToolStatusRow {
+  key: string;
+  label: string;
+  noteId?: string;
+  folderId?: string;
+  isError?: boolean;
+  isPending?: boolean;
+}
+
+const NOTE_TOOL_NAMES = new Set([
+  "append_to_current_note",
+  "replace_current_note",
+  "create_note",
+]);
+
+function toolNameOf(part: ToolPartLike) {
+  if (part.type === "dynamic-tool") return part.toolName ?? "";
+  if (part.type.startsWith("tool-")) return part.type.slice("tool-".length);
+  return "";
+}
+
+function toolStatuses(
+  message: UIMessage,
+  applied: Record<string, AiNoteActionResult>,
+): ToolStatusRow[] {
+  const rows: ToolStatusRow[] = [];
+
+  message.parts.forEach((raw, index) => {
+    const part = raw as unknown as ToolPartLike;
+    const name = toolNameOf(part);
+    if (!NOTE_TOOL_NAMES.has(name)) return;
+
+    const key = part.toolCallId ?? `${message.id}-${index}`;
+    if (part.state === "output-error") {
+      rows.push({
+        key,
+        label: name === "create_note" ? "新建笔记失败" : "写入笔记失败",
+        isError: true,
+      });
+      return;
+    }
+
+    if (part.state !== "output-available") {
+      rows.push({ key, label: "正在准备内容…", isPending: true });
+      return;
+    }
+
+    const output =
+      part.output && typeof part.output === "object"
+        ? (part.output as NoteToolResult)
+        : null;
+
+    if (!output || output.ok === false) {
+      rows.push({
+        key,
+        label: output?.error ?? "写入笔记失败",
+        isError: true,
+      });
+      return;
+    }
+
+    const result = applied[key];
+    if (result?.error) {
+      rows.push({ key, label: result.error, isError: true });
+      return;
+    }
+
+    if (name === "append_to_current_note") {
+      rows.push({
+        key,
+        label: result
+          ? "已写入笔记草稿（未保存）"
+          : "正在写入笔记草稿…",
+        isPending: !result,
+      });
+      return;
+    }
+    if (name === "replace_current_note") {
+      rows.push({
+        key,
+        label: result
+          ? "已替换笔记草稿（未保存）"
+          : "正在替换笔记草稿…",
+        isPending: !result,
+      });
+      return;
+    }
+
+    const title =
+      result?.title?.trim() || output.title?.trim() || "无标题";
+    rows.push({
+      key,
+      label: result
+        ? `已创建笔记《${title}》`
+        : "正在创建笔记…",
+      isPending: !result,
+      noteId: result?.noteId,
+      folderId: result?.folderId,
+    });
+  });
+
+  return rows;
+}
+
+/** Collect tool outputs that propose a note action and have not been applied. */
+function collectNoteActions(
+  messages: UIMessage[],
+  appliedKeys: Set<string>,
+) {
+  const actions: { key: string; action: AiNoteAction }[] = [];
+
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    message.parts.forEach((raw, index) => {
+      const part = raw as unknown as ToolPartLike;
+      const name = toolNameOf(part);
+      if (!NOTE_TOOL_NAMES.has(name) || part.state !== "output-available") {
+        return;
+      }
+      const key = part.toolCallId ?? `${message.id}-${index}`;
+      if (appliedKeys.has(key)) return;
+
+      const output =
+        part.output && typeof part.output === "object"
+          ? (part.output as NoteToolResult & {
+              content?: string;
+              folderId?: string;
+            })
+          : null;
+      if (!output || output.ok === false || !output.content) return;
+
+      if (name === "create_note") {
+        actions.push({
+          key,
+          action: {
+            type: "create",
+            content: output.content,
+            title: output.title?.trim() || "AI 笔记",
+            folderId: output.folderId,
+          },
+        });
+        return;
+      }
+
+      actions.push({
+        key,
+        action: {
+          type: name === "replace_current_note" ? "replace" : "append",
+          content: output.content,
+          noteId: output.noteId,
+        },
+      });
+    });
+  }
+
+  return actions;
+}
+
 function shortTitle(title: string | null | undefined) {
   const value = title?.trim() || "无标题笔记";
   return value.length > 28 ? `${value.slice(0, 28)}…` : value;
@@ -99,8 +293,22 @@ export function AiAssistantPanel({
   isNarrow = false,
   onClose,
   noteId,
+  noteTitle,
   getNoteContext,
+  onBusyChange,
+  onOpenNote,
+  onApplyAction,
 }: AiAssistantPanelProps) {
+  const contentProps = {
+    onClose,
+    noteId,
+    noteTitle,
+    getNoteContext,
+    onBusyChange,
+    onOpenNote,
+    onApplyAction,
+  };
+
   if (isNarrow) {
     return (
       <BottomSheet
@@ -113,11 +321,7 @@ export function AiAssistantPanel({
         padding={0}
         purpose="form"
       >
-        <AiAssistantContent
-          onClose={onClose}
-          noteId={noteId}
-          getNoteContext={getNoteContext}
-        />
+        <AiAssistantContent {...contentProps} />
       </BottomSheet>
     );
   }
@@ -134,11 +338,7 @@ export function AiAssistantPanel({
       isScrollable={false}
       className="ai-panel"
     >
-      <AiAssistantContent
-        onClose={onClose}
-        noteId={noteId}
-        getNoteContext={getNoteContext}
-      />
+      <AiAssistantContent {...contentProps} />
     </LayoutPanel>
   );
 }
@@ -146,7 +346,11 @@ export function AiAssistantPanel({
 function AiAssistantContent({
   onClose,
   noteId,
+  noteTitle,
   getNoteContext,
+  onBusyChange,
+  onOpenNote,
+  onApplyAction,
 }: AiAssistantContentProps) {
   const transport = useMemo(
     () => new DefaultChatTransport({ api: "/api/ai/chat", fetch: aiFetch }),
@@ -164,9 +368,16 @@ function AiAssistantContent({
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
   const [isNoteAttached, setIsNoteAttached] = useState(true);
+  const [appliedResults, setAppliedResults] = useState<
+    Record<string, AiNoteActionResult>
+  >({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const previousNoteId = useRef(noteId);
   const copyTimer = useRef<number | null>(null);
+  const isBusyRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
+  const hasStreamedRef = useRef(false);
+  const appliedToolKeys = useRef<Set<string>>(new Set());
   const toast = useToast();
 
   useEffect(
@@ -206,20 +417,97 @@ function AiAssistantContent({
     stop();
     setMessages([]);
     setIsNoteAttached(true);
-  }, [noteId, setMessages, stop]);
+    setAppliedResults({});
+    appliedToolKeys.current.clear();
+    hasSubmittedRef.current = false;
+    hasStreamedRef.current = false;
+    isBusyRef.current = false;
+    onBusyChange?.(false);
+  }, [noteId, setMessages, stop, onBusyChange]);
 
   const isStreaming = status === "submitted" || status === "streaming";
   const lastMessage = messages[messages.length - 1];
   const showsPendingAssistant =
     isStreaming && lastMessage?.role !== "assistant";
   const noteContext = getNoteContext();
-  const hasNote = Boolean(noteId && noteContext);
+  const displayNoteTitle =
+    noteTitle?.trim() || noteContext?.title?.trim() || "";
+  const hasNote = Boolean(noteId && (noteContext || displayNoteTitle));
   const assistantAvatar = <Icon icon={Bot} size="lg" color="accent" />;
+
+  const applyToolActions = useCallback(async () => {
+    const actions = collectNoteActions(messages, appliedToolKeys.current);
+
+    for (const { key, action } of actions) {
+      appliedToolKeys.current.add(key);
+      try {
+        if (!onApplyAction) throw new Error("无法写入当前笔记。");
+        const result = await onApplyAction(action);
+        setAppliedResults((previous) => ({
+          ...previous,
+          [key]: result ?? {},
+        }));
+
+        if (action.type === "create") {
+          toast({
+            body: `已创建笔记《${result?.title || action.title}》。`,
+          });
+        } else {
+          toast({ body: "已写入笔记草稿，记得保存。" });
+        }
+      } catch (applyError) {
+        setAppliedResults((previous) => ({
+          ...previous,
+          [key]: {
+            error:
+              applyError instanceof Error
+                ? applyError.message
+                : "写入笔记失败。",
+          },
+        }));
+      }
+    }
+  }, [messages, onApplyAction, toast]);
+
+  useEffect(() => {
+    if (isStreaming) {
+      hasStreamedRef.current = true;
+      if (!isBusyRef.current) {
+        isBusyRef.current = true;
+        onBusyChange?.(true);
+      }
+      return;
+    }
+    if (!hasSubmittedRef.current) return;
+    if (!hasStreamedRef.current && !error) return;
+    hasSubmittedRef.current = false;
+    hasStreamedRef.current = false;
+    isBusyRef.current = false;
+    onBusyChange?.(false);
+  }, [isStreaming, error, onBusyChange]);
+
+  useEffect(() => {
+    void applyToolActions();
+  }, [applyToolActions]);
+
+  useEffect(
+    () => () => {
+      if (isBusyRef.current) {
+        isBusyRef.current = false;
+        onBusyChange?.(false);
+      }
+    },
+    [onBusyChange],
+  );
 
   function submit(value: string) {
     const text = value.trim();
     if (!text || isStreaming || !isConfigured) return;
     setDraft("");
+    hasSubmittedRef.current = true;
+    hasStreamedRef.current = false;
+    isBusyRef.current = true;
+    onBusyChange?.(true);
 
     const context = isNoteAttached ? getNoteContext() : null;
     void sendMessage(
@@ -231,7 +519,12 @@ function AiAssistantContent({
           model: selectedModel || undefined,
         },
       },
-    );
+    ).catch(() => {
+      hasSubmittedRef.current = false;
+      hasStreamedRef.current = false;
+      isBusyRef.current = false;
+      onBusyChange?.(false);
+    });
   }
 
   async function copyMessage(message: UIMessage) {
@@ -253,7 +546,7 @@ function AiAssistantContent({
     <ChatComposer
       value={draft}
       onChange={setDraft}
-      onSubmit={submit}
+      onSubmit={(value) => void submit(value)}
       onStop={stop}
       isStopShown={isStreaming}
       isDisabled={!isConfigured}
@@ -265,7 +558,7 @@ function AiAssistantContent({
       headerActions={
         hasNote && isNoteAttached ? (
           <Token
-            label={`笔记：${shortTitle(noteContext?.title)}`}
+            label={shortTitle(displayNoteTitle)}
             icon={<Icon icon={FileText} size="sm" />}
             size="sm"
             onRemove={() => setIsNoteAttached(false)}
@@ -325,7 +618,7 @@ function AiAssistantContent({
               variant="secondary"
               size="sm"
               isDisabled={!isConfigured || isStreaming}
-              onClick={() => submit(suggestion)}
+              onClick={() => void submit(suggestion)}
             />
           ))}
         </HStack>
@@ -368,6 +661,12 @@ function AiAssistantContent({
             onClick={() => {
               stop();
               setMessages([]);
+              setAppliedResults({});
+              appliedToolKeys.current.clear();
+              hasSubmittedRef.current = false;
+              hasStreamedRef.current = false;
+              isBusyRef.current = false;
+              onBusyChange?.(false);
             }}
           />
           <IconButton
@@ -391,43 +690,90 @@ function AiAssistantContent({
       >
         {messages.length > 0 || showsPendingAssistant ? (
           <ChatMessageList>
-            {messages.map((message) => (
-            <ChatMessage
-              key={message.id}
-              sender={message.role === "user" ? "user" : "assistant"}
-              avatar={
-                message.role === "user" ? null : assistantAvatar
-              }
-            >
-              <ChatMessageBubble
-                variant="filled"
-                metadata={
-                  message.role === "assistant" &&
-                  !(isStreaming && message.id === lastMessage?.id) ? (
-                    <IconButton
-                      label="复制回答"
-                      tooltip={
-                        copiedId === message.id ? "已复制" : "复制回答"
-                      }
-                      icon={
-                        <Icon
-                          icon={copiedId === message.id ? Check : Copy}
-                        />
-                      }
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void copyMessage(message)}
-                    />
-                  ) : undefined
-                }
-              >
-                <Markdown density="compact">
-                  {messageText(message) ||
-                    (message.role === "user" ? "" : "正在思考…")}
-                </Markdown>
-              </ChatMessageBubble>
-            </ChatMessage>
-          ))}
+            {messages.map((message) => {
+              const text = messageText(message);
+              const tools = toolStatuses(message, appliedResults);
+              const isStreamingMessage =
+                isStreaming && message.id === lastMessage?.id;
+
+              return (
+                <ChatMessage
+                  key={message.id}
+                  sender={message.role === "user" ? "user" : "assistant"}
+                  avatar={message.role === "user" ? null : assistantAvatar}
+                  metadata={
+                    message.role === "assistant" &&
+                    text &&
+                    !isStreamingMessage ? (
+                      <IconButton
+                        label="复制回答"
+                        tooltip={
+                          copiedId === message.id ? "已复制" : "复制回答"
+                        }
+                        icon={
+                          <Icon
+                            icon={copiedId === message.id ? Check : Copy}
+                          />
+                        }
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void copyMessage(message)}
+                      />
+                    ) : undefined
+                  }
+                >
+                  <ChatMessageBubble variant="filled">
+                    <VStack gap={2} width="100%">
+                      {text ? (
+                        <Markdown density="compact">{text}</Markdown>
+                      ) : tools.length === 0 ? (
+                        <Markdown density="compact">
+                          {message.role === "user" ? "" : "正在思考…"}
+                        </Markdown>
+                      ) : null}
+
+                      {tools.map((tool) => (
+                        <HStack
+                          key={tool.key}
+                          gap={1}
+                          vAlign="center"
+                          wrap="wrap"
+                        >
+                          <Icon
+                            icon={
+                              tool.isError
+                                ? AlertCircle
+                                : tool.isPending
+                                  ? LoaderCircle
+                                  : Check
+                            }
+                            size="sm"
+                            color={tool.isError ? "error" : "secondary"}
+                          />
+                          <Text
+                            type="supporting"
+                            size="sm"
+                            color="secondary"
+                          >
+                            {tool.label}
+                          </Text>
+                          {tool.noteId && onOpenNote ? (
+                            <Button
+                              label="打开"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                onOpenNote(tool.noteId!, tool.folderId)
+                              }
+                            />
+                          ) : null}
+                        </HStack>
+                      ))}
+                    </VStack>
+                  </ChatMessageBubble>
+                </ChatMessage>
+              );
+            })}
           {showsPendingAssistant ? (
             <ChatMessage sender="assistant" avatar={assistantAvatar}>
               <ChatMessageBubble variant="filled">

@@ -170,6 +170,16 @@ export async function ensureDefaultFolder(userId: string) {
   return again;
 }
 
+/** Folder list used by the AI tools when creating a note. */
+export async function listFolders(userId: string): Promise<Folder[]> {
+  await ensureDefaultFolder(userId);
+  const rows = await db
+    .select()
+    .from(folders)
+    .where(eq(folders.userId, userId));
+  return rows.map(toFolder);
+}
+
 export async function getWorkspace(userId: string): Promise<Workspace> {
   await ensureDefaultFolder(userId);
 

@@ -63,7 +63,8 @@ import {
   useDeleteNoteMutation,
   useSaveNoteMutation,
 } from "@/hooks/use-workspace-mutations";
-import type { AiNoteContext } from "@/lib/ai/types";
+import type { AiNoteContext, NoteEditorActions } from "@/lib/ai/types";
+import { appendNoteContent, extractHeadingTitle } from "@/lib/ai/note-tool-utils";
 import { BrandIllustration } from "@/components/forms/brand-illustration";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
@@ -219,6 +220,8 @@ interface NoteEditorProps {
   accountId: string;
   isNew: boolean;
   aiNoteRef?: MutableRefObject<AiNoteContext | null>;
+  editorActionsRef?: MutableRefObject<NoteEditorActions | null>;
+  isLocked?: boolean;
   onNewNoteInitialized: (id: string) => void;
   isExpanded: boolean;
   canExpand: boolean;
@@ -234,6 +237,8 @@ export function NoteEditor({
   accountId,
   isNew,
   aiNoteRef,
+  editorActionsRef,
+  isLocked = false,
   onNewNoteInitialized,
   isExpanded,
   canExpand,
@@ -349,14 +354,38 @@ export function NoteEditor({
     setDraft(next);
   }
 
+  /** Apply AI content to the draft without leaving the current view mode. */
+  function applyEditorContent(
+    nextContent: string,
+    mode: "append" | "replace",
+  ) {
+    const heading = extractHeadingTitle(nextContent);
+    const nextTitle =
+      heading && (mode === "replace" || !value.title.trim())
+        ? heading.slice(0, 500)
+        : value.title;
+
+    updateDraft({
+      content: nextContent,
+      ...(nextTitle !== value.title ? { title: nextTitle } : {}),
+    });
+  }
+
+  function appendContent(content: string) {
+    if (!canEdit || !content.trim()) return false;
+    applyEditorContent(appendNoteContent(value.content, content), "append");
+    return true;
+  }
+
+  function replaceContent(content: string) {
+    if (!canEdit || !content.trim()) return false;
+    applyEditorContent(content, "replace");
+    return true;
+  }
+
   const save = useCallback(async () => {
-    if (
-      !draft ||
-      !saved ||
-      !canEdit ||
-      saveMutation.isPending ||
-      sameDraft(draft, saved)
-    ) {
+    if (saveMutation.isPending) return;
+    if (!draft || !saved || !canEdit || sameDraft(draft, saved)) {
       return;
     }
     const snapshot = draft;
@@ -386,6 +415,17 @@ export function NoteEditor({
       toast({ body: "保存失败，请重试。", type: "error" });
     }
   }, [draft, saved, canEdit, saveMutation, id, setError, toast]);
+
+  useEffect(() => {
+    if (!editorActionsRef) return;
+    editorActionsRef.current = {
+      appendContent,
+      replaceContent,
+    };
+    return () => {
+      editorActionsRef.current = null;
+    };
+  });
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -496,11 +536,13 @@ export function NoteEditor({
     if (view) applyMarkdownSnippet(view, snippet);
   }
 
-  const saveStatus = saveMutation.isPending
-    ? { label: "正在保存…", variant: "accent" as const }
-    : isDirty
-      ? { label: "有未保存的更改", variant: "neutral" as const }
-      : { label: "已保存", variant: "success" as const };
+  const saveStatus = isLocked
+    ? { label: "AI 正在写入…", variant: "accent" as const }
+    : saveMutation.isPending
+      ? { label: "正在保存…", variant: "accent" as const }
+      : isDirty
+        ? { label: "有未保存的更改", variant: "neutral" as const }
+        : { label: "已保存", variant: "success" as const };
 
   const lastUpdated =
     savedAt && savedAt > note.updatedAt ? savedAt : note.updatedAt;
@@ -527,7 +569,7 @@ export function NoteEditor({
       variant="primary"
       size="sm"
       isLoading={saveMutation.isPending}
-      isDisabled={!isDirty || !canEdit}
+      isDisabled={!isDirty || !canEdit || isLocked}
       onClick={() => void save()}
     />
   );
@@ -540,6 +582,7 @@ export function NoteEditor({
         size: "sm",
         variant: "ghost",
         isIconOnly: true,
+        isDisabled: isLocked,
         icon: <Icon icon="moreHorizontal" />,
       }}
       menuMaxHeight={800}
@@ -657,7 +700,7 @@ export function NoteEditor({
                 size="lg"
                 containerClassName="min-w-0 flex-1"
                 controlClassName="note-title-input-control"
-                isDisabled={!canEdit}
+                isDisabled={!canEdit || isLocked}
               />
               {!isOwner && (
                 <Text type="supporting" size="sm" className="shrink-0">
@@ -729,6 +772,7 @@ export function NoteEditor({
                       icon={<Icon icon={Undo2} color="inherit" />}
                       variant="ghost"
                       size="sm"
+                      isDisabled={isLocked}
                       onClick={() => runHistoryCommand("undo")}
                     />
                     <IconButton
@@ -737,6 +781,7 @@ export function NoteEditor({
                       icon={<Icon icon={Redo2} color="inherit" />}
                       variant="ghost"
                       size="sm"
+                      isDisabled={isLocked}
                       onClick={() => runHistoryCommand("redo")}
                     />
                     {TOOLBAR_SNIPPETS.map((snippet) => (
@@ -747,6 +792,7 @@ export function NoteEditor({
                         icon={<Icon icon={snippet.icon} color="inherit" />}
                         variant="ghost"
                         size="sm"
+                        isDisabled={isLocked}
                         onClick={() => insertSnippet(snippet)}
                       />
                     ))}
@@ -764,7 +810,7 @@ export function NoteEditor({
             height="100%"
             value={value.content}
             extensions={markdownExtensions}
-            editable={canEdit}
+            editable={canEdit && !isLocked}
             basicSetup={editorSetup}
             placeholder="写点什么..."
             onCreateEditor={(view) => {

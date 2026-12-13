@@ -10,3 +10,25 @@ export interface AiModelsResponse {
   defaultModel: string;
   isConfigured: boolean;
 }
+
+export type AiNoteAction =
+  | { type: "append" | "replace"; content: string; noteId?: string }
+  | {
+      type: "create";
+      content: string;
+      title: string;
+      folderId?: string;
+    };
+
+export interface AiNoteActionResult {
+  noteId?: string;
+  folderId?: string;
+  title?: string;
+  error?: string;
+}
+
+/** Editor hooks the AI panel uses to apply prepared note content. */
+export interface NoteEditorActions {
+  appendContent: (content: string) => boolean;
+  replaceContent: (content: string) => boolean;
+}
