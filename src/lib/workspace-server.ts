@@ -48,6 +48,7 @@ const noteHeadColumns = {
   id: notes.id,
   folderId: notes.folderId,
   title: notes.title,
+  tagIds: notes.tagIds,
   updatedAt: notes.updatedAt,
 };
 
@@ -60,6 +61,7 @@ type NoteListRow = {
   id: string;
   folderId: string;
   title: string;
+  tagIds: string[];
   updatedAt: Date;
   contentHead?: string;
 };
@@ -290,6 +292,7 @@ export async function listWorkspaceNotes(
     accessRole: role,
     folderId: row.folderId,
     title: row.title,
+    tagIds: row.tagIds,
     ...(filters.trash ? { preview: notePreview(row.contentHead ?? "") } : {}),
     updatedAt: row.updatedAt.toISOString(),
   });

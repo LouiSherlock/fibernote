@@ -22,9 +22,11 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import {
   ChevronDown,
+  FileInput,
   Folder as FolderIcon,
   FolderPlus,
   LogOut,
+  Pencil,
   Tag as TagIcon,
   Trash2,
 } from "lucide-react";
@@ -43,6 +45,8 @@ interface AppSideNavProps {
   tagCounts: Record<string, number>;
   onSelectFolder: (folderId: string) => void;
   onCreateNote: () => void;
+  onImport: () => void;
+  isImporting?: boolean;
   onCreateFolder: () => void;
   onRenameFolder: (folder: Folder) => void;
   onDeleteFolder: (folder: Folder) => void;
@@ -129,6 +133,8 @@ export function AppSideNav({
   tagCounts,
   onSelectFolder,
   onCreateNote,
+  onImport,
+  isImporting = false,
   onCreateFolder,
   onRenameFolder,
   onDeleteFolder,
@@ -155,6 +161,7 @@ export function AppSideNav({
         <DropdownMenu
           button={{
             label: "更多新建选项",
+            tooltip: "更多",
             variant: "primary",
             size: "lg",
             isIconOnly: true,
@@ -174,6 +181,12 @@ export function AppSideNav({
               label: "新建标签",
               icon: TagIcon,
               onClick: onCreateTag,
+            },
+            {
+              label: "导入 Markdown",
+              icon: FileInput,
+              isDisabled: isImporting,
+              onClick: onImport,
             },
           ]}
         />
@@ -281,6 +294,7 @@ export function AppSideNav({
                       <DropdownMenu
                         button={{
                           label: `管理文件夹 ${folder.name}`,
+                          tooltip: "更多",
                           size: "sm",
                           variant: "ghost",
                           isIconOnly: true,
@@ -291,11 +305,13 @@ export function AppSideNav({
                         items={[
                           {
                             label: "重命名",
+                            icon: Pencil,
                             onClick: () => onRenameFolder(folder),
                           },
                           { type: "divider" },
                           {
                             label: "删除文件夹",
+                            icon: Trash2,
                             variant: "destructive",
                             onClick: () => onDeleteFolder(folder),
                           },
@@ -322,6 +338,7 @@ export function AppSideNav({
                 <DropdownMenu
                   button={{
                     label: `管理标签 ${tag.name}`,
+                    tooltip: "更多",
                     size: "sm",
                     variant: "ghost",
                     isIconOnly: true,
@@ -332,11 +349,13 @@ export function AppSideNav({
                   items={[
                     {
                       label: "重命名",
+                      icon: Pencil,
                       onClick: () => onRenameTag(tag),
                     },
                     { type: "divider" },
                     {
                       label: "删除标签",
+                      icon: Trash2,
                       variant: "destructive",
                       onClick: () => onDeleteTag(tag),
                     },

@@ -13,7 +13,7 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import { FileText } from "lucide-react";
+import { FileText, RotateCcw, Trash2 } from "lucide-react";
 import type { NoteListItem } from "@/lib/workspace-types";
 
 interface TrashBinSheetProps {
@@ -102,20 +102,24 @@ export function TrashBinSheet({
                     <DropdownMenu
                       button={{
                         label: `更多回收站操作：${note.title.trim() || "无标题"}`,
+                        tooltip: "更多",
                         size: "sm",
                         variant: "ghost",
                         isIconOnly: true,
                         icon: <Icon icon="moreHorizontal" />,
                       }}
+                      menuMaxHeight={800}
                       presentation="adaptive"
                       items={[
                         {
                           label: "恢复笔记",
+                          icon: RotateCcw,
                           onClick: () => onRestore(note),
                         },
                         { type: "divider" },
                         {
                           label: "永久删除",
+                          icon: Trash2,
                           variant: "destructive",
                           onClick: () => onPermanentlyDelete(note),
                         },

@@ -391,13 +391,37 @@ export function NoteEditor({
     );
   }
 
-  function toggleTag(tag: Tag) {
+  async function toggleTag(tag: Tag) {
     if (!canEdit) return;
-    updateDraft({
-      tagIds: value.tagIds.includes(tag.id)
-        ? value.tagIds.filter((tagId) => tagId !== tag.id)
-        : [...value.tagIds, tag.id],
-    });
+    const currentTagIds = draftRef.current?.tagIds ?? value.tagIds;
+    const isAdding = !currentTagIds.includes(tag.id);
+    const nextTagIds = isAdding
+      ? [...currentTagIds, tag.id]
+      : currentTagIds.filter((tagId) => tagId !== tag.id);
+
+    // Tags take effect on their own: show the change in the draft at once and
+    // persist it right away, so the note list and tag counts update without
+    // waiting for the Save button. Title/content edits stay unsaved.
+    updateDraft({ tagIds: nextTagIds });
+    try {
+      const savedNote = await saveMutation.mutateAsync({
+        id,
+        patch: { tagIds: nextTagIds },
+      });
+      setSaved((previous) =>
+        previous ? { ...previous, tagIds: savedNote.tagIds } : previous,
+      );
+      patchNote(savedNote);
+      setError(null);
+      toast({
+        body: isAdding
+          ? `已添加标签“${tag.name}”。`
+          : `已移除标签“${tag.name}”。`,
+      });
+    } catch (error) {
+      setError(errorMessage(error));
+      toast({ body: "更新标签失败，请重试。", type: "error" });
+    }
   }
 
   async function removeNote() {
@@ -494,11 +518,13 @@ export function NoteEditor({
     <DropdownMenu
       button={{
         label: "更多笔记操作",
+        tooltip: "更多",
         size: "sm",
         variant: "ghost",
         isIconOnly: true,
         icon: <Icon icon="moreHorizontal" />,
       }}
+      menuMaxHeight={800}
       items={[
         {
           label: "复制 Markdown",
@@ -531,7 +557,7 @@ export function NoteEditor({
                           ) : (
                             <Icon icon={TagIcon} color="secondary" size="sm" />
                           ),
-                          onClick: () => toggleTag(tag),
+                          onClick: () => void toggleTag(tag),
                         })),
                         { type: "divider" as const },
                         {

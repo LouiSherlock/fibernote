@@ -641,6 +641,26 @@ export function NotesWorkspace({
     }
   }
 
+  async function toggleNoteTag(note: Note, tag: Tag) {
+    const hasTag = note.tagIds.includes(tag.id);
+    const nextTagIds = hasTag
+      ? note.tagIds.filter((tagId) => tagId !== tag.id)
+      : [...note.tagIds, tag.id];
+    try {
+      const updated = await saveNote({ id: note.id, tagIds: nextTagIds });
+      patchNote(updated);
+      toast({
+        body: hasTag
+          ? `已移除标签“${tag.name}”。`
+          : `已添加标签“${tag.name}”。`,
+      });
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "更新标签失败，请重试。", type: "error" });
+    }
+  }
+
   async function confirmDeleteTag() {
     if (!tagToDelete) return;
     try {
@@ -811,6 +831,7 @@ export function NotesWorkspace({
       search={search}
       selectedId={selectedId}
       folders={folders}
+      tags={tags}
       isTrashView={isTrashView}
       selectedTagName={selectedTagName}
       activeScopeTitle={activeScopeTitle}
@@ -819,11 +840,11 @@ export function NotesWorkspace({
       onSearchChange={setSearch}
       onSelect={openNote}
       onCreate={() => void addNote()}
-      onImport={() => setIsImportDialogOpen(true)}
       onRename={setNoteToRename}
       onShare={setNoteToShare}
+      onToggleTag={(note, tag) => void toggleNoteTag(note, tag)}
+      onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
       isCreating={isCreateNoteLoading}
-      isImporting={isImporting}
       onClearFilter={clearFilterAndSearch}
       onExport={exportNote}
       onExportPdf={(note) => void exportNotePdf(note)}
@@ -939,6 +960,11 @@ export function NotesWorkspace({
               setIsMobileNavOpen(false);
               void addNote();
             }}
+            onImport={() => {
+              setIsMobileNavOpen(false);
+              setIsImportDialogOpen(true);
+            }}
+            isImporting={isImporting}
             onCreateFolder={() => {
               setIsMobileNavOpen(false);
               setFolderDialog({ isOpen: true, folder: null });

@@ -18,6 +18,7 @@ export interface NoteListItem {
   folderId: string;
   title: string;
   preview?: string;
+  tagIds: string[];
   updatedAt: string;
 }
 

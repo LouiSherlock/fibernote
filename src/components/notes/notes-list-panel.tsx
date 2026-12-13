@@ -3,7 +3,6 @@
 import { startTransition, useDeferredValue, useMemo, useState } from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
-import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -17,8 +16,22 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
-import { FileText, Folder as FolderIcon, Users } from "lucide-react";
-import type { Folder, NoteListItem as Note } from "@/lib/workspace-types";
+import {
+  Download,
+  FileDown,
+  FileText,
+  Folder as FolderIcon,
+  FolderInput,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Share2,
+  Tag as TagIcon,
+  Tags,
+  Trash2,
+  Users,
+} from "lucide-react";
+import type { Folder, NoteListItem as Note, Tag } from "@/lib/workspace-types";
 
 interface NotesListPanelProps {
   notes: Note[];
@@ -27,6 +40,7 @@ interface NotesListPanelProps {
   search: string;
   selectedId: string | null;
   folders: Folder[];
+  tags: Tag[];
   isTrashView: boolean;
   selectedTagName: string | null;
   activeScopeTitle?: string;
@@ -35,11 +49,11 @@ interface NotesListPanelProps {
   onSearchChange: (value: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
-  onImport: () => void;
   onRename: (note: Note) => void;
   onShare: (note: Note) => void;
+  onToggleTag: (note: Note, tag: Tag) => void;
+  onCreateTag: () => void;
   isCreating?: boolean;
-  isImporting?: boolean;
   onClearFilter: () => void;
   onExport: (note: Note) => void;
   onExportPdf: (note: Note) => void;
@@ -57,6 +71,7 @@ export function NotesListPanel({
   search,
   selectedId,
   folders,
+  tags,
   isTrashView,
   selectedTagName,
   activeScopeTitle,
@@ -65,11 +80,11 @@ export function NotesListPanel({
   onSearchChange,
   onSelect,
   onCreate,
-  onImport,
   onRename,
   onShare,
+  onToggleTag,
+  onCreateTag,
   isCreating = false,
-  isImporting = false,
   onClearFilter,
   onExport,
   onExportPdf,
@@ -90,9 +105,6 @@ export function NotesListPanel({
   const deferredNotes = useDeferredValue(notes);
   const hasSearch = deferredSearch.trim().length > 0;
   const isGroupedSearch = hasSearch && !isTrashView;
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [menuResetKey, setMenuResetKey] = useState(0);
-  const [contextNote, setContextNote] = useState<Note | null>(null);
 
   const handleSearchChange = (nextValue: string) => {
     setInputValue(nextValue);
@@ -141,87 +153,38 @@ export function NotesListPanel({
     return groups;
   }, [deferredNotes, folders, isGroupedSearch]);
 
-  const contextItems = contextNote
-    ? isTrashView
+  const tagMenuItems = (note: Note) =>
+    tags.length > 0
       ? [
-          {
-            label: "恢复笔记",
-            onClick: () => onRestore(contextNote),
-          },
-          {
-            label: "永久删除",
-            variant: "destructive" as const,
-            onClick: () => onPermanentlyDelete(contextNote),
-          },
+          ...tags.map((tag) => ({
+            id: tag.id,
+            label: tag.name,
+            icon: note.tagIds.includes(tag.id) ? (
+              <Icon icon="check" color="accent" size="sm" />
+            ) : (
+              <Icon icon={TagIcon} color="secondary" size="sm" />
+            ),
+            onClick: () => onToggleTag(note, tag),
+          })),
           { type: "divider" as const },
           {
-            label: "导出 Markdown",
-            onClick: () => onExport(contextNote),
-          },
-          {
-            label: "导出 PDF",
-            onClick: () => onExportPdf(contextNote),
+            label: "新建标签",
+            icon: Plus,
+            onClick: onCreateTag,
           },
         ]
       : [
-          ...(contextNote.accessRole === "owner"
-            ? [
-                {
-                  label: "删除",
-                  variant: "destructive" as const,
-                  onClick: () => onDelete(contextNote),
-                },
-                {
-                  label: "重命名",
-                  onClick: () => onRename(contextNote),
-                },
-                {
-                  label: "移动到",
-                  items:
-                    folders.filter(
-                      (folder) => folder.id !== contextNote.folderId,
-                    ).length > 0
-                      ? folders
-                          .filter(
-                            (folder) => folder.id !== contextNote.folderId,
-                          )
-                          .map((folder) => ({
-                            label: folder.name,
-                            onClick: () => onMoveNote(contextNote, folder.id),
-                          }))
-                      : [{ label: "没有其他文件夹", isDisabled: true }],
-                },
-              ]
-            : []),
           {
-            label: "导出 Markdown",
-            onClick: () => onExport(contextNote),
+            label: "还没有标签",
+            icon: TagIcon,
+            isDisabled: true,
           },
           {
-            label: "导出 PDF",
-            onClick: () => onExportPdf(contextNote),
+            label: "新建标签",
+            icon: Plus,
+            onClick: onCreateTag,
           },
-          ...(contextNote.accessRole === "owner"
-            ? [
-                {
-                  label: "分享",
-                  onClick: () => onShare(contextNote),
-                },
-              ]
-            : []),
-        ]
-    : [
-        {
-          label: "新建笔记",
-          onClick: onCreate,
-          isDisabled: isCreating || isTrashView,
-        },
-        {
-          label: "导入 Markdown",
-          onClick: onImport,
-          isDisabled: isImporting || isTrashView,
-        },
-      ];
+        ];
 
   const renderNoteItem = (note: Note) => {
     const isOwnerNote = !note.accessRole || note.accessRole === "owner";
@@ -229,7 +192,6 @@ export function NotesListPanel({
       <ListItem
         key={note.id}
         className="note-row"
-        data-menu-open={openMenuId === note.id ? "true" : "false"}
         label={note.title.trim() || "无标题"}
         startContent={<Icon icon={FileText} size="lg" color="secondary" />}
         description={
@@ -251,11 +213,6 @@ export function NotesListPanel({
         isSelected={note.id === selectedId}
         align="center"
         onClick={isTrashView ? undefined : () => onSelect(note.id)}
-        onContextMenu={() => {
-          setOpenMenuId(null);
-          setMenuResetKey((key) => key + 1);
-          setContextNote(note);
-        }}
         endContent={
           <HStack className="note-row-end" hAlign="end" vAlign="center">
             <HStack
@@ -264,81 +221,122 @@ export function NotesListPanel({
               onClick={(event) => event.stopPropagation()}
             >
               <DropdownMenu
-                key={`${note.id}-${menuResetKey}`}
                 button={{
                   label: `更多笔记操作：${note.title.trim() || "无标题"}`,
+                  tooltip: "更多",
                   size: "sm",
                   variant: "ghost",
                   isIconOnly: true,
                   icon: <Icon icon="moreHorizontal" />,
                 }}
+                menuMaxHeight={800}
                 presentation="adaptive"
-                onOpenChange={(open) => setOpenMenuId(open ? note.id : null)}
-                items={[
-                  ...(!isTrashView && isOwnerNote
+                items={
+                  isTrashView
                     ? [
-                        {
-                          label: "移动到文件夹",
-                          items:
-                            folders.filter(
-                              (folder) => folder.id !== note.folderId,
-                            ).length > 0
-                              ? folders
-                                  .filter(
-                                    (folder) => folder.id !== note.folderId,
-                                  )
-                                  .map((folder) => ({
-                                    label: folder.name,
-                                    onClick: () => onMoveNote(note, folder.id),
-                                  }))
-                              : [
-                                  {
-                                    label: "没有其他文件夹",
-                                    isDisabled: true,
-                                  },
-                                ],
-                        },
-                        { type: "divider" as const },
-                      ]
-                    : []),
-                  {
-                    label: "导出 Markdown",
-                    onClick: () => onExport(note),
-                  },
-                  {
-                    label: "导出 PDF",
-                    onClick: () => onExportPdf(note),
-                  },
-                  ...(isOwnerNote
-                    ? [
-                        { type: "divider" as const },
-                        ...(isTrashView
+                        ...(isOwnerNote
                           ? [
                               {
                                 label: "恢复笔记",
+                                icon: RotateCcw,
                                 onClick: () => onRestore(note),
                               },
                               {
                                 label: "永久删除",
+                                icon: Trash2,
                                 variant: "destructive" as const,
                                 onClick: () => onPermanentlyDelete(note),
+                              },
+                              { type: "divider" as const },
+                            ]
+                          : []),
+                        {
+                          label: "导出 Markdown",
+                          icon: Download,
+                          onClick: () => onExport(note),
+                        },
+                        {
+                          label: "导出 PDF",
+                          icon: FileDown,
+                          onClick: () => onExportPdf(note),
+                        },
+                      ]
+                    : [
+                        ...(isOwnerNote
+                          ? [
+                              {
+                                label: "重命名",
+                                icon: Pencil,
+                                onClick: () => onRename(note),
+                              },
+                              {
+                                label: "移动到文件夹",
+                                icon: FolderInput,
+                                items:
+                                  folders.filter(
+                                    (folder) => folder.id !== note.folderId,
+                                  ).length > 0
+                                    ? folders
+                                        .filter(
+                                          (folder) =>
+                                            folder.id !== note.folderId,
+                                        )
+                                        .map((folder) => ({
+                                          label: folder.name,
+                                          icon: FolderIcon,
+                                          onClick: () =>
+                                            onMoveNote(note, folder.id),
+                                        }))
+                                    : [
+                                        {
+                                          label: "没有其他文件夹",
+                                          icon: FolderIcon,
+                                          isDisabled: true,
+                                        },
+                                      ],
+                              },
+                              {
+                                label: "标记标签",
+                                icon: Tags,
+                                items: tagMenuItems(note),
+                              },
+                              { type: "divider" as const },
+                            ]
+                          : []),
+                        {
+                          label: "导出 Markdown",
+                          icon: Download,
+                          onClick: () => onExport(note),
+                        },
+                        {
+                          label: "导出 PDF",
+                          icon: FileDown,
+                          onClick: () => onExportPdf(note),
+                        },
+                        { type: "divider" as const },
+                        ...(isOwnerNote
+                          ? [
+                              {
+                                label: "分享",
+                                icon: Share2,
+                                onClick: () => onShare(note),
+                              },
+                              {
+                                label: "移入回收站",
+                                icon: Trash2,
+                                variant: "destructive" as const,
+                                onClick: () => onDelete(note),
                               },
                             ]
                           : [
                               {
-                                label: "移入回收站",
-                                variant: "destructive" as const,
-                                onClick: () => onDelete(note),
+                                label: "共享笔记",
+                                icon: Users,
+                                isDisabled: true,
                               },
                             ]),
                       ]
-                    : [
-                        {
-                          label: "共享笔记",
-                          isDisabled: true,
-                        },
-                      ]),
-                ]}
+                }
               />
             </HStack>
           </HStack>
@@ -406,29 +404,7 @@ export function NotesListPanel({
         </LayoutHeader>
       }
       content={
-        <ContextMenu
-          label={
-            contextNote
-              ? `笔记操作 ${contextNote.title.trim() || "无标题"}`
-              : "笔记区域操作"
-          }
-          items={contextItems}
-          onOpenChange={(isOpen) => {
-            if (!isOpen) setContextNote(null);
-          }}
-        >
-          <LayoutContent
-            padding={2}
-            label="笔记"
-            onContextMenu={(event) => {
-              if (
-                !(event.target instanceof Element) ||
-                !event.target.closest(".note-row")
-              ) {
-                setContextNote(null);
-              }
-            }}
-          >
+        <LayoutContent padding={2} label="笔记">
             {isLoading ? (
             <VStack gap={2} padding={2}>
               <Skeleton height={48} radius={2} />
@@ -545,7 +521,6 @@ export function NotesListPanel({
             </List>
           )}
           </LayoutContent>
-        </ContextMenu>
       }
     />
   );
