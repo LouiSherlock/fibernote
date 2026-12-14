@@ -1,7 +1,7 @@
 import { validateUIMessages } from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
-import { hasImageParts, refreshImageUrls } from "@/lib/ai/image-parts";
+import { hasImageParts, keepOwnedImageParts } from "@/lib/ai/image-parts";
 import { createNoteTools } from "@/lib/ai/note-tools";
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
 import { readModel, isVisionModel } from "@/lib/ai/settings";
@@ -48,9 +48,9 @@ export async function POST(request: Request) {
     } catch {
       throw new AiError("invalid-request", "对话内容无效。");
     }
-    // Uploads are referenced by short-lived signed URLs; mint fresh ones for
-    // this request (and drop references that are not ours).
-    messages = await refreshImageUrls(messages, user.id);
+    // Signed image URLs expire after an hour; keep them as-is (no re-signing)
+    // but drop references that are not ours.
+    messages = keepOwnedImageParts(messages, user.id);
 
     const model = readModel({ model: input.model });
     if (hasImageParts(messages) && !isVisionModel(model)) {

@@ -1,9 +1,5 @@
 import { isFileUIPart, type UIMessage } from "ai";
-import {
-  IMAGE_BUCKET,
-  isOwnedImageKey,
-  signImageUrl,
-} from "@/lib/storage";
+import { IMAGE_BUCKET, isOwnedImageKey } from "@/lib/storage";
 
 function keyFromOurUrl(url: string, userId: string) {
   const endpoint = process.env.AWS_ENDPOINT_URL_S3?.trim();
@@ -45,34 +41,23 @@ export function hasImageParts(messages: UIMessage[]) {
 }
 
 /**
- * Image uploads are referenced by 5-minute signed URLs. History keeps those
- * parts for later turns, so mint a fresh URL for every request and drop
- * references that do not belong to this user.
+ * Keep image parts that belong to this user and drop foreign references.
+ * Signed URLs are intentionally left as-is: they expire after an hour, and
+ * an expired historical image simply fails instead of being re-signed.
  */
-export async function refreshImageUrls(
+export function keepOwnedImageParts(
   messages: UIMessage[],
   userId: string,
-): Promise<UIMessage[]> {
-  return Promise.all(
-    messages.map(async (message) => {
-      if (message.role !== "user") return message;
+): UIMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "user") return message;
 
-      const parts = await Promise.all(
-        message.parts.map(async (part) => {
-          if (!isImageFilePart(part)) return part;
-          if (part.url.startsWith("data:")) return part;
+    const parts = message.parts.filter((part) => {
+      if (!isImageFilePart(part)) return true;
+      if (part.url.startsWith("data:")) return true;
+      return keyFromOurUrl(part.url, userId) !== null;
+    });
 
-          const key = keyFromOurUrl(part.url, userId);
-          if (!key) return null;
-
-          return { ...part, url: await signImageUrl(key) };
-        }),
-      );
-
-      return {
-        ...message,
-        parts: parts.filter((part) => part !== null),
-      } as UIMessage;
-    }),
-  );
+    return { ...message, parts } as UIMessage;
+  });
 }
