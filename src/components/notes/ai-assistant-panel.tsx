@@ -13,6 +13,7 @@ import {
   ChatMessage,
   ChatMessageBubble,
   ChatMessageList,
+  ChatToolCalls,
 } from "@astryxdesign/core/Chat";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -27,11 +28,9 @@ import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
-  AlertCircle,
   Check,
   Copy,
   FileText,
-  LoaderCircle,
   Plus,
   Sparkles,
 } from "lucide-react";
@@ -117,14 +116,27 @@ interface NoteToolResult {
   error?: string;
 }
 
+interface ToolTiming {
+  start: number;
+  end?: number;
+}
+
 interface ToolStatusRow {
   key: string;
+  name: string;
   label: string;
   noteId?: string;
   folderId?: string;
   isError?: boolean;
   isPending?: boolean;
+  durationMs?: number;
 }
+
+const TOOL_DISPLAY_NAMES: Record<string, string> = {
+  append_to_current_note: "追加到当前笔记",
+  replace_current_note: "替换当前笔记",
+  create_note: "新建笔记",
+};
 
 const NOTE_TOOL_NAMES = new Set([
   "append_to_current_note",
@@ -138,21 +150,53 @@ function toolNameOf(part: ToolPartLike) {
   return "";
 }
 
+function formatToolDuration(durationMs: number) {
+  return durationMs < 1000
+    ? `${Math.max(1, Math.round(durationMs))}ms`
+    : `${(durationMs / 1000).toFixed(1)}s`;
+}
+
 function toolStatuses(
   message: UIMessage,
   applied: Record<string, AiNoteActionResult>,
+  timings: Map<string, ToolTiming>,
 ): ToolStatusRow[] {
   const rows: ToolStatusRow[] = [];
 
   message.parts.forEach((raw, index) => {
     const part = raw as unknown as ToolPartLike;
     const name = toolNameOf(part);
-    if (!NOTE_TOOL_NAMES.has(name)) return;
+    if (!name) return;
 
     const key = part.toolCallId ?? `${message.id}-${index}`;
-    if (part.state === "output-error") {
+    const timing = timings.get(key);
+    const durationMs =
+      timing?.end != null ? Math.max(0, timing.end - timing.start) : undefined;
+    const push = (
+      row: Omit<ToolStatusRow, "key" | "name" | "durationMs">,
+    ) =>
       rows.push({
         key,
+        name: TOOL_DISPLAY_NAMES[name] ?? name,
+        durationMs,
+        ...row,
+      });
+
+    // Only the note tools are wired up, but any tool part still deserves a row
+    // so the call list never silently drops activity.
+    if (!NOTE_TOOL_NAMES.has(name)) {
+      if (part.state === "output-error") {
+        push({ label: "调用失败", isError: true });
+      } else if (part.state === "output-available") {
+        push({ label: "已完成" });
+      } else {
+        push({ label: "调用中…", isPending: true });
+      }
+      return;
+    }
+
+    if (part.state === "output-error") {
+      push({
         label: name === "create_note" ? "新建笔记失败" : "写入笔记失败",
         isError: true,
       });
@@ -160,7 +204,7 @@ function toolStatuses(
     }
 
     if (part.state !== "output-available") {
-      rows.push({ key, label: "正在准备内容…", isPending: true });
+      push({ label: "正在准备内容…", isPending: true });
       return;
     }
 
@@ -170,8 +214,7 @@ function toolStatuses(
         : null;
 
     if (!output || output.ok === false) {
-      rows.push({
-        key,
+      push({
         label: output?.error ?? "写入笔记失败",
         isError: true,
       });
@@ -180,13 +223,12 @@ function toolStatuses(
 
     const result = applied[key];
     if (result?.error) {
-      rows.push({ key, label: result.error, isError: true });
+      push({ label: result.error, isError: true });
       return;
     }
 
     if (name === "append_to_current_note") {
-      rows.push({
-        key,
+      push({
         label: result
           ? "已写入笔记草稿（未保存）"
           : "正在写入笔记草稿…",
@@ -195,8 +237,7 @@ function toolStatuses(
       return;
     }
     if (name === "replace_current_note") {
-      rows.push({
-        key,
+      push({
         label: result
           ? "已替换笔记草稿（未保存）"
           : "正在替换笔记草稿…",
@@ -205,13 +246,9 @@ function toolStatuses(
       return;
     }
 
-    const title =
-      result?.title?.trim() || output.title?.trim() || "无标题";
-    rows.push({
-      key,
-      label: result
-        ? `已创建笔记《${title}》`
-        : "正在创建笔记…",
+    const title = result?.title?.trim() || output.title?.trim() || "无标题";
+    push({
+      label: result ? `已创建《${title}》` : "正在创建笔记…",
       isPending: !result,
       noteId: result?.noteId,
       folderId: result?.folderId,
@@ -227,6 +264,9 @@ function collectNoteActions(
   appliedKeys: Set<string>,
 ) {
   const actions: { key: string; action: AiNoteAction }[] = [];
+  // A retry or a second model step can repeat the same create call with a new
+  // toolCallId; apply the same note content only once per batch.
+  const createSignatures = new Set<string>();
 
   for (const message of messages) {
     if (message.role !== "assistant") continue;
@@ -249,6 +289,9 @@ function collectNoteActions(
       if (!output || output.ok === false || !output.content) return;
 
       if (name === "create_note") {
+        const signature = `${output.title ?? ""}\u0000${output.content}`;
+        if (createSignatures.has(signature)) return;
+        createSignatures.add(signature);
         actions.push({
           key,
           action: {
@@ -398,6 +441,7 @@ function AiAssistantContent({
   const hasSubmittedRef = useRef(false);
   const hasStreamedRef = useRef(false);
   const appliedToolKeys = useRef<Set<string>>(new Set());
+  const toolTimings = useRef<Map<string, ToolTiming>>(new Map());
   const toast = useToast();
 
   useEffect(
@@ -446,12 +490,38 @@ function AiAssistantContent({
     setMessages([]);
     setIsNoteAttached(true);
     setAppliedResults({});
-    appliedToolKeys.current.clear();
+    // Tool keys stay claimed for the life of the panel: clearing them while
+    // the previous messages are still in state lets the apply effect run once
+    // more and create the note a second time (reported duplicate notes).
+    toolTimings.current.clear();
     hasSubmittedRef.current = false;
     hasStreamedRef.current = false;
     isBusyRef.current = false;
     onBusyChange?.(false);
   }, [noteId, setMessages, stop, onBusyChange]);
+
+  // Tool calls have no duration in the UI message stream, so time them from
+  // the first render that shows the call until its output lands.
+  useEffect(() => {
+    const now = Date.now();
+    for (const message of messages) {
+      message.parts.forEach((raw, index) => {
+        const part = raw as unknown as ToolPartLike;
+        if (!toolNameOf(part)) return;
+
+        const key = part.toolCallId ?? `${message.id}-${index}`;
+        const timing = toolTimings.current.get(key);
+        if (!timing) {
+          toolTimings.current.set(key, { start: now });
+          return;
+        }
+
+        const isDone =
+          part.state === "output-available" || part.state === "output-error";
+        if (isDone && timing.end == null) timing.end = now;
+      });
+    }
+  }, [messages]);
 
   const isStreaming = status === "submitted" || status === "streaming";
   const lastMessage = messages[messages.length - 1];
@@ -470,6 +540,8 @@ function AiAssistantContent({
     const actions = collectNoteActions(messages, appliedToolKeys.current);
 
     for (const { key, action } of actions) {
+      // Re-check at execution time: a concurrent run may have claimed it.
+      if (appliedToolKeys.current.has(key)) continue;
       appliedToolKeys.current.add(key);
       try {
         if (!onApplyAction) throw new Error("无法写入当前笔记。");
@@ -710,7 +782,7 @@ function AiAssistantContent({
               stop();
               setMessages([]);
               setAppliedResults({});
-              appliedToolKeys.current.clear();
+              toolTimings.current.clear();
               hasSubmittedRef.current = false;
               hasStreamedRef.current = false;
               isBusyRef.current = false;
@@ -740,7 +812,11 @@ function AiAssistantContent({
           <ChatMessageList>
             {messages.map((message) => {
               const text = messageText(message);
-              const tools = toolStatuses(message, appliedResults);
+              const tools = toolStatuses(
+                message,
+                appliedResults,
+                toolTimings.current,
+              );
               const isStreamingMessage =
                 isStreaming && message.id === lastMessage?.id;
 
@@ -777,6 +853,40 @@ function AiAssistantContent({
                     }
                   >
                     <VStack gap={2} width="100%">
+                      {tools.length > 0 ? (
+                        <ChatToolCalls
+                          defaultIsExpanded
+                          calls={tools.map((tool) => ({
+                            key: tool.key,
+                            name: tool.name,
+                            status: tool.isError
+                              ? "error"
+                              : tool.isPending
+                                ? "running"
+                                : "complete",
+                            target: tool.label,
+                            duration:
+                              tool.durationMs != null
+                                ? formatToolDuration(tool.durationMs)
+                                : undefined,
+                            errorMessage: tool.isError
+                              ? tool.label
+                              : undefined,
+                            stats:
+                              tool.noteId && onOpenNote ? (
+                                <Button
+                                  label="打开"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() =>
+                                    onOpenNote(tool.noteId!, tool.folderId)
+                                  }
+                                />
+                              ) : undefined,
+                          }))}
+                        />
+                      ) : null}
+
                       {text ? (
                         <Markdown density="compact">{text}</Markdown>
                       ) : tools.length === 0 ? (
@@ -784,44 +894,6 @@ function AiAssistantContent({
                           {message.role === "user" ? "" : "正在思考…"}
                         </Markdown>
                       ) : null}
-
-                      {tools.map((tool) => (
-                        <HStack
-                          key={tool.key}
-                          gap={1}
-                          vAlign="center"
-                          wrap="wrap"
-                        >
-                          <Icon
-                            icon={
-                              tool.isError
-                                ? AlertCircle
-                                : tool.isPending
-                                  ? LoaderCircle
-                                  : Check
-                            }
-                            size="sm"
-                            color={tool.isError ? "error" : "secondary"}
-                          />
-                          <Text
-                            type="supporting"
-                            size="sm"
-                            color="secondary"
-                          >
-                            {tool.label}
-                          </Text>
-                          {tool.noteId && onOpenNote ? (
-                            <Button
-                              label="打开"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                onOpenNote(tool.noteId!, tool.folderId)
-                              }
-                            />
-                          ) : null}
-                        </HStack>
-                      ))}
                     </VStack>
                   </ChatMessageBubble>
                 </ChatMessage>

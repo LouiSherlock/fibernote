@@ -54,6 +54,8 @@
 
 ## UI 与 Astryx
 
+- 写任何功能前先查 Astryx 是否已有满足需求的组件或模式（`npx astryx component --list`、`npx astryx search "<需求>"`、`npx astryx component <Name> --detail full`）。有原生组件就优先用原生组件，不要重复造轮子；只有确实没有合适组件时才自研，并在实现处注释说明原因。
+- 第三方库同理：先确认当前依赖（AI SDK、TanStack Query、Zustand 等）是否已提供现成能力，避免手写库已封装的逻辑（例如工具调用展示用 `ChatToolCalls`，而不是自己拼折叠列表）。
 - 优先使用 Astryx 组件和主题令牌：`var(--color-* | --spacing-* | --radius-*)`；避免新增裸 `<div>` / `<span>`、硬编码颜色或像素值。
 - 组件 API：文本用 `label`（`Text` / `Heading` / `Link` 用 children）；布尔用 `is*` / `has*`；输入用 `value` + `onChange`。改动前用 `npx astryx component <Name>` 确认。
 - 新页面先 `npx astryx build "<idea>"` 选模板，再 `npx astryx template <name> <path>`；修改已有页面时保留其布局骨架。

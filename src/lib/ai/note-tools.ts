@@ -86,7 +86,7 @@ export function createNoteTools({ access, folders }: CreateNoteToolsInput) {
 
     create_note: tool({
       description:
-        "准备一篇新笔记的正文。可以指定文件夹名称；标题留空时取正文的一级标题。仅在用户要求新建笔记或单独写一篇内容时调用。回答完成后应用会自动在当前用户空间创建该笔记。",
+        "准备一篇新笔记的正文。可以指定文件夹名称；标题留空时取正文的一级标题。仅在用户要求新建笔记或单独写一篇内容时调用，一次回复最多调用一次。回答完成后应用会自动在当前用户空间创建该笔记。",
       inputSchema: z.object({
         content: z.string().min(1).max(MAX_TOOL_CONTENT),
         title: z.string().max(500).optional(),
