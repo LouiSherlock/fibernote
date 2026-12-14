@@ -12,6 +12,7 @@ import {
   Code2,
   Copy,
   Download,
+  Eye,
   FileDown,
   Heading1,
   Italic,
@@ -21,9 +22,11 @@ import {
   Maximize2,
   Minimize2,
   PanelLeftOpen,
+  Pencil,
   Plus,
   Quote,
   Redo2,
+  Save,
   Share2,
   Sigma,
   SquareRadical,
@@ -558,14 +561,23 @@ export function NoteEditor({
       }}
       size="sm"
     >
-      <SegmentedControlItem value="edit" label="编辑" />
-      <SegmentedControlItem value="preview" label="预览" />
+      <SegmentedControlItem
+        value="edit"
+        label="编辑"
+        icon={<Icon icon={Pencil} size="sm" color="inherit" />}
+      />
+      <SegmentedControlItem
+        value="preview"
+        label="预览"
+        icon={<Icon icon={Eye} size="sm" color="inherit" />}
+      />
     </SegmentedControl>
   );
 
   const saveButton = (
     <Button
       label="保存"
+      icon={<Icon icon={Save} color="inherit" />}
       variant="primary"
       size="sm"
       isLoading={saveMutation.isPending}
