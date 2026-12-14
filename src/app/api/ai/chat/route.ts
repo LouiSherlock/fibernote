@@ -53,8 +53,14 @@ export async function POST(request: Request) {
     // that could write to the workspace.
     const isEditMode = input.mode !== "ask";
     const folders = isEditMode ? await listFolders(user.id) : [];
+    // The workspace's open folder decides where a new note lands; an unknown
+    // id (folder deleted meanwhile) falls back to the note's own folder.
+    const activeFolderId =
+      input.folderId && folders.some((folder) => folder.id === input.folderId)
+        ? input.folderId
+        : undefined;
     const tools = isEditMode
-      ? createNoteTools({ access: noteAccess, folders })
+      ? createNoteTools({ access: noteAccess, folders, activeFolderId })
       : undefined;
 
     const result = await streamAssistantReply({

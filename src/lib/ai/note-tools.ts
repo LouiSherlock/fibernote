@@ -12,6 +12,8 @@ const MAX_TOOL_CONTENT = 100_000;
 interface CreateNoteToolsInput {
   access: NoteAccess | null;
   folders: Folder[];
+  /** Folder currently open in the workspace; new notes default here. */
+  activeFolderId?: string | null;
 }
 
 /**
@@ -20,7 +22,11 @@ interface CreateNoteToolsInput {
  * through the existing notes API. This keeps unsaved edits and undo behavior in
  * the user's hands.
  */
-export function createNoteTools({ access, folders }: CreateNoteToolsInput) {
+export function createNoteTools({
+  access,
+  folders,
+  activeFolderId,
+}: CreateNoteToolsInput) {
   return {
     append_to_current_note: tool({
       description:
@@ -96,7 +102,7 @@ export function createNoteTools({ access, folders }: CreateNoteToolsInput) {
         const targetFolder = resolveFolder(
           folders,
           folder,
-          access?.note.folderId,
+          activeFolderId ?? access?.note.folderId,
         );
 
         return {

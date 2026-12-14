@@ -22,6 +22,7 @@ const noteSchema = z.object({
 
 const chatRequestSchema = z.object({
   noteId: z.string().uuid().optional(),
+  folderId: z.string().uuid().optional(),
   note: noteSchema.optional(),
   model: z.string().max(200).optional(),
   mode: z.enum(["ask", "edit"]).optional(),

@@ -57,6 +57,7 @@ interface AiAssistantPanelProps {
   isNarrow?: boolean;
   onClose: () => void;
   noteId: string | null;
+  activeFolderId?: string | null;
   noteTitle?: string;
   getNoteContext: () => AiNoteContext | null;
   onBusyChange?: (busy: boolean) => void;
@@ -69,6 +70,7 @@ interface AiAssistantPanelProps {
 interface AiAssistantContentProps {
   onClose: () => void;
   noteId: string | null;
+  activeFolderId?: string | null;
   noteTitle?: string;
   getNoteContext: () => AiNoteContext | null;
   onBusyChange?: (busy: boolean) => void;
@@ -355,6 +357,7 @@ export function AiAssistantPanel({
   isNarrow = false,
   onClose,
   noteId,
+  activeFolderId,
   noteTitle,
   getNoteContext,
   onBusyChange,
@@ -364,6 +367,7 @@ export function AiAssistantPanel({
   const contentProps = {
     onClose,
     noteId,
+    activeFolderId,
     noteTitle,
     getNoteContext,
     onBusyChange,
@@ -408,6 +412,7 @@ export function AiAssistantPanel({
 function AiAssistantContent({
   onClose,
   noteId,
+  activeFolderId,
   noteTitle,
   getNoteContext,
   onBusyChange,
@@ -618,6 +623,7 @@ function AiAssistantContent({
       {
         body: {
           noteId: context?.id,
+          folderId: activeFolderId ?? undefined,
           note: context ?? undefined,
           model: selectedModel || undefined,
           mode,

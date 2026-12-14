@@ -1100,6 +1100,7 @@ export function NotesWorkspace({
                   isOpen
                   onClose={() => setIsAiOpen(false)}
                   noteId={selectedId}
+                  activeFolderId={activeFolderId}
                   noteTitle={
                     selectedNote?.title ??
                     notes.find((note) => note.id === selectedId)?.title ??
@@ -1122,6 +1123,7 @@ export function NotesWorkspace({
           isOpen={isAiOpen}
           onClose={() => setIsAiOpen(false)}
           noteId={selectedId}
+          activeFolderId={activeFolderId}
           noteTitle={
             selectedNote?.title ??
             notes.find((note) => note.id === selectedId)?.title ??
