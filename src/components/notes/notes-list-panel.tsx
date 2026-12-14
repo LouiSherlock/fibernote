@@ -204,6 +204,7 @@ export function NotesListPanel({
             <NoteTimestamp
               value={note.updatedAt}
               format="relative_short"
+              dateOnlyAfterWindow
               type="supporting"
               size="sm"
               hasTooltip={false}

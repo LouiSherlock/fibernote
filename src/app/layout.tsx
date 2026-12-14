@@ -12,7 +12,7 @@ import { NavigationProgress } from "@/components/navigation-progress";
 import { parseThemeMode, parseThemeSlug, THEME_COOKIE, THEME_SLUG_COOKIE } from "@/lib/theme-mode";
 
 const alibabaPuHuiTi = localFont({
-  src: "../../public/fonts/AlibabaPuHuiTi-3-65-Medium.ttf",
+  src: "../../public/fonts/AlibabaPuHuiTi-3-55-Regular.ttf",
   weight: "500",
   style: "normal",
   display: "swap",

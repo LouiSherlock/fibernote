@@ -1277,7 +1277,12 @@ function AiAssistantContent({
   );
 
   return (
-    <VStack height="100%" minHeight={0} gap={0}>
+    <VStack
+      height="100%"
+      minHeight={0}
+      gap={0}
+      className="ai-panel-content"
+    >
       <HStack
         hAlign="between"
         vAlign="center"

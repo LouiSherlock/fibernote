@@ -216,11 +216,11 @@ export const parchmentTheme = {
     "--spacing-10": "3.75rem",
     "--spacing-11": "4.125rem",
     "--spacing-12": "4.5rem",
-    "--radius-inner": "0px",
-    "--radius-element": "0px",
-    "--radius-container": "0px",
-    "--radius-page": "0px",
-    "--radius-chat": "0px",
+    "--radius-inner": "2px",
+    "--radius-element": "4px",
+    "--radius-container": "6px",
+    "--radius-page": "8px",
+    "--radius-chat": "6px",
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
     "--size-element-lg": "40px",
@@ -234,7 +234,7 @@ export const parchmentTheme = {
     "--shadow-inset-error": "inset 0px 0px 0px 2px #fd000050",
     "--ease-entrance": "cubic-bezier(0, 0, 0.2, 1)",
     "--ease-move": "cubic-bezier(0, 0, 0.2, 1)",
-    "--radius-full": "0px"
+    "--radius-full": "6px"
   },
   components: {
     "heading": {

@@ -739,6 +739,7 @@ export function NoteEditor({
             <NoteTimestamp
               value={lastUpdated}
               format="relative"
+              absoluteDateTime
               type="supporting"
               size="sm"
             />

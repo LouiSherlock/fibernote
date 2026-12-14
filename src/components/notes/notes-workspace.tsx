@@ -801,9 +801,18 @@ export function NotesWorkspace({
     }
   }
 
+  function closeAiPanel() {
+    setIsAiOpen(false);
+    setIsSideNavCollapsed(false);
+  }
+
   function toggleAiPanel() {
-    if (!isAiOpen) setIsSideNavCollapsed(true);
-    setIsAiOpen((open) => !open);
+    if (isAiOpen) {
+      closeAiPanel();
+      return;
+    }
+    setIsSideNavCollapsed(true);
+    setIsAiOpen(true);
   }
 
   async function applyAiNoteAction(
@@ -841,6 +850,8 @@ export function NotesWorkspace({
   }
 
   function openAiCreatedNote(noteId: string, folderId?: string) {
+    // Opening the created note retracts the AI sidebar so the note gets the space.
+    setIsAiOpen(false);
     select(noteId);
     if (folderId) {
       selectFolder(folderId);
@@ -1098,7 +1109,7 @@ export function NotesWorkspace({
               isAiOpen && !isCompact ? (
                 <AiAssistantPanel
                   isOpen
-                  onClose={() => setIsAiOpen(false)}
+                  onClose={closeAiPanel}
                   noteId={selectedId}
                   activeFolderId={activeFolderId}
                   noteTitle={
@@ -1121,7 +1132,7 @@ export function NotesWorkspace({
       {isCompact ? (
         <AiAssistantPanel
           isOpen={isAiOpen}
-          onClose={() => setIsAiOpen(false)}
+          onClose={closeAiPanel}
           noteId={selectedId}
           activeFolderId={activeFolderId}
           noteTitle={

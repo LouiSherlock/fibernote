@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp, type TimestampProps } from "@astryxdesign/core/Timestamp";
 import {
+  formatAbsoluteDate,
   formatAbsoluteDateTime,
   isOlderThanRelativeWindow,
 } from "@/lib/datetime";
@@ -11,7 +12,12 @@ import {
 type NoteTimestampProps = Pick<
   TimestampProps,
   "value" | "format" | "type" | "size" | "color" | "weight" | "hasTooltip"
->;
+> & {
+  /** Past the relative window, show only year/month/day instead of time too. */
+  dateOnlyAfterWindow?: boolean;
+  /** Always show the absolute date with hours/minutes/seconds. */
+  absoluteDateTime?: boolean;
+};
 
 const subscribeToHydration = () => () => {};
 
@@ -39,8 +45,37 @@ export function NoteTimestamp({
   color,
   weight,
   hasTooltip,
+  dateOnlyAfterWindow = false,
+  absoluteDateTime = false,
 }: NoteTimestampProps) {
   const hasHydrated = useHasHydrated();
+
+  if (absoluteDateTime) {
+    if (!hasHydrated) {
+      return (
+        <Timestamp
+          value={value}
+          format="date_time"
+          type={type}
+          size={size}
+          color={color}
+          weight={weight}
+          hasTooltip={hasTooltip}
+        />
+      );
+    }
+
+    return (
+      <Text
+        type={type ?? "supporting"}
+        size={size}
+        color={color ?? "secondary"}
+        weight={weight}
+      >
+        {formatAbsoluteDateTime(value)}
+      </Text>
+    );
+  }
 
   if (hasHydrated && isOlderThanRelativeWindow(value)) {
     return (
@@ -50,7 +85,9 @@ export function NoteTimestamp({
         color={color ?? "secondary"}
         weight={weight}
       >
-        {formatAbsoluteDateTime(value)}
+        {dateOnlyAfterWindow
+          ? formatAbsoluteDate(value)
+          : formatAbsoluteDateTime(value)}
       </Text>
     );
   }

@@ -4,7 +4,7 @@ import { matchaTheme } from "@astryxdesign/theme-matcha/built";
 const chineseSans = '"Microsoft YaHei", "PingFang SC", system-ui, sans-serif';
 
 /**
- * 宣纸：米黄纸面、墨色强调、衬线标题与方直控件。
+ * 宣纸：米黄纸面、墨色强调、衬线标题与轻微圆角控件。
  * Every color token is a [light, dark] tuple so both modes are drawn.
  */
 export const parchmentTheme = defineTheme({
@@ -53,13 +53,13 @@ export const parchmentTheme = defineTheme({
     "--color-on-light": "#2b2317",
     "--color-on-dark": "#ffffff",
     "--color-syntax-background": ["#f1e7d3", "#131009"],
-    // Fully square: no corner rounding anywhere in this theme.
-    "--radius-inner": "0px",
-    "--radius-element": "0px",
-    "--radius-container": "0px",
-    "--radius-page": "0px",
-    "--radius-chat": "0px",
-    "--radius-full": "0px",
+    // Just enough rounding to soften the paper edge, not a pill theme.
+    "--radius-inner": "2px",
+    "--radius-element": "4px",
+    "--radius-container": "6px",
+    "--radius-page": "8px",
+    "--radius-chat": "6px",
+    "--radius-full": "6px",
     "--size-element-sm": "32px",
     "--size-element-md": "36px",
     "--size-element-lg": "40px",

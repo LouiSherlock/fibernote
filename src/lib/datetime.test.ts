@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatAbsoluteDate,
   formatAbsoluteDateTime,
   isOlderThanRelativeWindow,
   RELATIVE_TIME_WINDOW_MS,
 } from "./datetime";
+
+describe("formatAbsoluteDate", () => {
+  it("renders only the local year, month and day", () => {
+    const date = new Date(2026, 0, 2, 3, 4, 5);
+
+    expect(formatAbsoluteDate(date)).toBe("2026年01月02日");
+  });
+});
 
 describe("formatAbsoluteDateTime", () => {
   it("renders the local time with zero padding", () => {

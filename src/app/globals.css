@@ -163,6 +163,15 @@
   }
 
   /*
+   * The AI panel is UI, not document prose. On the parchment theme its
+   * headings otherwise pick the serif heading face, which reads as a different
+   * typeface from the composer and body copy.
+   */
+  [data-astryx-theme="parchment"] .ai-panel-content {
+    --font-family-heading: var(--font-family-body);
+  }
+
+  /*
    * Assistant answers span the panel edge to edge: the ghost bubble keeps the
    * inline inset used for alignment, so drop it here. `components` is ordered
    * after `astryx-base`/`astryx-theme`, so this wins without !important.

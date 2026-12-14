@@ -14,6 +14,12 @@ export function formatAbsoluteDateTime(value: string | number | Date): string {
   ].join(" ");
 }
 
+/** Local-time `YYYY年MM月DD日`, for date-only absolute timestamps. */
+export function formatAbsoluteDate(value: string | number | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  return `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日`;
+}
+
 /**
  * Whether a timestamp is old enough to leave relative wording behind.
  * Boundary is strict: exactly 24 hours still reads as relative.
