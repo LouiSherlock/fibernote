@@ -171,6 +171,14 @@
     padding-inline: 0;
   }
 
+  /*
+   * Attachment cards align with the message edge on both sides: the ghost
+   * bubble's inline padding would otherwise inset the card from the right.
+   */
+  .ai-attachment-bubble {
+    padding-inline: 0;
+  }
+
   @keyframes ai-panel-in {
     from {
       opacity: 0;

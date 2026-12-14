@@ -536,6 +536,7 @@ function AiAssistantContent({
   >({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const previousNoteId = useRef(noteId);
+  const preserveSessionRef = useRef(false);
   const copyTimer = useRef<number | null>(null);
   const isBusyRef = useRef(false);
   const hasSubmittedRef = useRef(false);
@@ -587,6 +588,19 @@ function AiAssistantContent({
     if (previousNoteId.current === noteId) return;
     previousNoteId.current = noteId;
     stop();
+
+    if (preserveSessionRef.current) {
+      preserveSessionRef.current = false;
+      // Opening a note from a tool result keeps the conversation. Only the
+      // attached-note context is dropped, because it pointed at another note.
+      setIsNoteAttached(false);
+      hasSubmittedRef.current = false;
+      hasStreamedRef.current = false;
+      isBusyRef.current = false;
+      onBusyChange?.(false);
+      return;
+    }
+
     setMessages([]);
     setIsNoteAttached(false);
     setAttachments([]);
@@ -1113,6 +1127,24 @@ function AiAssistantContent({
                     ) : undefined
                   }
                 >
+                  {sentAttachments.length > 0 ? (
+                    <ChatMessageBubble
+                      variant="ghost"
+                      width="100%"
+                      className="ai-attachment-bubble"
+                    >
+                      <VStack gap={1.5} width="100%" hAlign="end">
+                        {sentAttachments.map((attachment) => (
+                          <AttachmentReferenceCard
+                            key={attachment.id}
+                            attachment={attachment}
+                            onOpen={() => setPreviewAttachment(attachment)}
+                          />
+                        ))}
+                      </VStack>
+                    </ChatMessageBubble>
+                  ) : null}
+
                   <ChatMessageBubble
                     variant={message.role === "user" ? "filled" : "ghost"}
                     width={message.role === "user" ? undefined : "100%"}
@@ -1146,9 +1178,15 @@ function AiAssistantContent({
                                   label="打开"
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() =>
-                                    onOpenNote(tool.noteId!, tool.folderId)
-                                  }
+                                  onClick={() => {
+                                    // Opening a note from a tool result must not
+                                    // wipe the conversation; flag the change so
+                                    // the note-switch reset skips the messages.
+                                    if (tool.noteId !== noteId) {
+                                      preserveSessionRef.current = true;
+                                    }
+                                    onOpenNote(tool.noteId!, tool.folderId);
+                                  }}
                                 />
                               ) : undefined,
                           }))}
@@ -1164,24 +1202,6 @@ function AiAssistantContent({
                       ) : null}
                     </VStack>
                   </ChatMessageBubble>
-
-                  {message.role === "user" && sentAttachments.length > 0 ? (
-                    <ChatMessageBubble variant="ghost" width="100%">
-                      <VStack
-                        gap={1.5}
-                        width="100%"
-                        hAlign={message.role === "user" ? "end" : "start"}
-                      >
-                        {sentAttachments.map((attachment) => (
-                          <AttachmentReferenceCard
-                            key={attachment.id}
-                            attachment={attachment}
-                            onOpen={() => setPreviewAttachment(attachment)}
-                          />
-                        ))}
-                      </VStack>
-                    </ChatMessageBubble>
-                  ) : null}
                 </ChatMessage>
               );
             })}
