@@ -14,6 +14,7 @@ import { AiError } from "@/lib/ai/errors";
 import { lastUserImageCount } from "@/lib/ai/image-parts";
 import { streamChatCompletion } from "@/lib/ai/client";
 import {
+  buildActiveFolderContext,
   buildAttachmentContext,
   buildFolderContext,
   buildImageInstruction,
@@ -61,9 +62,11 @@ export async function streamAssistantReply(input: {
   signal?: AbortSignal;
   tools?: ToolSet;
   folders?: { name: string; isDefault: boolean }[];
+  activeFolder?: { name: string; isDefault: boolean } | null;
 }) {
   const noteContext = buildNoteContext(input.note);
   const folderContext = buildFolderContext(input.folders ?? []);
+  const activeFolderContext = buildActiveFolderContext(input.activeFolder);
   const attachmentContext = buildAttachmentContext(input.attachments);
   const modeInstruction = buildModeInstruction(input.mode);
   const imageContext = buildImageInstruction(lastUserImageCount(input.messages));
@@ -81,6 +84,9 @@ export async function streamAssistantReply(input: {
       : []),
     ...(folderContext
       ? [{ role: "system" as const, content: folderContext }]
+      : []),
+    ...(activeFolderContext
+      ? [{ role: "system" as const, content: activeFolderContext }]
       : []),
     ...(noteContext ? [{ role: "system" as const, content: noteContext }] : []),
     ...history,

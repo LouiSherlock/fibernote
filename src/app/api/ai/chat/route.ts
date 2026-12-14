@@ -1,4 +1,4 @@
-import { validateUIMessages } from "ai";
+import { isTextUIPart, validateUIMessages } from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
 import { hasImageParts, keepOwnedImageParts } from "@/lib/ai/image-parts";
@@ -70,8 +70,24 @@ export async function POST(request: Request) {
       input.folderId && folders.some((folder) => folder.id === input.folderId)
         ? input.folderId
         : undefined;
+    const activeFolder = activeFolderId
+      ? (folders.find((folder) => folder.id === activeFolderId) ?? null)
+      : null;
+    const lastUserMessage = [...messages]
+      .reverse()
+      .find((message) => message.role === "user");
+    const userText =
+      lastUserMessage?.parts
+        .filter(isTextUIPart)
+        .map((part) => part.text)
+        .join("\n") ?? "";
     const tools = isEditMode
-      ? createNoteTools({ access: noteAccess, folders, activeFolderId })
+      ? createNoteTools({
+          access: noteAccess,
+          folders,
+          activeFolderId,
+          userText,
+        })
       : undefined;
 
     const result = await streamAssistantReply({
@@ -83,6 +99,7 @@ export async function POST(request: Request) {
       signal: request.signal,
       tools,
       folders,
+      activeFolder,
     });
 
     return result.toUIMessageStreamResponse({

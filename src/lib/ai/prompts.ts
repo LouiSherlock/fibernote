@@ -57,11 +57,19 @@ export function buildImageInstruction(imageCount: number) {
 export function buildFolderContext(folders: { name: string; isDefault: boolean }[]) {
   if (!folders.length) return "";
   return [
-    "可用文件夹（创建笔记时可用名称指定）：",
+    "可用文件夹（仅在用户明确要求换文件夹时才用名称指定）：",
     ...folders.map(
       (folder) => `- ${folder.name}${folder.isDefault ? "（默认）" : ""}`,
     ),
   ].join("\n");
+}
+
+/** Tells the model which folder the workspace is currently showing. */
+export function buildActiveFolderContext(
+  activeFolder: { name: string; isDefault: boolean } | null | undefined,
+) {
+  if (!activeFolder) return "";
+  return `当前所在文件夹：${activeFolder.name}${activeFolder.isDefault ? "（默认文件夹）" : ""}。新建笔记默认放在这里：除非用户明确要求换到其他文件夹，否则调用 create_note 时不要传 folder 参数。`;
 }
 
 /** Builds the system message that carries the note context. */

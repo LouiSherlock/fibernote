@@ -19,7 +19,9 @@ import {
   ChatMessage,
   ChatMessageBubble,
   ChatMessageList,
+  ChatSendButton,
   ChatToolCalls,
+  useChatComposerContext,
 } from "@astryxdesign/core/Chat";
 import { Divider } from "@astryxdesign/core/Divider";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -208,6 +210,19 @@ function omitKey<T>(record: Record<string, T>, key: string) {
   const next = { ...record };
   delete next[key];
   return next;
+}
+
+/**
+ * Keeps the composer's normal canSend behavior but also blocks send while an
+ * attachment upload is still running. The stop state stays clickable.
+ */
+function UploadAwareSendButton({ isUploading }: { isUploading: boolean }) {
+  const context = useChatComposerContext();
+  return (
+    <ChatSendButton
+      isDisabled={isUploading || !(context?.canSend ?? false)}
+    />
+  );
 }
 
 function messageText(message: UIMessage) {
@@ -1091,6 +1106,9 @@ function AiAssistantContent({
       onStop={stop}
       isStopShown={isStreaming}
       isDisabled={!isConfigured}
+      sendButton={
+        <UploadAwareSendButton isUploading={isUploading || isUploadingImage} />
+      }
       input={<ChatComposerInput className="ai-composer-input" />}
       drawer={
         images.length > 0 || attachments.length > 0 ? (

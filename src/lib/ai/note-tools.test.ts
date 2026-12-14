@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendNoteContent,
   deriveNoteTitle,
+  resolveCreateFolder,
   resolveFolder,
 } from "@/lib/ai/note-tool-utils";
 import type { Folder } from "@/lib/workspace-types";
@@ -38,6 +39,56 @@ describe("deriveNoteTitle", () => {
     expect(
       deriveNoteTitle("正文", undefined, new Date("2026-12-13T06:30:00Z")),
     ).toContain("AI 笔记 ·");
+  });
+});
+
+describe("resolveCreateFolder", () => {
+  it("keeps the active folder when the model fills in the default folder", () => {
+    expect(
+      resolveCreateFolder(folders, "默认文件夹", "work-id", "work-id", "总结这个"),
+    ).toBe(folders[1]);
+  });
+
+  it("honors a folder the user actually named", () => {
+    expect(
+      resolveCreateFolder(
+        folders,
+        "工作",
+        "default-id",
+        "default-id",
+        "新建到工作文件夹里",
+      ),
+    ).toBe(folders[1]);
+  });
+
+  it("ignores a folder the model invented", () => {
+    expect(
+      resolveCreateFolder(
+        folders,
+        "工作",
+        "default-id",
+        "default-id",
+        "整理一下这篇笔记",
+      ),
+    ).toBe(folders[0]);
+  });
+
+  it("allows the default folder when the user names it", () => {
+    expect(
+      resolveCreateFolder(
+        folders,
+        "默认文件夹",
+        "work-id",
+        "work-id",
+        "放到默认文件夹",
+      ),
+    ).toBe(folders[0]);
+  });
+
+  it("uses the active folder when no folder is passed", () => {
+    expect(
+      resolveCreateFolder(folders, undefined, "work-id", "default-id", "总结"),
+    ).toBe(folders[1]);
   });
 });
 

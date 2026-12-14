@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import {
   deriveNoteTitle,
-  resolveFolder,
+  resolveCreateFolder,
 } from "@/lib/ai/note-tool-utils";
 import type { NoteAccess } from "@/lib/note-access";
 import type { Folder } from "@/lib/workspace-types";
@@ -14,6 +14,8 @@ interface CreateNoteToolsInput {
   folders: Folder[];
   /** Folder currently open in the workspace; new notes default here. */
   activeFolderId?: string | null;
+  /** Latest user message text, used to confirm the user named a folder. */
+  userText?: string;
 }
 
 /**
@@ -26,6 +28,7 @@ export function createNoteTools({
   access,
   folders,
   activeFolderId,
+  userText,
 }: CreateNoteToolsInput) {
   return {
     append_to_current_note: tool({
@@ -92,17 +95,19 @@ export function createNoteTools({
 
     create_note: tool({
       description:
-        "准备一篇新笔记的正文。可以指定文件夹名称；标题留空时取正文的一级标题。仅在用户要求新建笔记或单独写一篇内容时调用，一次回复最多调用一次。回答完成后应用会自动在当前用户空间创建该笔记。",
+        "准备一篇新笔记的正文。默认放在用户当前所在文件夹；只有用户明确要求换到其他文件夹时才传 folder。标题留空时取正文的一级标题。仅在用户要求新建笔记或单独写一篇内容时调用，一次回复最多调用一次。回答完成后应用会自动在当前用户空间创建该笔记。",
       inputSchema: z.object({
         content: z.string().min(1).max(MAX_TOOL_CONTENT),
         title: z.string().max(500).optional(),
         folder: z.string().max(100).optional(),
       }),
       execute: async ({ content, title, folder }) => {
-        const targetFolder = resolveFolder(
+        const targetFolder = resolveCreateFolder(
           folders,
           folder,
-          activeFolderId ?? access?.note.folderId,
+          activeFolderId,
+          access?.note.folderId,
+          userText,
         );
 
         return {

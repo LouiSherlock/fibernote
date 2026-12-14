@@ -53,3 +53,31 @@ export function resolveFolder(
     folders[0]
   );
 }
+
+/**
+ * Folder for an AI-created note. The request's active folder wins unless the
+ * user actually named a folder in their message; the model's `folder` argument
+ * alone is not trusted, because models tend to fill in the default folder by
+ * habit.
+ */
+export function resolveCreateFolder(
+  folders: Folder[],
+  requestedName: string | undefined,
+  activeFolderId: string | null | undefined,
+  noteFolderId?: string | null,
+  userText?: string,
+) {
+  const requested = requestedName?.trim().toLowerCase();
+  const matched = requested
+    ? folders.find((folder) => folder.name.trim().toLowerCase() === requested)
+    : undefined;
+
+  const normalizedText = userText?.trim().toLowerCase() ?? "";
+  const userNamedFolder =
+    matched != null &&
+    normalizedText.length > 0 &&
+    normalizedText.includes(matched.name.trim().toLowerCase());
+
+  if (matched && userNamedFolder) return matched;
+  return resolveFolder(folders, undefined, activeFolderId ?? noteFolderId);
+}
