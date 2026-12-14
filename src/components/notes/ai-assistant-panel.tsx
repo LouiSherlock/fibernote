@@ -723,6 +723,10 @@ function AiAssistantContent({
                 >
                   <ChatMessageBubble
                     variant={message.role === "user" ? "filled" : "ghost"}
+                    width={message.role === "user" ? undefined : "100%"}
+                    className={
+                      message.role === "user" ? undefined : "ai-answer-bubble"
+                    }
                   >
                     <VStack gap={2} width="100%">
                       {text ? (
@@ -777,7 +781,11 @@ function AiAssistantContent({
             })}
           {showsPendingAssistant ? (
             <ChatMessage sender="assistant">
-              <ChatMessageBubble variant="ghost">
+              <ChatMessageBubble
+                variant="ghost"
+                width="100%"
+                className="ai-answer-bubble"
+              >
                 <Markdown density="compact">正在思考…</Markdown>
               </ChatMessageBubble>
             </ChatMessage>

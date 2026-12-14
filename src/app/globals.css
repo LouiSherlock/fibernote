@@ -161,6 +161,15 @@
     animation: ai-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
+  /*
+   * Assistant answers span the panel edge to edge: the ghost bubble keeps the
+   * inline inset used for alignment, so drop it here. `components` is ordered
+   * after `astryx-base`/`astryx-theme`, so this wins without !important.
+   */
+  .ai-answer-bubble {
+    padding-inline: 0;
+  }
+
   @keyframes ai-panel-in {
     from {
       opacity: 0;
