@@ -147,6 +147,14 @@
     min-height: 0;
   }
 
+  /*
+   * The note chip (header) and the model row (footer) sit close to the input
+   * line; give the input a little vertical breathing room.
+   */
+  .ai-composer-input {
+    margin-block: var(--spacing-1);
+  }
+
   .ai-panel {
     height: 100%;
     min-height: 0;

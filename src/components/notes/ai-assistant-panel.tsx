@@ -8,6 +8,7 @@ import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
 import {
   ChatComposer,
+  ChatComposerInput,
   ChatLayout,
   ChatMessage,
   ChatMessageBubble,
@@ -27,7 +28,6 @@ import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   AlertCircle,
-  Bot,
   Check,
   Copy,
   FileText,
@@ -330,7 +330,7 @@ export function AiAssistantPanel({
 
   return (
     <LayoutPanel
-      width="min(800px, 42vw)"
+      width="min(680px, 36vw)"
       padding={0}
       hasDivider
       label="AI 助手"
@@ -433,7 +433,6 @@ function AiAssistantContent({
   const displayNoteTitle =
     noteTitle?.trim() || noteContext?.title?.trim() || "";
   const hasNote = Boolean(noteId && (noteContext || displayNoteTitle));
-  const assistantAvatar = <Icon icon={Bot} size="lg" color="accent" />;
 
   const applyToolActions = useCallback(async () => {
     const actions = collectNoteActions(messages, appliedToolKeys.current);
@@ -550,6 +549,7 @@ function AiAssistantContent({
       onStop={stop}
       isStopShown={isStreaming}
       isDisabled={!isConfigured}
+      input={<ChatComposerInput className="ai-composer-input" />}
       placeholder={
         hasNote
           ? "问我关于当前笔记的任何问题…"
@@ -700,7 +700,6 @@ function AiAssistantContent({
                 <ChatMessage
                   key={message.id}
                   sender={message.role === "user" ? "user" : "assistant"}
-                  avatar={message.role === "user" ? null : assistantAvatar}
                   metadata={
                     message.role === "assistant" &&
                     text &&
@@ -722,7 +721,9 @@ function AiAssistantContent({
                     ) : undefined
                   }
                 >
-                  <ChatMessageBubble variant="filled">
+                  <ChatMessageBubble
+                    variant={message.role === "user" ? "filled" : "ghost"}
+                  >
                     <VStack gap={2} width="100%">
                       {text ? (
                         <Markdown density="compact">{text}</Markdown>
@@ -775,8 +776,8 @@ function AiAssistantContent({
               );
             })}
           {showsPendingAssistant ? (
-            <ChatMessage sender="assistant" avatar={assistantAvatar}>
-              <ChatMessageBubble variant="filled">
+            <ChatMessage sender="assistant">
+              <ChatMessageBubble variant="ghost">
                 <Markdown density="compact">正在思考…</Markdown>
               </ChatMessageBubble>
             </ChatMessage>
