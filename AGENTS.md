@@ -91,9 +91,11 @@
 
 ## 主题
 
-- 只修改 `src/themes/fibernote/fibernoteTheme.ts`，然后运行 `npm run theme:build`。
-- 不要手改生成的 `fibernote.css`、`fibernote.js`、`*.d.ts`（它们会被覆盖，ESLint 也已忽略）。
-- 优先通过主题的 `components` 变体表达组件级样式（如 destructive 白字、Badge 配色），不要在业务组件里逐处覆盖。
+- 主题源文件在 `src/themes/<slug>/<slug>Theme.ts`：`fibernote`（默认）、`parchment`（宣纸，全直角）、`midnight`（夜航，圆角矩形）、`blossom`（桃夭，胶囊圆角）。四套主题都提供浅色与深色两种模式。
+- 修改任一套后运行 `npm run theme:build` 重新生成全部主题产物；新增主题还需要 `npx astryx theme add <slug>` 更新 `src/astryx-themes.ts`。
+- 不要手改生成的 `<slug>.css`、`<slug>.js`、`*.d.ts`（它们会被覆盖，ESLint 也已忽略）。
+- 优先通过主题的 `tokens` / `components` 表达颜色与风格（圆角、字体、动效、控件形状），不要在业务组件里逐处覆盖；`globals.css` 只保留布局类微调。
+- 主题切换入口是 `src/components/theme/theme-toggle.tsx`，主题 slug 与浅色/深色模式分别存于 `fibernote-theme-slug`、`fibernote-theme` cookie；新增主题需同步 `src/lib/theme-mode.ts` 的 `THEME_SLUGS` 与菜单选项。
 
 ## 领域规则
 

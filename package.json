@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "theme:build": "astryx theme build src/themes/fibernote/fibernoteTheme.ts",
+    "theme:build": "astryx theme build src/themes/fibernote/fibernoteTheme.ts && astryx theme build src/themes/parchment/parchmentTheme.ts && astryx theme build src/themes/midnight/midnightTheme.ts && astryx theme build src/themes/blossom/blossomTheme.ts",
     "db:studio": "drizzle-kit studio",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",

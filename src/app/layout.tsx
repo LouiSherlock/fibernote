@@ -9,7 +9,7 @@ import zhCN from "@astryxdesign/core/locales/zh-CN.generated.js";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import { AppTheme } from "@/components/theme/app-theme";
 import { NavigationProgress } from "@/components/navigation-progress";
-import { parseThemeMode, THEME_COOKIE } from "@/lib/theme-mode";
+import { parseThemeMode, parseThemeSlug, THEME_COOKIE, THEME_SLUG_COOKIE } from "@/lib/theme-mode";
 
 const alibabaPuHuiTi = localFont({
   src: "../../public/fonts/AlibabaPuHuiTi-3-65-Medium.ttf",
@@ -33,7 +33,9 @@ export const viewport: Viewport = {
 export const instant = false;
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const mode = parseThemeMode((await cookies()).get(THEME_COOKIE)?.value);
+  const cookieStore = await cookies();
+  const mode = parseThemeMode(cookieStore.get(THEME_COOKIE)?.value);
+  const theme = parseThemeSlug(cookieStore.get(THEME_SLUG_COOKIE)?.value);
 
   return (
     <html lang="zh-CN" dir="ltr" className={alibabaPuHuiTi.variable}>
@@ -42,7 +44,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           locale="zh-CN"
           messages={{ "zh-CN": zhCN }}
         >
-          <AppTheme initialMode={mode}>
+          <AppTheme initialMode={mode} initialTheme={theme}>
             <NavigationProgress />
             <ToastViewport position="bottomEnd" maxVisible={3}>
               {children}

@@ -10,14 +10,23 @@ import {
   type ReactNode,
 } from "react";
 import { Theme } from "@astryxdesign/core/theme";
-import { defaultThemeSlug, themes } from "@/astryx-themes";
-import { parseThemeMode, THEME_COOKIE, type ThemeMode } from "@/lib/theme-mode";
+import { themes } from "@/astryx-themes";
+import {
+  parseThemeMode,
+  parseThemeSlug,
+  THEME_COOKIE,
+  THEME_SLUG_COOKIE,
+  type AppThemeSlug,
+  type ThemeMode,
+} from "@/lib/theme-mode";
 
 interface ThemeModeContextValue {
   mode: ThemeMode;
   resolvedMode: "light" | "dark";
   setMode: (mode: ThemeMode) => void;
   toggleMode: () => void;
+  themeSlug: AppThemeSlug;
+  setThemeSlug: (slug: AppThemeSlug) => void;
 }
 
 const ThemeModeContext = createContext<ThemeModeContextValue | null>(null);
@@ -30,19 +39,24 @@ export function useThemeMode() {
   return value;
 }
 
-function writeModeCookie(mode: ThemeMode) {
-  document.cookie = `${THEME_COOKIE}=${mode}; path=/; max-age=31536000; SameSite=Lax`;
+function writeCookie(name: string, value: string) {
+  document.cookie = `${name}=${value}; path=/; max-age=31536000; SameSite=Lax`;
 }
 
 export function AppTheme({
   initialMode,
+  initialTheme,
   children,
 }: {
   initialMode: string;
+  initialTheme: string;
   children: ReactNode;
 }) {
   const [mode, setModeState] = useState<ThemeMode>(() =>
     parseThemeMode(initialMode),
+  );
+  const [themeSlug, setThemeSlugState] = useState<AppThemeSlug>(() =>
+    parseThemeSlug(initialTheme),
   );
   const [systemDark, setSystemDark] = useState(false);
 
@@ -64,21 +78,33 @@ export function AppTheme({
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
-    writeModeCookie(next);
+    writeCookie(THEME_COOKIE, next);
   }, []);
 
   const toggleMode = useCallback(() => {
     setMode(resolvedMode === "dark" ? "light" : "dark");
   }, [resolvedMode, setMode]);
 
+  const setThemeSlug = useCallback((next: AppThemeSlug) => {
+    setThemeSlugState(next);
+    writeCookie(THEME_SLUG_COOKIE, next);
+  }, []);
+
   const value = useMemo(
-    () => ({ mode, resolvedMode, setMode, toggleMode }),
-    [mode, resolvedMode, setMode, toggleMode],
+    () => ({
+      mode,
+      resolvedMode,
+      setMode,
+      toggleMode,
+      themeSlug,
+      setThemeSlug,
+    }),
+    [mode, resolvedMode, setMode, toggleMode, themeSlug, setThemeSlug],
   );
 
   return (
     <ThemeModeContext value={value}>
-      <Theme theme={themes[defaultThemeSlug]} mode={mode}>
+      <Theme theme={themes[themeSlug]} mode={mode}>
         {children}
       </Theme>
     </ThemeModeContext>

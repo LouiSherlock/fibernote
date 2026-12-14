@@ -11,6 +11,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import zhCN from "@astryxdesign/core/locales/zh-CN.generated.js";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { AppTheme } from "@/components/theme/app-theme";
+import { DEFAULT_THEME_SLUG } from "@/lib/theme-mode";
 
 function getErrorMessage(error: unknown) {
   if (error instanceof Error) {
@@ -63,7 +64,7 @@ export default function GlobalError({
           locale="zh-CN"
           messages={{ "zh-CN": zhCN }}
         >
-          <AppTheme initialMode="system">
+          <AppTheme initialMode="system" initialTheme={DEFAULT_THEME_SLUG}>
             <Center axis="both" minHeight="100dvh" padding={6}>
               <VStack gap={4} maxWidth="34rem" hAlign="center">
                 <VStack gap={1} hAlign="center">

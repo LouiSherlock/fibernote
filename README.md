@@ -12,7 +12,7 @@
 - **只读分享**：公开链接或密码保护、自定义链接后缀、有效期设置、解锁会话、分享接口限流。
 - **导出**：导出 Markdown 或 PDF，支持复制 Markdown 内容。
 - **多端体验**：桌面三栏布局、移动端单栏布局、自适应弹层、可调整侧边栏与笔记列表宽度、编辑器放大模式。
-- **主题与外观**：浅色 / 深色 / 跟随系统，Matcha 主题 + 本地中文字体定制。
+- **主题与外观**：云笺 / 宣纸 / 夜航 / 桃夭四套 Astryx 主题，每套都支持浅色 / 深色 / 跟随系统；颜色、圆角、字体、动效与控件形状随主题变化。
 - **账号与安全**：Better Auth 邮箱密码登录，分享密码使用 scrypt 哈希，解锁凭证带签名与有效期。
 
 ## 技术栈
@@ -130,11 +130,11 @@ src/
 │  ├─ forms/                 # 登录页与认证表单
 │  ├─ share/                 # 分享页视图
 │  ├─ common/                # 自适应弹层等通用组件
-│  └─ theme/                 # 主题模式切换
+│  └─ theme/                 # 主题与外观切换
 ├─ db/                       # Drizzle 表结构
 ├─ hooks/                    # 数据查询与变更 hooks
 ├─ lib/                      # 服务端/客户端共享逻辑
-├─ themes/fibernote/         # 本地 Astryx 主题（源文件 + 生成产物）
+├─ themes/                   # 本地 Astryx 主题（fibernote / parchment / midnight / blossom）
 └─ astryx-themes.ts          # 生成的 Astryx 主题注册模块
 
 drizzle/                     # 数据库迁移与快照
@@ -152,19 +152,29 @@ docs/                        # 项目说明
 
 ## 主题与设计系统
 
-项目使用 Astryx 设计系统，当前默认主题为 `fibernote`，它继承 Matcha 主题并保留本地中文字体配置。
+项目使用 Astryx 设计系统，内置四套主题，均提供浅色与深色模式，可在外观菜单中切换。颜色之外，圆角、字体、动效与控件形状也随主题变化：
+
+| 主题 | 风格 |
+| --- | --- |
+| `fibernote`（云笺，默认） | 抹茶绿与暖白，沿用 Matcha 的胶囊控件与本地中文字体 |
+| `parchment`（宣纸） | 米黄纸面与墨色强调，衬线标题，全直角（radius 全为 0） |
+| `midnight`（夜航） | 深蓝冷调，圆角矩形控件，更大的字号跳度与更慢的动效 |
+| `blossom`（桃夭） | 柔粉与梅子色，胶囊按钮与柔和阴影 |
 
 修改主题：
 
 ```bash
 # 编辑主题源文件
 src/themes/fibernote/fibernoteTheme.ts
+src/themes/parchment/parchmentTheme.ts
+src/themes/midnight/midnightTheme.ts
+src/themes/blossom/blossomTheme.ts
 
-# 重新生成主题 CSS / JS / 类型声明
+# 重新生成全部主题 CSS / JS / 类型声明
 npm run theme:build
 ```
 
-请勿直接编辑生成的 `fibernote.css`、`fibernote.js` 等产物；它们会在下一次 `theme:build` 时被覆盖。
+请勿直接编辑生成的 `*.css`、`*.js` 等产物；它们会在下一次 `theme:build` 时被覆盖。新增主题时还需运行 `npx astryx theme add <slug>`，并在 `src/lib/theme-mode.ts` 与外观菜单中登记。
 
 ## 测试与质量
 
