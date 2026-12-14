@@ -10,6 +10,7 @@ import {
   DropdownMenuRadioItem,
 } from "@astryxdesign/core/DropdownMenu";
 import {
+  Croissant,
   Flower2,
   Leaf,
   Monitor,
@@ -55,6 +56,12 @@ const THEME_OPTIONS: {
     label: "桃夭",
     description: "柔粉与梅子色，最大圆角与柔和阴影",
     icon: Flower2,
+  },
+  {
+    slug: "butter",
+    label: "黄油",
+    description: "官方 Butter 主题，奶油黄与柔和控件",
+    icon: Croissant,
   },
 ];
 
