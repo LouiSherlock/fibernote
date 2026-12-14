@@ -7,7 +7,7 @@
 ## 功能
 
 - **Markdown 笔记**：CodeMirror 编辑器、编辑/预览切换、格式工具栏、KaTeX 数学公式、Mermaid 流程图。
-- **AI 助手**：顶栏入口、右侧对话面板、当前笔记作为上下文、模型可切换；支持上传 Markdown / TXT / Word（.docx）作为参考资料，Word 在服务端转换为 Markdown（图片会被忽略）。
+- **AI 助手**：顶栏入口、右侧对话面板、当前笔记作为上下文、模型可切换；支持上传 Markdown / TXT / Word（.docx）与 PNG / JPEG / WebP 图片，Word 在服务端转换为 Markdown（图片会被忽略），图片存 Neon Object Storage 并以 1 小时签名链接提供给视觉模型。
 - **整理与检索**：文件夹、标签、标题/正文搜索、回收站恢复与永久删除。
 - **只读分享**：公开链接或密码保护、自定义链接后缀、有效期设置、解锁会话、分享接口限流。
 - **导出**：导出 Markdown 或 PDF，支持复制 Markdown 内容。
@@ -192,8 +192,8 @@ npm run build
 推荐使用 Vercel + Neon：
 
 1. 在 Neon 创建数据库，并执行 `npm run db:migrate`。
-2. 在部署平台配置 `DATABASE_URL_POOLED`、`DATABASE_URL`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`，以及 AI 助手需要的 `PROVIDER_BASE_URL`、`PROVIDER_API_KEY`。
-3. `BETTER_AUTH_URL` 使用生产环境的公开域名。
+2. 在部署平台配置 `DATABASE_URL_POOLED`、`DATABASE_URL`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`，以及 AI 助手需要的 `PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；图片附件还需要 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`AWS_ENDPOINT_URL_S3`、`AWS_REGION`（由 `neon deploy` 写入本地 `.env`，部署平台需手动添加）以及已创建的 `fibernote-uploads` 桶。
+3. `BETTER_AUTH_URL` 使用生产环境的公开域名；如需限制视觉模型，可配置 `PROVIDER_VISION_MODELS`。
 4. 执行 `npm run build` 并部署。
 
 > 本项目为私有项目，未声明开源许可证。

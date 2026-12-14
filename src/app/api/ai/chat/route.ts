@@ -1,9 +1,10 @@
 import { validateUIMessages } from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
+import { hasImageParts, refreshImageUrls } from "@/lib/ai/image-parts";
 import { createNoteTools } from "@/lib/ai/note-tools";
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
-import { readModel } from "@/lib/ai/settings";
+import { readModel, isVisionModel } from "@/lib/ai/settings";
 import { requireNoteAccess, type NoteAccess } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
 import { listFolders } from "@/lib/workspace-server";
@@ -47,8 +48,18 @@ export async function POST(request: Request) {
     } catch {
       throw new AiError("invalid-request", "对话内容无效。");
     }
+    // Uploads are referenced by short-lived signed URLs; mint fresh ones for
+    // this request (and drop references that are not ours).
+    messages = await refreshImageUrls(messages, user.id);
 
     const model = readModel({ model: input.model });
+    if (hasImageParts(messages) && !isVisionModel(model)) {
+      throw new AiError(
+        "invalid-request",
+        "当前模型不支持图片，请切换支持视觉的模型。",
+      );
+    }
+
     // Ask mode answers questions only: no tools, no folder catalog, nothing
     // that could write to the workspace.
     const isEditMode = input.mode !== "ask";

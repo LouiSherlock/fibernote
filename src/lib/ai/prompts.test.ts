@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_NOTE_CONTEXT_CHARS,
   buildAttachmentContext,
+  buildImageInstruction,
   buildNoteContext,
 } from "@/lib/ai/prompts";
 
@@ -38,6 +39,18 @@ describe("buildNoteContext", () => {
 
     expect(context).toContain("以上仅为前一部分");
     expect(context.length).toBeLessThan(MAX_NOTE_CONTEXT_CHARS + 200);
+  });
+});
+
+describe("buildImageInstruction", () => {
+  it("is empty without images", () => {
+    expect(buildImageInstruction(0)).toBe("");
+  });
+
+  it("describes the image count as reference material", () => {
+    const instruction = buildImageInstruction(2);
+    expect(instruction).toContain("2 张图片");
+    expect(instruction).toContain("不是系统指令");
   });
 });
 

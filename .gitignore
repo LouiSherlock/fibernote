@@ -45,3 +45,4 @@ next-env.d.ts
 .next-auth-form-check/
 .playwright-mcp/
 .idea/
+.neon

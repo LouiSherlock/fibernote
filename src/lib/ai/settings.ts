@@ -94,6 +94,18 @@ export function defaultAiModel(): string {
 }
 
 /**
+ * Vision-capable models, from `PROVIDER_VISION_MODELS` (comma separated).
+ * When unset the server lets the provider decide instead of blocking images.
+ */
+export function isVisionModel(model: string): boolean {
+  const configured = process.env.PROVIDER_VISION_MODELS?.split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!configured?.length) return true;
+  return configured.includes(model);
+}
+
+/**
  * Validates the browser-selected model against the server allowlist. Unknown
  * or missing values fall back to the server default.
  */

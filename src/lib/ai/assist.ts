@@ -11,10 +11,12 @@ import {
   MAX_ATTACHMENTS,
 } from "@/lib/ai/attachment-utils";
 import { AiError } from "@/lib/ai/errors";
+import { lastUserImageCount } from "@/lib/ai/image-parts";
 import { streamChatCompletion } from "@/lib/ai/client";
 import {
   buildAttachmentContext,
   buildFolderContext,
+  buildImageInstruction,
   buildModeInstruction,
   buildNoteContext,
   noteAssistantSystemPrompt,
@@ -64,11 +66,15 @@ export async function streamAssistantReply(input: {
   const folderContext = buildFolderContext(input.folders ?? []);
   const attachmentContext = buildAttachmentContext(input.attachments);
   const modeInstruction = buildModeInstruction(input.mode);
+  const imageContext = buildImageInstruction(lastUserImageCount(input.messages));
   const history = await convertToModelMessages(input.messages);
   const messages: ModelMessage[] = [
     { role: "system", content: noteAssistantSystemPrompt },
     ...(modeInstruction
       ? [{ role: "system" as const, content: modeInstruction }]
+      : []),
+    ...(imageContext
+      ? [{ role: "system" as const, content: imageContext }]
       : []),
     ...(attachmentContext
       ? [{ role: "system" as const, content: attachmentContext }]

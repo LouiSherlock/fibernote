@@ -27,6 +27,25 @@ export interface AiAttachmentResponse {
   truncated: boolean;
 }
 
+export interface AiImageAttachment {
+  id: string;
+  name: string;
+  key: string;
+  url: string;
+  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  size: number;
+  isUploading?: boolean;
+}
+
+export interface AiImageUploadResponse {
+  name: string;
+  key: string;
+  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  size: number;
+  url: string;
+  expiresAt: string;
+}
+
 export interface AiModelsResponse {
   models: string[];
   defaultModel: string;

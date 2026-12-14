@@ -52,6 +52,7 @@
 - 输入框底部的「询问 / 编辑」选择器决定模式：`ask` 不向模型提供任何笔记工具、服务端也不查询文件夹，回答不会改动笔记；`edit` 沿用上述工具逻辑。模式随请求体 `mode` 发送，默认 `edit`，选择保存在 localStorage。
 - 当前笔记默认不进入上下文，需手动点「附加当前笔记」。点击工具结果的「打开」只跳转笔记、保留当前对话（并解除已附加笔记）；手动切换笔记才会重置对话与附件上下文。
 - 附件走 `/api/ai/attachments`（`mammoth` → HTML → `turndown` + GFM → Markdown，仅服务端执行）：支持 `.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB、最多 4 个、每份截取 30000 字符；Word 内的图片会被丢弃，不做 OCR 或占位。转换结果随消息以 `attachments` 发送，作为系统上下文（明确标注为参考资料）。发送后附件从输入区移除并显示为该条用户消息的引用卡片，但仍保留在本次对话上下文中供后续追问；切换笔记或「新对话」时清空。
+- 图片附件走 `/api/ai/images`（服务端上传到 Neon Object Storage 的 `fibernote-uploads`，**private**），只返回 1 小时签名 URL；客户端用 AI SDK 原生的 `sendMessage({ files: FileUIPart[] })` 发送，历史图片由服务端 `refreshImageUrls` 每轮重新签名，不要自定义 `images` 协议。支持 PNG / JPEG / WebP、单张 ≤ 10MB、最多 4 张；`PROVIDER_VISION_MODELS` 可限定视觉模型。S3 桶名只允许小写字母/数字/连字符，因此实际桶名是 `fibernote-uploads` 而不是 `fibernote_uploads`。私有桶没有公开 URL，所有读取都依赖 1 小时签名链接（对象本身不会自动删除）。本机直连 Storage 被网络拦截时设置 `NEON_STORAGE_PROXY`。
 - Provider Key 只在服务端：`PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；可选 `PROVIDER_MODEL`、`PROVIDER_MODELS`、`PROVIDER_SESSION`。客户端传来的模型必须经过服务端白名单校验。
 
 ## UI 与 Astryx

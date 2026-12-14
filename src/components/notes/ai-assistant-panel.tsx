@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import {
+  DefaultChatTransport,
+  isTextUIPart,
+  type UIMessage,
+} from "ai";
 import { useQuery } from "@tanstack/react-query";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
@@ -27,6 +31,7 @@ import { Markdown } from "@astryxdesign/core/Markdown";
 import { Selector } from "@astryxdesign/core/Selector";
 import { StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
@@ -48,9 +53,16 @@ import {
   MAX_ATTACHMENT_CHARS,
   MAX_ATTACHMENTS,
 } from "@/lib/ai/attachment-utils";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES,
+  detectImageMediaType,
+} from "@/lib/ai/image-utils";
 import type {
   AiAttachment,
   AiAttachmentResponse,
+  AiImageAttachment,
+  AiImageUploadResponse,
   AiMode,
   AiModelsResponse,
   AiNoteAction,
@@ -125,6 +137,22 @@ async function uploadAttachmentFile(file: File): Promise<AiAttachmentResponse> {
   return (await response.json()) as AiAttachmentResponse;
 }
 
+async function uploadImageFile(file: File): Promise<AiImageUploadResponse> {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch("/api/ai/images", { method: "POST", body });
+  if (response.status === 401) {
+    window.dispatchEvent(new Event("cloud-notes:unauthorized"));
+  }
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(data?.error ?? "图片上传失败，请重试。");
+  }
+  return (await response.json()) as AiImageUploadResponse;
+}
+
 function AttachmentReferenceCard({
   attachment,
   onOpen,
@@ -176,9 +204,15 @@ function mergeAttachments(base: AiAttachment[], extra: AiAttachment[]) {
   return merged.slice(-MAX_ATTACHMENTS);
 }
 
+function omitKey<T>(record: Record<string, T>, key: string) {
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
+
 function messageText(message: UIMessage) {
   return message.parts
-    .filter((part) => part.type === "text")
+    .filter(isTextUIPart)
     .map((part) => part.text)
     .join("");
 }
@@ -520,6 +554,14 @@ function AiAssistantContent({
   const [isNoteAttached, setIsNoteAttached] = useState(false);
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [images, setImages] = useState<AiImageAttachment[]>([]);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [messageImages, setMessageImages] = useState<
+    Record<string, AiImageAttachment[]>
+  >({});
+  const [previewImage, setPreviewImage] = useState<AiImageAttachment | null>(
+    null,
+  );
   const [messageAttachments, setMessageAttachments] = useState<
     Record<string, AiAttachment[]>
   >({});
@@ -531,6 +573,7 @@ function AiAssistantContent({
   // Attachments already sent stay in the conversation context but leave the
   // composer, so the drawer only shows what the next message will add.
   const sentAttachmentsRef = useRef<AiAttachment[]>([]);
+  const pendingImagesRef = useRef<AiImageAttachment[] | null>(null);
   const [appliedResults, setAppliedResults] = useState<
     Record<string, AiNoteActionResult>
   >({});
@@ -539,6 +582,7 @@ function AiAssistantContent({
   const preserveSessionRef = useRef(false);
   const copyTimer = useRef<number | null>(null);
   const isBusyRef = useRef(false);
+  const handledErrorRef = useRef<string | null>(null);
   const hasSubmittedRef = useRef(false);
   const hasStreamedRef = useRef(false);
   const appliedToolKeys = useRef<Set<string>>(new Set());
@@ -606,8 +650,12 @@ function AiAssistantContent({
     setAttachments([]);
     setMessageAttachments({});
     setPreviewAttachment(null);
+    setImages([]);
+    setMessageImages({});
+    setPreviewImage(null);
     pendingAttachmentsRef.current = null;
     sentAttachmentsRef.current = [];
+    pendingImagesRef.current = null;
     setAppliedResults({});
     // Tool keys stay claimed for the life of the panel: clearing them while
     // the previous messages are still in state lets the apply effect run once
@@ -617,7 +665,7 @@ function AiAssistantContent({
     hasStreamedRef.current = false;
     isBusyRef.current = false;
     onBusyChange?.(false);
-  }, [noteId, setMessages, stop, onBusyChange]);
+  }, [noteId, setMessages, stop, onBusyChange, images, messageImages]);
 
   // Tool calls have no duration in the UI message stream, so time them from
   // the first render that shows the call until its output lands.
@@ -665,6 +713,25 @@ function AiAssistantContent({
       pending,
     );
     setAttachments([]);
+  }, [messages]);
+
+  // Same binding for images: the thumbnails stay on that user turn, the keys
+  // stay in the conversation context for follow-up questions.
+  useEffect(() => {
+    const pending = pendingImagesRef.current;
+    if (!pending) return;
+    const lastUserMessage = [...messages].reverse().find((message) => {
+      return message.role === "user";
+    });
+    if (!lastUserMessage) return;
+
+    pendingImagesRef.current = null;
+    setMessageImages((previous) =>
+      previous[lastUserMessage.id]
+        ? previous
+        : { ...previous, [lastUserMessage.id]: pending },
+    );
+    setImages([]);
   }, [messages]);
 
   const isStreaming = status === "submitted" || status === "streaming";
@@ -737,6 +804,51 @@ function AiAssistantContent({
     void applyToolActions();
   }, [applyToolActions]);
 
+  const rollbackLastMessage = useCallback(() => {
+    const lastUserIndex = messages
+      .map((message) => message.role)
+      .lastIndexOf("user");
+    if (lastUserIndex < 0) return;
+
+    const userMessage = messages[lastUserIndex];
+    const text = messageText(userMessage).trim();
+    const failedImages = messageImages[userMessage.id] ?? [];
+    const failedAttachments = messageAttachments[userMessage.id] ?? [];
+
+    pendingImagesRef.current = null;
+    pendingAttachmentsRef.current = null;
+    sentAttachmentsRef.current = sentAttachmentsRef.current.filter(
+      (attachment) =>
+        !failedAttachments.some((failed) => failed.id === attachment.id),
+    );
+
+    setMessages(messages.slice(0, lastUserIndex));
+    setMessageImages((previous) => omitKey(previous, userMessage.id));
+    setMessageAttachments((previous) => omitKey(previous, userMessage.id));
+
+    if (text) {
+      setDraft((previous) => (previous.trim() ? previous : text));
+    }
+    if (failedImages.length > 0) {
+      setImages((previous) => [...failedImages, ...previous]);
+    }
+    if (failedAttachments.length > 0) {
+      setAttachments((previous) => [...failedAttachments, ...previous]);
+    }
+  }, [messages, messageImages, messageAttachments, setMessages]);
+
+  // A failed request leaves the user turn (and any partial reply) in the
+  // transcript; put the text and attachments back into the composer instead.
+  useEffect(() => {
+    if (!error) {
+      handledErrorRef.current = null;
+      return;
+    }
+    if (handledErrorRef.current === error.message) return;
+    handledErrorRef.current = error.message;
+    rollbackLastMessage();
+  }, [error, rollbackLastMessage]);
+
   useEffect(
     () => () => {
       if (isBusyRef.current) {
@@ -750,6 +862,10 @@ function AiAssistantContent({
   function submit(value: string) {
     const text = value.trim();
     if (!text || isStreaming || !isConfigured) return;
+    if (images.some((image) => image.isUploading)) {
+      toast({ body: "图片还在上传中，请稍候。", type: "error" });
+      return;
+    }
     setDraft("");
     hasSubmittedRef.current = true;
     hasStreamedRef.current = false;
@@ -764,9 +880,19 @@ function AiAssistantContent({
     if (attachments.length > 0) {
       pendingAttachmentsRef.current = attachments;
     }
+    if (images.length > 0) {
+      pendingImagesRef.current = images;
+    }
+
+    const files = images.map((image) => ({
+      type: "file" as const,
+      mediaType: image.mediaType,
+      filename: image.name,
+      url: image.url,
+    }));
 
     void sendMessage(
-      { text },
+      { text, ...(files.length > 0 ? { files } : {}) },
       {
         body: {
           noteId: context?.id,
@@ -784,6 +910,7 @@ function AiAssistantContent({
       },
     ).catch(() => {
       pendingAttachmentsRef.current = null;
+      pendingImagesRef.current = null;
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
       isBusyRef.current = false;
@@ -849,6 +976,98 @@ function AiAssistantContent({
     }
   }
 
+  async function addImageFiles(files: File[] | null) {
+    if (!files?.length) return;
+
+    const used = images.length;
+    const slots = Math.max(0, MAX_IMAGES - used);
+    if (slots === 0) {
+      toast({
+        body: `最多添加 ${MAX_IMAGES} 张图片。`,
+        type: "error",
+      });
+      return;
+    }
+
+    const accepted = files.slice(0, slots);
+    if (files.length > slots) {
+      toast({
+        body: `最多添加 ${MAX_IMAGES} 张图片，其余文件已忽略。`,
+        type: "error",
+      });
+    }
+
+    setIsUploadingImage(true);
+    try {
+      for (const file of accepted) {
+        if (file.size > MAX_IMAGE_BYTES) {
+          toast({
+            body: `《${file.name}》超过 10MB，已跳过。`,
+            type: "error",
+          });
+          continue;
+        }
+        const mediaType = detectImageMediaType(file.name, file.type);
+        if (!mediaType) {
+          toast({
+            body: `《${file.name}》不是支持的图片格式（PNG / JPEG / WebP）。`,
+            type: "error",
+          });
+          continue;
+        }
+
+        const id = crypto.randomUUID();
+        setImages((previous) => [
+          ...previous,
+          {
+            id,
+            name: file.name,
+            key: "",
+            url: "",
+            mediaType,
+            size: file.size,
+            isUploading: true,
+          },
+        ]);
+
+        try {
+          const result = await uploadImageFile(file);
+          setImages((previous) =>
+            previous.map((image) =>
+              image.id === id
+                ? {
+                    ...image,
+                    name: result.name,
+                    key: result.key,
+                    url: result.url,
+                    mediaType: result.mediaType,
+                    size: result.size,
+                    isUploading: false,
+                  }
+                : image,
+            ),
+          );
+        } catch (error) {
+          setImages((previous) =>
+            previous.filter((image) => image.id !== id),
+          );
+          throw error;
+        }
+      }
+    } catch (error) {
+      toast({
+        body: error instanceof Error ? error.message : "图片上传失败，请重试。",
+        type: "error",
+      });
+    } finally {
+      setIsUploadingImage(false);
+    }
+  }
+
+  function removeImage(id: string) {
+    setImages((previous) => previous.filter((image) => image.id !== id));
+  }
+
   async function copyMessage(message: UIMessage) {
     const text = messageText(message).trim();
     if (!text) return;
@@ -874,8 +1093,21 @@ function AiAssistantContent({
       isDisabled={!isConfigured}
       input={<ChatComposerInput className="ai-composer-input" />}
       drawer={
-        attachments.length > 0 ? (
+        images.length > 0 || attachments.length > 0 ? (
           <ChatComposerDrawer>
+            {images.map((image) => (
+              <Thumbnail
+                key={image.id}
+                src={image.url || undefined}
+                alt={image.name}
+                label={image.name}
+                isLoading={image.isUploading}
+                onClick={
+                  image.url ? () => setPreviewImage(image) : undefined
+                }
+                onRemove={() => removeImage(image.id)}
+              />
+            ))}
             {attachments.map((attachment) => (
               <Token
                 key={attachment.id}
@@ -912,13 +1144,17 @@ function AiAssistantContent({
             type="file"
             hidden
             multiple
-            accept=".md,.markdown,.txt,.docx"
+            accept=".md,.markdown,.txt,.docx,.png,.jpg,.jpeg,.webp"
             onChange={(event) => {
               const files = event.target.files
                 ? Array.from(event.target.files)
-                : null;
+                : [];
               event.target.value = "";
-              void addAttachmentFiles(files);
+              const isImage = (file: File) =>
+                file.type.startsWith("image/") ||
+                /\.(png|jpe?g|webp)$/i.test(file.name);
+              void addImageFiles(files.filter(isImage));
+              void addAttachmentFiles(files.filter((file) => !isImage(file)));
             }}
           />
           {hasNote && isNoteAttached ? (
@@ -946,7 +1182,11 @@ function AiAssistantContent({
             variant="ghost"
             size="sm"
             isDisabled={
-              isStreaming || isUploading || attachments.length >= MAX_ATTACHMENTS
+              isStreaming ||
+              isUploading ||
+              isUploadingImage ||
+              (attachments.length >= MAX_ATTACHMENTS &&
+                images.length >= MAX_IMAGES)
             }
             onClick={() => fileInputRef.current?.click()}
           />
@@ -1101,6 +1341,7 @@ function AiAssistantContent({
               const isStreamingMessage =
                 isStreaming && message.id === lastMessage?.id;
               const sentAttachments = messageAttachments[message.id] ?? [];
+              const sentImages = messageImages[message.id] ?? [];
 
               return (
                 <ChatMessage
@@ -1127,13 +1368,26 @@ function AiAssistantContent({
                     ) : undefined
                   }
                 >
-                  {sentAttachments.length > 0 ? (
+                  {sentImages.length > 0 || sentAttachments.length > 0 ? (
                     <ChatMessageBubble
                       variant="ghost"
                       width="100%"
                       className="ai-attachment-bubble"
                     >
                       <VStack gap={1.5} width="100%" hAlign="end">
+                        {sentImages.length > 0 ? (
+                          <HStack gap={1.5} wrap="wrap" hAlign="end">
+                            {sentImages.map((image) => (
+                              <Thumbnail
+                                key={image.id}
+                                src={image.url}
+                                alt={image.name}
+                                label={image.name}
+                                onClick={() => setPreviewImage(image)}
+                              />
+                            ))}
+                          </HStack>
+                        ) : null}
                         {sentAttachments.map((attachment) => (
                           <AttachmentReferenceCard
                             key={attachment.id}
@@ -1251,6 +1505,38 @@ function AiAssistantContent({
             </Text>
             <Markdown density="compact">{previewAttachment.content}</Markdown>
           </VStack>
+        ) : null}
+      </AdaptiveDialog>
+
+      <AdaptiveDialog
+        isOpen={previewImage !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewImage(null);
+        }}
+        title={previewImage?.name ?? "图片"}
+        purpose="info"
+        width={720}
+        padding={5}
+        maxHeight="80dvh"
+        touchPresentation="bottom-sheet"
+        bottomSheetHeight="tall"
+        footer={
+          <HStack gap={2} hAlign="end">
+            <Button
+              label="关闭"
+              variant="secondary"
+              onClick={() => setPreviewImage(null)}
+            />
+          </HStack>
+        }
+      >
+        {previewImage ? (
+          // eslint-disable-next-line @next/next/no-img-element -- signed URL from object storage
+          <img
+            src={previewImage.url}
+            alt={previewImage.name}
+            className="ai-image-preview"
+          />
         ) : null}
       </AdaptiveDialog>
     </VStack>
