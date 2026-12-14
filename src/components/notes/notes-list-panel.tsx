@@ -14,7 +14,7 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   Download,
@@ -201,7 +201,7 @@ export function NotesListPanel({
                 共享 ·
               </Text>
             )}
-            <Timestamp
+            <NoteTimestamp
               value={note.updatedAt}
               format="relative_short"
               type="supporting"

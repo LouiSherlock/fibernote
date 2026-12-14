@@ -54,7 +54,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Toolbar } from "@astryxdesign/core/Toolbar";
-import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -736,7 +736,7 @@ export function NoteEditor({
           </HStack>
 
           <HStack gap={3} vAlign="center" wrap="wrap">
-            <Timestamp
+            <NoteTimestamp
               value={lastUpdated}
               format="relative"
               type="supporting"

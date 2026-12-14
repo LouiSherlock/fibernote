@@ -18,6 +18,14 @@ export const noteAssistantSystemPrompt = `你是「云笺」笔记应用中的 A
 工具只负责准备内容。追加/替换会进入笔记草稿，用户仍可撤销或保存；新建笔记会在回答完成后通过应用自动创建。不要在回答中声称已经保存到数据库，也不要重复粘贴工具内容。
 新建笔记的标题优先取正文中的一级标题（# 标题）。`;
 
+/** Replaces the tool description when the panel is in ask mode. */
+export function buildModeInstruction(mode: "ask" | "edit" | undefined) {
+  if (mode !== "ask") return "";
+  return `当前处于「询问」模式：只回答问题、解释内容和给出建议，不要修改笔记。
+- 不要追加、替换或新建笔记，也不要声称已经修改或创建了任何笔记。
+- 如果用户想让你改笔记，提示他切换到「编辑」模式再发送。`;
+}
+
 /** Folder names the model can use when creating a note. */
 export function buildFolderContext(folders: { name: string; isDefault: boolean }[]) {
   if (!folders.length) return "";

@@ -5,6 +5,12 @@ export interface AiNoteContext {
   content: string;
 }
 
+/**
+ * `ask` answers questions only and never touches the note; `edit` lets the
+ * assistant prepare append/replace/create actions, as before.
+ */
+export type AiMode = "ask" | "edit";
+
 export interface AiModelsResponse {
   models: string[];
   defaultModel: string;

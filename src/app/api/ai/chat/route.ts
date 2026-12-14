@@ -49,16 +49,19 @@ export async function POST(request: Request) {
     }
 
     const model = readModel({ model: input.model });
-    const folders = await listFolders(user.id);
-    const tools = createNoteTools({
-      access: noteAccess,
-      folders,
-    });
+    // Ask mode answers questions only: no tools, no folder catalog, nothing
+    // that could write to the workspace.
+    const isEditMode = input.mode !== "ask";
+    const folders = isEditMode ? await listFolders(user.id) : [];
+    const tools = isEditMode
+      ? createNoteTools({ access: noteAccess, folders })
+      : undefined;
 
     const result = await streamAssistantReply({
       messages,
       note: input.note,
       model,
+      mode: input.mode,
       signal: request.signal,
       tools,
       folders,

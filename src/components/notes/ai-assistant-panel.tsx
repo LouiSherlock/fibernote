@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import type {
+  AiMode,
   AiModelsResponse,
   AiNoteAction,
   AiNoteActionResult,
@@ -288,6 +289,24 @@ function readStoredModel() {
   }
 }
 
+const MODE_STORAGE_KEY = "fibernote.ai.mode";
+
+const MODE_OPTIONS: { value: AiMode; label: string }[] = [
+  { value: "ask", label: "询问" },
+  { value: "edit", label: "编辑" },
+];
+
+function readStoredMode(): AiMode {
+  if (typeof window === "undefined") return "edit";
+  try {
+    return window.localStorage.getItem(MODE_STORAGE_KEY) === "ask"
+      ? "ask"
+      : "edit";
+  } catch {
+    return "edit";
+  }
+}
+
 export function AiAssistantPanel({
   isOpen,
   isNarrow = false,
@@ -367,6 +386,7 @@ function AiAssistantContent({
 
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
+  const [mode, setMode] = useState<AiMode>(readStoredMode);
   const [isNoteAttached, setIsNoteAttached] = useState(true);
   const [appliedResults, setAppliedResults] = useState<
     Record<string, AiNoteActionResult>
@@ -412,6 +432,14 @@ function AiAssistantContent({
   }, [model]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(MODE_STORAGE_KEY, mode);
+    } catch {
+      // Private browsing may disable storage; the selection still works.
+    }
+  }, [mode]);
+
+  useEffect(() => {
     if (previousNoteId.current === noteId) return;
     previousNoteId.current = noteId;
     stop();
@@ -435,6 +463,10 @@ function AiAssistantContent({
   const hasNote = Boolean(noteId && (noteContext || displayNoteTitle));
 
   const applyToolActions = useCallback(async () => {
+    // Ask mode never writes: the server withholds the tools, and this guard
+    // keeps any stale tool parts from a previous edit turn inert.
+    if (mode !== "edit") return;
+
     const actions = collectNoteActions(messages, appliedToolKeys.current);
 
     for (const { key, action } of actions) {
@@ -466,7 +498,7 @@ function AiAssistantContent({
         }));
       }
     }
-  }, [messages, onApplyAction, toast]);
+  }, [messages, mode, onApplyAction, toast]);
 
   useEffect(() => {
     if (isStreaming) {
@@ -516,6 +548,7 @@ function AiAssistantContent({
           noteId: context?.id,
           note: context ?? undefined,
           model: selectedModel || undefined,
+          mode,
         },
       },
     ).catch(() => {
@@ -551,9 +584,13 @@ function AiAssistantContent({
       isDisabled={!isConfigured}
       input={<ChatComposerInput className="ai-composer-input" />}
       placeholder={
-        hasNote
-          ? "问我关于当前笔记的任何问题…"
-          : "问我任何问题…"
+        mode === "edit"
+          ? hasNote
+            ? "告诉我要怎么修改当前笔记…"
+            : "告诉我你想写什么…"
+          : hasNote
+            ? "问我关于当前笔记的任何问题…"
+            : "问我任何问题…"
       }
       headerActions={
         hasNote && isNoteAttached ? (
@@ -579,21 +616,32 @@ function AiAssistantContent({
           : undefined
       }
       footerActions={
-        models.length > 1 ? (
+        <HStack gap={2} vAlign="center" wrap="wrap">
+          {models.length > 1 ? (
+            <Selector
+              label="模型"
+              isLabelHidden
+              size="sm"
+              value={selectedModel}
+              onChange={setModel}
+              options={models}
+              isDisabled={isStreaming}
+            />
+          ) : selectedModel ? (
+            <Text type="supporting" size="sm">
+              {selectedModel}
+            </Text>
+          ) : null}
           <Selector
-            label="模型"
+            label="模式"
             isLabelHidden
             size="sm"
-            value={selectedModel}
-            onChange={setModel}
-            options={models}
+            value={mode}
+            onChange={(value) => setMode(value === "ask" ? "ask" : "edit")}
+            options={MODE_OPTIONS}
             isDisabled={isStreaming}
           />
-        ) : selectedModel ? (
-          <Text type="supporting" size="sm">
-            {selectedModel}
-          </Text>
-        ) : null
+        </HStack>
       }
     />
   );

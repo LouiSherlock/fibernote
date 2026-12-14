@@ -19,7 +19,7 @@ import { Section } from "@astryxdesign/core/Section";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -450,7 +450,7 @@ export function SharedNoteView({ token }: { token: string }) {
                           <Text type="supporting" size="sm" color="secondary">
                             更新于
                           </Text>
-                          <Timestamp
+                          <NoteTimestamp
                             value={updatedAt}
                             format="relative"
                             type="supporting"

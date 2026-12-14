@@ -11,7 +11,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
-import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import { FileText, RotateCcw, Trash2 } from "lucide-react";
 import type { NoteListItem } from "@/lib/workspace-types";
@@ -93,7 +93,7 @@ export function TrashBinSheet({
                 align="start"
                 endContent={
                   <HStack gap={1} vAlign="center">
-                    <Timestamp
+                    <NoteTimestamp
                       value={note.updatedAt}
                       format="relative_short"
                       type="supporting"
