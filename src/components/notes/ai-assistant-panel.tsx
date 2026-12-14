@@ -6,8 +6,10 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useQuery } from "@tanstack/react-query";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import {
   ChatComposer,
+  ChatComposerDrawer,
   ChatComposerInput,
   ChatLayout,
   ChatMessage,
@@ -23,19 +25,32 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { LayoutPanel } from "@astryxdesign/core/Layout";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { Selector } from "@astryxdesign/core/Selector";
+import { StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { useToast } from "@astryxdesign/core/Toast";
 import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
+import { rtlStyles } from "@astryxdesign/core/utils";
 import {
   Check,
+  ChevronRight,
   Copy,
   FileText,
+  LoaderCircle,
+  Paperclip,
   Plus,
   Sparkles,
 } from "lucide-react";
+import { AdaptiveDialog } from "@/components/common/adaptive-dialog";
 import { apiRequest } from "@/lib/api-client";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENTS,
+} from "@/lib/ai/attachment-utils";
 import type {
+  AiAttachment,
+  AiAttachmentResponse,
   AiMode,
   AiModelsResponse,
   AiNoteAction,
@@ -92,6 +107,73 @@ async function aiFetch(input: RequestInfo | URL, init?: RequestInit) {
     throw new Error(data?.error ?? "AI 请求失败，请稍后重试。");
   }
   return response;
+}
+
+async function uploadAttachmentFile(file: File): Promise<AiAttachmentResponse> {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await fetch("/api/ai/attachments", { method: "POST", body });
+  if (response.status === 401) {
+    window.dispatchEvent(new Event("cloud-notes:unauthorized"));
+  }
+  if (!response.ok) {
+    const data = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(data?.error ?? "附件解析失败，请重试。");
+  }
+  return (await response.json()) as AiAttachmentResponse;
+}
+
+function AttachmentReferenceCard({
+  attachment,
+  onOpen,
+}: {
+  attachment: AiAttachment;
+  onOpen: () => void;
+}) {
+  return (
+    <ClickableCard
+      label={`查看附件：${attachment.name}`}
+      variant="muted"
+      padding={3}
+      maxWidth={360}
+      onClick={onOpen}
+    >
+      <HStack gap={3} vAlign="center" width="100%">
+        <Icon icon={FileText} size="md" color="secondary" />
+        <StackItem size="fill">
+          <VStack gap={0} className="min-w-0">
+            <Text type="label" weight="semibold" maxLines={1}>
+              {attachment.name}
+            </Text>
+            <Text type="supporting" size="sm" color="secondary" maxLines={1}>
+              文档 · {attachment.chars.toLocaleString("zh-CN")} 字
+            </Text>
+          </VStack>
+        </StackItem>
+        <Icon
+          icon={ChevronRight}
+          size="sm"
+          color="secondary"
+          xstyle={rtlStyles.mirror}
+        />
+      </HStack>
+    </ClickableCard>
+  );
+}
+
+function mergeAttachments(base: AiAttachment[], extra: AiAttachment[]) {
+  const seen = new Set<string>();
+  const merged: AiAttachment[] = [];
+  for (const attachment of [...base, ...extra]) {
+    if (seen.has(attachment.id)) continue;
+    seen.add(attachment.id);
+    merged.push(attachment);
+  }
+  // The request schema accepts at most MAX_ATTACHMENTS; older files fall out
+  // of the context window first.
+  return merged.slice(-MAX_ATTACHMENTS);
 }
 
 function messageText(message: UIMessage) {
@@ -435,7 +517,20 @@ function AiAssistantContent({
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
   const [mode, setMode] = useState<AiMode>(readStoredMode);
-  const [isNoteAttached, setIsNoteAttached] = useState(true);
+  const [isNoteAttached, setIsNoteAttached] = useState(false);
+  const [attachments, setAttachments] = useState<AiAttachment[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [messageAttachments, setMessageAttachments] = useState<
+    Record<string, AiAttachment[]>
+  >({});
+  const [previewAttachment, setPreviewAttachment] = useState<AiAttachment | null>(
+    null,
+  );
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingAttachmentsRef = useRef<AiAttachment[] | null>(null);
+  // Attachments already sent stay in the conversation context but leave the
+  // composer, so the drawer only shows what the next message will add.
+  const sentAttachmentsRef = useRef<AiAttachment[]>([]);
   const [appliedResults, setAppliedResults] = useState<
     Record<string, AiNoteActionResult>
   >({});
@@ -493,7 +588,12 @@ function AiAssistantContent({
     previousNoteId.current = noteId;
     stop();
     setMessages([]);
-    setIsNoteAttached(true);
+    setIsNoteAttached(false);
+    setAttachments([]);
+    setMessageAttachments({});
+    setPreviewAttachment(null);
+    pendingAttachmentsRef.current = null;
+    sentAttachmentsRef.current = [];
     setAppliedResults({});
     // Tool keys stay claimed for the life of the panel: clearing them while
     // the previous messages are still in state lets the apply effect run once
@@ -526,6 +626,31 @@ function AiAssistantContent({
         if (isDone && timing.end == null) timing.end = now;
       });
     }
+  }, [messages]);
+
+  // Bind the attachment list captured at send time to the user message the
+  // chat hook just appended, so its cards belong to that turn only.
+  useEffect(() => {
+    const pending = pendingAttachmentsRef.current;
+    if (!pending) return;
+    const lastUserMessage = [...messages].reverse().find((message) => {
+      return message.role === "user";
+    });
+    if (!lastUserMessage) return;
+
+    pendingAttachmentsRef.current = null;
+    setMessageAttachments((previous) =>
+      previous[lastUserMessage.id]
+        ? previous
+        : { ...previous, [lastUserMessage.id]: pending },
+    );
+    // The sent files leave the composer but stay in the conversation context,
+    // so follow-up questions still see the converted Markdown.
+    sentAttachmentsRef.current = mergeAttachments(
+      sentAttachmentsRef.current,
+      pending,
+    );
+    setAttachments([]);
   }, [messages]);
 
   const isStreaming = status === "submitted" || status === "streaming";
@@ -618,6 +743,14 @@ function AiAssistantContent({
     onBusyChange?.(true);
 
     const context = isNoteAttached ? getNoteContext() : null;
+    const requestAttachments = mergeAttachments(
+      sentAttachmentsRef.current,
+      attachments,
+    );
+    if (attachments.length > 0) {
+      pendingAttachmentsRef.current = attachments;
+    }
+
     void sendMessage(
       { text },
       {
@@ -625,16 +758,81 @@ function AiAssistantContent({
           noteId: context?.id,
           folderId: activeFolderId ?? undefined,
           note: context ?? undefined,
+          attachments: requestAttachments.length
+            ? requestAttachments.map((attachment) => ({
+                name: attachment.name,
+                content: attachment.content,
+              }))
+            : undefined,
           model: selectedModel || undefined,
           mode,
         },
       },
     ).catch(() => {
+      pendingAttachmentsRef.current = null;
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
       isBusyRef.current = false;
       onBusyChange?.(false);
     });
+  }
+
+  async function addAttachmentFiles(files: File[] | null) {
+    if (!files?.length) return;
+
+    const slots = Math.max(0, MAX_ATTACHMENTS - attachments.length);
+    if (slots === 0) {
+      toast({
+        body: `最多添加 ${MAX_ATTACHMENTS} 个附件。`,
+        type: "error",
+      });
+      return;
+    }
+
+    const accepted = files.slice(0, slots);
+    if (files.length > slots) {
+      toast({
+        body: `最多添加 ${MAX_ATTACHMENTS} 个附件，其余文件已忽略。`,
+        type: "error",
+      });
+    }
+
+    setIsUploading(true);
+    try {
+      for (const file of accepted) {
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          toast({
+            body: `《${file.name}》超过 10MB，已跳过。`,
+            type: "error",
+          });
+          continue;
+        }
+
+        const result = await uploadAttachmentFile(file);
+        setAttachments((previous) => [
+          ...previous,
+          {
+            id: crypto.randomUUID(),
+            name: result.name,
+            content: result.markdown,
+            chars: result.chars,
+            truncated: result.truncated,
+          },
+        ]);
+        if (result.truncated) {
+          toast({
+            body: `《${result.name}》较长，已截取前 ${MAX_ATTACHMENT_CHARS.toLocaleString("zh-CN")} 个字符。`,
+          });
+        }
+      }
+    } catch (error) {
+      toast({
+        body: error instanceof Error ? error.message : "附件解析失败，请重试。",
+        type: "error",
+      });
+    } finally {
+      setIsUploading(false);
+    }
   }
 
   async function copyMessage(message: UIMessage) {
@@ -661,32 +859,84 @@ function AiAssistantContent({
       isStopShown={isStreaming}
       isDisabled={!isConfigured}
       input={<ChatComposerInput className="ai-composer-input" />}
+      drawer={
+        attachments.length > 0 ? (
+          <ChatComposerDrawer>
+            {attachments.map((attachment) => (
+              <Token
+                key={attachment.id}
+                label={
+                  attachment.name.length > 24
+                    ? `${attachment.name.slice(0, 24)}…`
+                    : attachment.name
+                }
+                icon={<Icon icon={FileText} size="sm" />}
+                size="sm"
+                onRemove={() =>
+                  setAttachments((previous) =>
+                    previous.filter((item) => item.id !== attachment.id),
+                  )
+                }
+              />
+            ))}
+          </ChatComposerDrawer>
+        ) : undefined
+      }
       placeholder={
         mode === "edit"
-          ? hasNote
+          ? hasNote && isNoteAttached
             ? "告诉我要怎么修改当前笔记…"
             : "告诉我你想写什么…"
-          : hasNote
+          : hasNote && isNoteAttached
             ? "问我关于当前笔记的任何问题…"
             : "问我任何问题…"
       }
       headerActions={
-        hasNote && isNoteAttached ? (
-          <Token
-            label={shortTitle(displayNoteTitle)}
-            icon={<Icon icon={FileText} size="sm" />}
-            size="sm"
-            onRemove={() => setIsNoteAttached(false)}
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            hidden
+            multiple
+            accept=".md,.markdown,.txt,.docx"
+            onChange={(event) => {
+              const files = event.target.files
+                ? Array.from(event.target.files)
+                : null;
+              event.target.value = "";
+              void addAttachmentFiles(files);
+            }}
           />
-        ) : hasNote ? (
-          <Button
-            label="附加当前笔记"
+          {hasNote && isNoteAttached ? (
+            <Token
+              label={shortTitle(displayNoteTitle)}
+              icon={<Icon icon={FileText} size="sm" />}
+              size="sm"
+              onRemove={() => setIsNoteAttached(false)}
+            />
+          ) : hasNote ? (
+            <Button
+              label="附加当前笔记"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={FileText} size="sm" />}
+              onClick={() => setIsNoteAttached(true)}
+            />
+          ) : null}
+          <IconButton
+            label="添加附件"
+            tooltip="添加附件"
+            icon={
+              <Icon icon={isUploading ? LoaderCircle : Paperclip} />
+            }
             variant="ghost"
             size="sm"
-            icon={<Icon icon={FileText} size="sm" />}
-            onClick={() => setIsNoteAttached(true)}
+            isDisabled={
+              isStreaming || isUploading || attachments.length >= MAX_ATTACHMENTS
+            }
+            onClick={() => fileInputRef.current?.click()}
           />
-        ) : null
+        </>
       }
       status={
         error?.message
@@ -730,12 +980,14 @@ function AiAssistantContent({
       <VStack gap={1} hAlign="center">
         <Heading level={3}>有什么可以帮你？</Heading>
         <Text type="supporting" size="sm" color="secondary">
-          {hasNote
+          {hasNote && isNoteAttached
             ? "我会把当前笔记作为上下文，也可以直接问我其他问题。"
-            : "选择一篇笔记后，我会把它作为上下文。"}
+            : hasNote
+              ? "当前笔记尚未附加；点输入框上方的「附加当前笔记」把它加入上下文。"
+              : "选择一篇笔记后，可以把它附加为上下文。"}
         </Text>
       </VStack>
-      {hasNote ? (
+      {hasNote && isNoteAttached ? (
         <HStack gap={2} wrap="wrap" hAlign="center">
           {SUGGESTIONS.map((suggestion) => (
             <Button
@@ -771,7 +1023,11 @@ function AiAssistantContent({
               color="secondary"
               maxLines={1}
             >
-              {hasNote ? "已连接当前笔记" : "未选择笔记"}
+              {hasNote
+                ? isNoteAttached
+                  ? "已连接当前笔记"
+                  : "未附加当前笔记"
+                : "未选择笔记"}
             </Text>
           </VStack>
         </HStack>
@@ -787,6 +1043,11 @@ function AiAssistantContent({
             onClick={() => {
               stop();
               setMessages([]);
+              setAttachments([]);
+              setMessageAttachments({});
+              setPreviewAttachment(null);
+              pendingAttachmentsRef.current = null;
+              sentAttachmentsRef.current = [];
               setAppliedResults({});
               toolTimings.current.clear();
               hasSubmittedRef.current = false;
@@ -825,6 +1086,7 @@ function AiAssistantContent({
               );
               const isStreamingMessage =
                 isStreaming && message.id === lastMessage?.id;
+              const sentAttachments = messageAttachments[message.id] ?? [];
 
               return (
                 <ChatMessage
@@ -902,6 +1164,24 @@ function AiAssistantContent({
                       ) : null}
                     </VStack>
                   </ChatMessageBubble>
+
+                  {message.role === "user" && sentAttachments.length > 0 ? (
+                    <ChatMessageBubble variant="ghost" width="100%">
+                      <VStack
+                        gap={1.5}
+                        width="100%"
+                        hAlign={message.role === "user" ? "end" : "start"}
+                      >
+                        {sentAttachments.map((attachment) => (
+                          <AttachmentReferenceCard
+                            key={attachment.id}
+                            attachment={attachment}
+                            onOpen={() => setPreviewAttachment(attachment)}
+                          />
+                        ))}
+                      </VStack>
+                    </ChatMessageBubble>
+                  ) : null}
                 </ChatMessage>
               );
             })}
@@ -919,6 +1199,40 @@ function AiAssistantContent({
         </ChatMessageList>
         ) : null}
       </ChatLayout>
+
+      <AdaptiveDialog
+        isOpen={previewAttachment !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewAttachment(null);
+        }}
+        title={previewAttachment?.name ?? "附件"}
+        purpose="info"
+        width={720}
+        padding={5}
+        maxHeight="80dvh"
+        touchPresentation="bottom-sheet"
+        bottomSheetHeight="tall"
+        footer={
+          <HStack gap={2} hAlign="end">
+            <Button
+              label="关闭"
+              variant="secondary"
+              onClick={() => setPreviewAttachment(null)}
+            />
+          </HStack>
+        }
+      >
+        {previewAttachment ? (
+          <VStack gap={2}>
+            <Text type="supporting" size="sm" color="secondary">
+              已转换为 Markdown ·{" "}
+              {previewAttachment.chars.toLocaleString("zh-CN")} 字
+              {previewAttachment.truncated ? "（已截断）" : ""}
+            </Text>
+            <Markdown density="compact">{previewAttachment.content}</Markdown>
+          </VStack>
+        ) : null}
+      </AdaptiveDialog>
     </VStack>
   );
 }

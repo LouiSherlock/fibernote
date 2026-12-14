@@ -66,6 +66,7 @@ export async function POST(request: Request) {
     const result = await streamAssistantReply({
       messages,
       note: input.note,
+      attachments: input.attachments,
       model,
       mode: input.mode,
       signal: request.signal,

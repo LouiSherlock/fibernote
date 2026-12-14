@@ -6,9 +6,14 @@ import {
   type UIMessage,
 } from "ai";
 import { z } from "zod";
+import {
+  MAX_ATTACHMENT_CHARS,
+  MAX_ATTACHMENTS,
+} from "@/lib/ai/attachment-utils";
 import { AiError } from "@/lib/ai/errors";
 import { streamChatCompletion } from "@/lib/ai/client";
 import {
+  buildAttachmentContext,
   buildFolderContext,
   buildModeInstruction,
   buildNoteContext,
@@ -20,10 +25,16 @@ const noteSchema = z.object({
   content: z.string().max(1_000_000),
 });
 
+const attachmentSchema = z.object({
+  name: z.string().min(1).max(200),
+  content: z.string().min(1).max(MAX_ATTACHMENT_CHARS + 200),
+});
+
 const chatRequestSchema = z.object({
   noteId: z.string().uuid().optional(),
   folderId: z.string().uuid().optional(),
   note: noteSchema.optional(),
+  attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).optional(),
   model: z.string().max(200).optional(),
   mode: z.enum(["ask", "edit"]).optional(),
   messages: z.array(z.unknown()).min(1).max(40),
@@ -42,6 +53,7 @@ export function parseAiChatRequest(body: unknown): AiChatRequest {
 export async function streamAssistantReply(input: {
   messages: UIMessage[];
   note?: AiChatRequest["note"];
+  attachments?: AiChatRequest["attachments"];
   model: string;
   mode?: AiChatRequest["mode"];
   signal?: AbortSignal;
@@ -50,12 +62,16 @@ export async function streamAssistantReply(input: {
 }) {
   const noteContext = buildNoteContext(input.note);
   const folderContext = buildFolderContext(input.folders ?? []);
+  const attachmentContext = buildAttachmentContext(input.attachments);
   const modeInstruction = buildModeInstruction(input.mode);
   const history = await convertToModelMessages(input.messages);
   const messages: ModelMessage[] = [
     { role: "system", content: noteAssistantSystemPrompt },
     ...(modeInstruction
       ? [{ role: "system" as const, content: modeInstruction }]
+      : []),
+    ...(attachmentContext
+      ? [{ role: "system" as const, content: attachmentContext }]
       : []),
     ...(folderContext
       ? [{ role: "system" as const, content: folderContext }]

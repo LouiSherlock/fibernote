@@ -11,6 +11,22 @@ export interface AiNoteContext {
  */
 export type AiMode = "ask" | "edit";
 
+/** An uploaded document the panel sends along with a message. */
+export interface AiAttachment {
+  id: string;
+  name: string;
+  content: string;
+  chars: number;
+  truncated: boolean;
+}
+
+export interface AiAttachmentResponse {
+  name: string;
+  markdown: string;
+  chars: number;
+  truncated: boolean;
+}
+
 export interface AiModelsResponse {
   models: string[];
   defaultModel: string;

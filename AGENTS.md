@@ -50,6 +50,7 @@
 - 服务端逻辑在 `src/lib/ai/`：`/api/ai/models` 返回模型白名单，`/api/ai/chat` 返回流式回复。请求必须 `requireUser`，按 `noteId` 校验读取权限，并按用户限流。
 - AI 工具只准备内容，不直接写数据库：追加/替换应用到编辑器草稿，由用户手动保存；新建笔记通过现有 `/api/notes` 在客户端创建。生成期间锁定编辑器，完成后解锁。
 - 输入框底部的「询问 / 编辑」选择器决定模式：`ask` 不向模型提供任何笔记工具、服务端也不查询文件夹，回答不会改动笔记；`edit` 沿用上述工具逻辑。模式随请求体 `mode` 发送，默认 `edit`，选择保存在 localStorage。
+- 附件走 `/api/ai/attachments`（`mammoth` → HTML → `turndown` + GFM → Markdown，仅服务端执行）：支持 `.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB、最多 4 个、每份截取 30000 字符；Word 内的图片会被丢弃，不做 OCR 或占位。转换结果随消息以 `attachments` 发送，作为系统上下文（明确标注为参考资料）。发送后附件从输入区移除并显示为该条用户消息的引用卡片，但仍保留在本次对话上下文中供后续追问；切换笔记或「新对话」时清空。
 - Provider Key 只在服务端：`PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；可选 `PROVIDER_MODEL`、`PROVIDER_MODELS`、`PROVIDER_SESSION`。客户端传来的模型必须经过服务端白名单校验。
 
 ## UI 与 Astryx
