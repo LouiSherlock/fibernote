@@ -46,6 +46,7 @@ export const notes = pgTable(
     title: text("title").notNull().default(""),
     content: text("content").notNull().default(""),
     tagIds: jsonb("tag_ids").$type<string[]>().notNull().default([]),
+    isPinned: boolean("is_pinned").notNull().default(false),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     shareMode: text("share_mode", {
       enum: ["off", "public", "password"],

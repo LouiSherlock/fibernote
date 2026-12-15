@@ -716,6 +716,23 @@ export function NotesWorkspace({
     }
   }
 
+  async function toggleNotePin(note: Note) {
+    const nextPinned = !note.isPinned;
+    try {
+      const updated = await saveNote({ id: note.id, isPinned: nextPinned });
+      patchNote(updated);
+      toast({
+        body: nextPinned
+          ? `已置顶“${note.title.trim() || "无标题"}”。`
+          : `已取消置顶“${note.title.trim() || "无标题"}”。`,
+      });
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "更新置顶状态失败，请重试。", type: "error" });
+    }
+  }
+
   async function confirmDeleteTag() {
     if (!tagToDelete) return;
     try {
@@ -1237,6 +1254,7 @@ export function NotesWorkspace({
       onExportWord={(note) => void exportNoteWord(note)}
       onExportPdf={(note) => void exportNotePdf(note)}
       onDelete={(note) => setNoteToDelete(note)}
+      onTogglePin={(note) => void toggleNotePin(note)}
       onMoveNote={(note, folderId) =>
         void handleMoveNote(note, folderId)
       }

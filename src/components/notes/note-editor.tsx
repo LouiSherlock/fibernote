@@ -24,6 +24,8 @@ import {
   Minimize2,
   PanelLeftOpen,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Quote,
   Redo2,
@@ -507,6 +509,25 @@ export function NoteEditor({
     }
   }
 
+  async function togglePin() {
+    if (!note || !isOwner) return;
+    const nextPinned = !note.isPinned;
+    try {
+      const savedNote = await saveMutation.mutateAsync({
+        id,
+        patch: { isPinned: nextPinned },
+      });
+      patchNote(savedNote);
+      setError(null);
+      toast({
+        body: nextPinned ? "笔记已置顶。" : "已取消置顶。",
+      });
+    } catch (error) {
+      setError(errorMessage(error));
+      toast({ body: "更新置顶状态失败，请重试。", type: "error" });
+    }
+  }
+
   async function removeNote() {
     try {
       await deleteMutation.mutateAsync(id);
@@ -658,6 +679,11 @@ export function NoteEditor({
         },
         ...(isOwner
           ? [
+              {
+                label: note.isPinned ? "取消置顶" : "置顶",
+                icon: note.isPinned ? PinOff : Pin,
+                onClick: () => void togglePin(),
+              },
               {
                 label: "标记标签",
                 icon: Tags,

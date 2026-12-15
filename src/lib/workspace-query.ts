@@ -75,6 +75,7 @@ export function summaryOf(note: Note): NoteSummary {
     title: note.title,
     preview: note.preview,
     tagIds: note.tagIds,
+    isPinned: note.isPinned,
     deletedAt: note.deletedAt,
     updatedAt: note.updatedAt,
   };
@@ -133,7 +134,13 @@ export function patchNote(note: Note) {
         (!filters.tagId || note.tagIds.includes(filters.tagId));
     const next = current.filter((entry) => entry.id !== note.id);
     if (visible) next.push(summary);
-    next.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    next.sort((a, b) => {
+      if (!filters.trash) {
+        const pinnedDiff = Number(b.isPinned) - Number(a.isPinned);
+        if (pinnedDiff !== 0) return pinnedDiff;
+      }
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
     client.setQueryData(key, next);
   }
 

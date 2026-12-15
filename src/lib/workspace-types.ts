@@ -19,6 +19,7 @@ export interface NoteListItem {
   title: string;
   preview?: string;
   tagIds: string[];
+  isPinned: boolean;
   updatedAt: string;
 }
 
@@ -52,4 +53,5 @@ export interface NotePatch {
   title?: string;
   content?: string;
   tagIds?: string[];
+  isPinned?: boolean;
 }

@@ -49,6 +49,7 @@ const noteHeadColumns = {
   folderId: notes.folderId,
   title: notes.title,
   tagIds: notes.tagIds,
+  isPinned: notes.isPinned,
   updatedAt: notes.updatedAt,
 };
 
@@ -62,6 +63,7 @@ type NoteListRow = {
   folderId: string;
   title: string;
   tagIds: string[];
+  isPinned: boolean;
   updatedAt: Date;
   contentHead?: string;
 };
@@ -94,6 +96,7 @@ function toNoteSummary(row: NoteRow, role: NoteRole): NoteSummary {
     title: row.title,
     preview: notePreview(row.content),
     tagIds: row.tagIds,
+    isPinned: row.isPinned,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -281,7 +284,7 @@ export async function listWorkspaceNotes(
       .select(filters.trash ? noteTrashHeadColumns : noteHeadColumns)
       .from(notes)
       .where(and(...ownedConditions))
-      .orderBy(desc(notes.updatedAt))
+      .orderBy(desc(notes.isPinned), desc(notes.updatedAt))
       .limit(query ? SEARCH_LIMIT : 1000),
     filters.trash
       ? Promise.resolve([])
@@ -290,7 +293,7 @@ export async function listWorkspaceNotes(
           .from(noteMembers)
           .innerJoin(notes, eq(notes.id, noteMembers.noteId))
           .where(and(...sharedConditions))
-          .orderBy(desc(notes.updatedAt))
+          .orderBy(desc(notes.isPinned), desc(notes.updatedAt))
           .limit(query ? SEARCH_LIMIT : 1000),
   ]);
 
@@ -303,6 +306,7 @@ export async function listWorkspaceNotes(
     folderId: row.folderId,
     title: row.title,
     tagIds: row.tagIds,
+    isPinned: row.isPinned,
     ...(filters.trash ? { preview: notePreview(row.contentHead ?? "") } : {}),
     updatedAt: row.updatedAt.toISOString(),
   });
@@ -310,7 +314,13 @@ export async function listWorkspaceNotes(
   return [
     ...ownedRows.map((row) => toListItem(row, "owner")),
     ...sharedRows.map((row) => toListItem(row, row.role)),
-  ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  ].sort((a, b) => {
+    if (!filters.trash) {
+      const pinnedDiff = Number(b.isPinned) - Number(a.isPinned);
+      if (pinnedDiff !== 0) return pinnedDiff;
+    }
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
 }
 
 export async function createFolder(userId: string, name: string) {
@@ -471,6 +481,13 @@ export async function updateNote(access: NoteAccess, patch: NotePatch) {
     folderId = folder.id;
   }
 
+  const isPinOnlyChange =
+    effective.isPinned !== undefined &&
+    effective.folderId === undefined &&
+    effective.title === undefined &&
+    effective.content === undefined &&
+    effective.tagIds === undefined;
+
   const [row] = await db
     .update(notes)
     .set({
@@ -481,7 +498,8 @@ export async function updateNote(access: NoteAccess, patch: NotePatch) {
         effective.tagIds !== undefined
           ? await activeOwnedTagIds(note.userId, effective.tagIds)
           : note.tagIds,
-      updatedAt: new Date(),
+      isPinned: effective.isPinned ?? note.isPinned,
+      updatedAt: isPinOnlyChange ? note.updatedAt : new Date(),
     })
     .where(eq(notes.id, note.id))
     .returning();

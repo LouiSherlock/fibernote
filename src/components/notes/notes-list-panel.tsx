@@ -40,6 +40,8 @@ import {
   FolderInput,
   ListChecks,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   RotateCcw,
   Share2,
@@ -79,6 +81,7 @@ interface NotesListPanelProps {
   onExportWord: (note: Note) => void;
   onExportPdf: (note: Note) => void;
   onDelete: (note: Note) => void;
+  onTogglePin: (note: Note) => void;
   onMoveNote: (note: Note, folderId: string) => void;
   onRestore: (note: Note) => void;
   onPermanentlyDelete: (note: Note) => void;
@@ -108,6 +111,7 @@ interface NoteRowProps {
   onExportWord: (note: Note) => void;
   onExportPdf: (note: Note) => void;
   onDelete: (note: Note) => void;
+  onTogglePin: (note: Note) => void;
   onMoveNote: (note: Note, folderId: string) => void;
   onRestore: (note: Note) => void;
   onPermanentlyDelete: (note: Note) => void;
@@ -132,6 +136,7 @@ function NoteRow({
   onExportWord,
   onExportPdf,
   onDelete,
+  onTogglePin,
   onMoveNote,
   onRestore,
   onPermanentlyDelete,
@@ -198,6 +203,14 @@ function NoteRow({
             <Text type="supporting" size="sm">
               共享 ·
             </Text>
+          )}
+          {!isTrashView && note.isPinned && (
+            <>
+              <Icon icon={Pin} size="xsm" color="accent" />
+              <Text type="supporting" size="sm" color="accent">
+                已置顶 ·
+              </Text>
+            </>
           )}
           <NoteTimestamp
             value={note.updatedAt}
@@ -280,6 +293,11 @@ function NoteRow({
                     : [
                         ...(isOwnerNote
                           ? [
+                              {
+                                label: note.isPinned ? "取消置顶" : "置顶",
+                                icon: note.isPinned ? PinOff : Pin,
+                                onClick: () => onTogglePin(note),
+                              },
                               {
                                 label: "重命名",
                                 icon: Pencil,
@@ -408,6 +426,7 @@ export function NotesListPanel({
   onExportWord,
   onExportPdf,
   onDelete,
+  onTogglePin,
   onMoveNote,
   onRestore,
   onPermanentlyDelete,
@@ -497,6 +516,7 @@ export function NotesListPanel({
       onExportWord={onExportWord}
       onExportPdf={onExportPdf}
       onDelete={onDelete}
+      onTogglePin={onTogglePin}
       onMoveNote={onMoveNote}
       onRestore={onRestore}
       onPermanentlyDelete={onPermanentlyDelete}

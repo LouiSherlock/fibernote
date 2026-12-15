@@ -13,6 +13,7 @@ const updateSchema = z.object({
   title: z.string().max(500).optional(),
   content: z.string().max(1_000_000).optional(),
   tagIds: z.array(z.string().uuid()).max(50).optional(),
+  isPinned: z.boolean().optional(),
 });
 
 type RouteParams = { params: Promise<{ id: string }> };
