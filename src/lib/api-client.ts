@@ -16,13 +16,14 @@ const MESSAGES: Record<string, string> = {
   not_in_trash: "只有回收站中的笔记可以永久删除。",
   default_folder: "默认文件夹不能修改或删除。",
   forbidden: "没有权限执行这个操作。",
+  export_failed: "导出 Word 失败，请重试。",
 };
 
 function messageFor(code: string) {
   return MESSAGES[code] ?? "操作失败，请重试。";
 }
 
-async function parseResponse<T>(response: Response): Promise<T> {
+async function ensureOkResponse(response: Response) {
   if (response.status === 401) {
     window.dispatchEvent(new Event("cloud-notes:unauthorized"));
     throw new ApiError("unauthorized", 401);
@@ -34,7 +35,10 @@ async function parseResponse<T>(response: Response): Promise<T> {
     } | null;
     throw new ApiError(data?.error ?? "server_error", response.status);
   }
+}
 
+async function parseResponse<T>(response: Response): Promise<T> {
+  await ensureOkResponse(response);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -66,4 +70,21 @@ export async function apiFormRequest<T = void>(
     cache: "no-store",
   });
   return parseResponse<T>(response);
+}
+
+export async function apiBlobRequest(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<Blob> {
+  const response = await fetch(path, {
+    method: init.method ?? "POST",
+    headers:
+      init.body === undefined
+        ? undefined
+        : { "Content-Type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    cache: "no-store",
+  });
+  await ensureOkResponse(response);
+  return response.blob();
 }

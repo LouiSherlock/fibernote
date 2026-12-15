@@ -42,7 +42,10 @@ import {
   usePurgeNoteMutation,
   useRestoreNoteMutation,
 } from "@/hooks/use-workspace-mutations";
-import { exportNoteAsMarkdown } from "@/lib/export-note";
+import {
+  exportNoteAsDocx,
+  exportNoteAsMarkdown,
+} from "@/lib/export-note";
 import { logout } from "@/lib/logout";
 import { deleteNote, parseImportFile, saveNote } from "@/lib/note-store";
 import { useUi } from "@/lib/ui-store";
@@ -737,6 +740,16 @@ export function NotesWorkspace({
     }
   }
 
+  async function exportNoteWord(note: Note) {
+    try {
+      // The list only has previews, so fetch the full body for the export.
+      await exportNoteAsDocx(await fetchNote(note.id));
+      toast({ body: "已导出 Word 文件。" });
+    } catch {
+      toast({ body: "导出 Word 失败，请重试。", type: "error" });
+    }
+  }
+
   async function exportNotePdf(note: Note) {
     try {
       const fullNote = await fetchNote(note.id);
@@ -1039,6 +1052,7 @@ export function NotesWorkspace({
       isCreating={isCreateNoteLoading}
       onClearFilter={clearFilterAndSearch}
       onExport={exportNote}
+      onExportWord={(note) => void exportNoteWord(note)}
       onExportPdf={(note) => void exportNotePdf(note)}
       onDelete={(note) => setNoteToDelete(note)}
       onMoveNote={(note, folderId) =>

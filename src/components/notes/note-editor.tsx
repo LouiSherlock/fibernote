@@ -14,6 +14,7 @@ import {
   Download,
   Eye,
   FileDown,
+  FileType,
   Heading1,
   Italic,
   Link2,
@@ -69,7 +70,10 @@ import {
 import type { AiNoteContext, NoteEditorActions } from "@/lib/ai/types";
 import { appendNoteContent, extractHeadingTitle } from "@/lib/ai/note-tool-utils";
 import { BrandIllustration } from "@/components/forms/brand-illustration";
-import { exportNoteAsMarkdown } from "@/lib/export-note";
+import {
+  exportNoteAsDocx,
+  exportNoteAsMarkdown,
+} from "@/lib/export-note";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { useUi } from "@/lib/ui-store";
 import { patchNote } from "@/lib/workspace-query";
@@ -517,6 +521,15 @@ export function NoteEditor({
     }
   }
 
+  async function exportWord() {
+    try {
+      await exportNoteAsDocx({ title: value.title, content: value.content });
+      toast({ body: "已导出 Word 文件。" });
+    } catch {
+      toast({ body: "导出 Word 失败，请重试。", type: "error" });
+    }
+  }
+
   async function exportPdf() {
     try {
       await onExportPdf({ title: value.title, content: value.content });
@@ -608,6 +621,11 @@ export function NoteEditor({
           label: "导出 Markdown",
           icon: Download,
           onClick: exportMarkdown,
+        },
+        {
+          label: "导出 Word",
+          icon: FileType,
+          onClick: () => void exportWord(),
         },
         {
           label: "导出 PDF",

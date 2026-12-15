@@ -34,6 +34,7 @@ import {
   Download,
   FileDown,
   FileText,
+  FileType,
   Folder as FolderIcon,
   FolderInput,
   ListChecks,
@@ -74,6 +75,7 @@ interface NotesListPanelProps {
   isCreating?: boolean;
   onClearFilter: () => void;
   onExport: (note: Note) => void;
+  onExportWord: (note: Note) => void;
   onExportPdf: (note: Note) => void;
   onDelete: (note: Note) => void;
   onMoveNote: (note: Note, folderId: string) => void;
@@ -102,6 +104,7 @@ interface NoteRowProps {
   onToggleTag: (note: Note, tag: Tag) => void;
   onCreateTag: () => void;
   onExport: (note: Note) => void;
+  onExportWord: (note: Note) => void;
   onExportPdf: (note: Note) => void;
   onDelete: (note: Note) => void;
   onMoveNote: (note: Note, folderId: string) => void;
@@ -125,6 +128,7 @@ function NoteRow({
   onToggleTag,
   onCreateTag,
   onExport,
+  onExportWord,
   onExportPdf,
   onDelete,
   onMoveNote,
@@ -256,6 +260,11 @@ function NoteRow({
                           onClick: () => onExport(note),
                         },
                         {
+                          label: "导出 Word",
+                          icon: FileType,
+                          onClick: () => onExportWord(note),
+                        },
+                        {
                           label: "导出 PDF",
                           icon: FileDown,
                           onClick: () => onExportPdf(note),
@@ -307,6 +316,11 @@ function NoteRow({
                           label: "导出 Markdown",
                           icon: Download,
                           onClick: () => onExport(note),
+                        },
+                        {
+                          label: "导出 Word",
+                          icon: FileType,
+                          onClick: () => onExportWord(note),
                         },
                         {
                           label: "导出 PDF",
@@ -378,6 +392,7 @@ export function NotesListPanel({
   isCreating = false,
   onClearFilter,
   onExport,
+  onExportWord,
   onExportPdf,
   onDelete,
   onMoveNote,
@@ -466,6 +481,7 @@ export function NotesListPanel({
       onToggleTag={onToggleTag}
       onCreateTag={onCreateTag}
       onExport={onExport}
+      onExportWord={onExportWord}
       onExportPdf={onExportPdf}
       onDelete={onDelete}
       onMoveNote={onMoveNote}
