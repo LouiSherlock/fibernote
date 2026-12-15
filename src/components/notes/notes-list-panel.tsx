@@ -255,19 +255,25 @@ function NoteRow({
                             ]
                           : []),
                         {
-                          label: "导出 Markdown",
+                          label: "导出",
                           icon: Download,
-                          onClick: () => onExport(note),
-                        },
-                        {
-                          label: "导出 Word",
-                          icon: FileType,
-                          onClick: () => onExportWord(note),
-                        },
-                        {
-                          label: "导出 PDF",
-                          icon: FileDown,
-                          onClick: () => onExportPdf(note),
+                          items: [
+                            {
+                              label: "Markdown",
+                              icon: Download,
+                              onClick: () => onExport(note),
+                            },
+                            {
+                              label: "Word",
+                              icon: FileType,
+                              onClick: () => onExportWord(note),
+                            },
+                            {
+                              label: "PDF",
+                              icon: FileDown,
+                              onClick: () => onExportPdf(note),
+                            },
+                          ],
                         },
                       ]
                     : [
@@ -313,19 +319,25 @@ function NoteRow({
                             ]
                           : []),
                         {
-                          label: "导出 Markdown",
+                          label: "导出",
                           icon: Download,
-                          onClick: () => onExport(note),
-                        },
-                        {
-                          label: "导出 Word",
-                          icon: FileType,
-                          onClick: () => onExportWord(note),
-                        },
-                        {
-                          label: "导出 PDF",
-                          icon: FileDown,
-                          onClick: () => onExportPdf(note),
+                          items: [
+                            {
+                              label: "Markdown",
+                              icon: Download,
+                              onClick: () => onExport(note),
+                            },
+                            {
+                              label: "Word",
+                              icon: FileType,
+                              onClick: () => onExportWord(note),
+                            },
+                            {
+                              label: "PDF",
+                              icon: FileDown,
+                              onClick: () => onExportPdf(note),
+                            },
+                          ],
                         },
                         { type: "divider" as const },
                         ...(isOwnerNote

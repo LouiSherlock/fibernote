@@ -59,7 +59,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
-import { useToast } from "@astryxdesign/core/Toast";
+import { useToast } from "@/hooks/use-toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useNoteDetail, useTags } from "@/hooks/use-notes";
@@ -618,19 +618,25 @@ export function NoteEditor({
           onClick: () => void copyMarkdown(),
         },
         {
-          label: "导出 Markdown",
+          label: "导出",
           icon: Download,
-          onClick: exportMarkdown,
-        },
-        {
-          label: "导出 Word",
-          icon: FileType,
-          onClick: () => void exportWord(),
-        },
-        {
-          label: "导出 PDF",
-          icon: FileDown,
-          onClick: () => void exportPdf(),
+          items: [
+            {
+              label: "Markdown",
+              icon: Download,
+              onClick: exportMarkdown,
+            },
+            {
+              label: "Word",
+              icon: FileType,
+              onClick: () => void exportWord(),
+            },
+            {
+              label: "PDF",
+              icon: FileDown,
+              onClick: () => void exportPdf(),
+            },
+          ],
         },
         ...(isOwner
           ? [

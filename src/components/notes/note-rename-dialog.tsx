@@ -6,7 +6,7 @@ import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useToast } from "@astryxdesign/core/Toast";
+import { useToast } from "@/hooks/use-toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useSaveNoteMutation } from "@/hooks/use-workspace-mutations";
 import { patchNote } from "@/lib/workspace-query";

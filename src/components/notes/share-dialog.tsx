@@ -23,7 +23,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { useToast } from "@astryxdesign/core/Toast";
+import { useToast } from "@/hooks/use-toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Check, Copy, Link2 } from "lucide-react";
 import { AdaptiveDialog } from "@/components/common/adaptive-dialog";

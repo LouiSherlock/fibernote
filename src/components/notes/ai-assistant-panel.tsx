@@ -34,7 +34,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
-import { useToast } from "@astryxdesign/core/Toast";
+import { useToast } from "@/hooks/use-toast";
 import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
 import { rtlStyles } from "@astryxdesign/core/utils";

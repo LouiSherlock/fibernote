@@ -18,7 +18,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
-import { useToast } from "@astryxdesign/core/Toast";
+import { useToast } from "@/hooks/use-toast";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
 import { useFolders, useNotesQuery, useNoteDetail, useNoteStats, useTags } from "@/hooks/use-notes";
