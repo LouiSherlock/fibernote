@@ -68,6 +68,18 @@ function providerError(error: unknown): AiError {
   return transportError(error);
 }
 
+/** Recognizes provider transport failures without masking unrelated errors. */
+export function asAiError(error: unknown): AiError | null {
+  if (RetryError.isInstance(error)) return asAiError(error.lastError);
+  if (APICallError.isInstance(error)) return providerError(error);
+  if (error instanceof Error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      return transportError(error);
+    }
+  }
+  return null;
+}
+
 /**
  * One chat completion through the AI SDK's OpenAI-compatible provider. The
  * provider key stays on the server; only the selected model varies.

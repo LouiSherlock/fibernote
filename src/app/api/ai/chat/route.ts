@@ -1,5 +1,6 @@
 import { isTextUIPart, validateUIMessages } from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
+import { asAiError } from "@/lib/ai/client";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
 import { hasImageParts, keepOwnedImageParts } from "@/lib/ai/image-parts";
 import { createNoteTools } from "@/lib/ai/note-tools";
@@ -103,7 +104,12 @@ export async function POST(request: Request) {
     });
 
     return result.toUIMessageStreamResponse({
-      onError: (error) => toErrorBody(error).body.error,
+      onError: (error) => {
+        // Provider transport errors reach this callback raw; normalize them
+        // so the client gets a useful network message instead of the generic
+        // "server failed" fallback.
+        return toErrorBody(asAiError(error) ?? error).body.error;
+      },
     });
   } catch (error) {
     const { status, body: errorBody } = toErrorBody(error);

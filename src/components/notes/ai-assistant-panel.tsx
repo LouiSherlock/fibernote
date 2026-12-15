@@ -235,7 +235,9 @@ function messageText(message: UIMessage) {
 interface ToolPartLike {
   type: string;
   state?: string;
+  input?: unknown;
   output?: unknown;
+  errorText?: string;
   toolName?: string;
   toolCallId?: string;
 }
@@ -277,6 +279,11 @@ const NOTE_TOOL_NAMES = new Set([
   "create_note",
 ]);
 
+// The chat route has a 60 second budget. A tool call that never leaves its
+// input/tool state would otherwise spin forever with no feedback.
+const TOOL_CALL_TIMEOUT_MS = 60_000;
+const TOOL_SLOW_HINT_MS = 10_000;
+
 function toolNameOf(part: ToolPartLike) {
   if (part.type === "dynamic-tool") return part.toolName ?? "";
   if (part.type.startsWith("tool-")) return part.type.slice("tool-".length);
@@ -293,6 +300,7 @@ function toolStatuses(
   message: UIMessage,
   applied: Record<string, AiNoteActionResult>,
   timings: Map<string, ToolTiming>,
+  now: number,
 ): ToolStatusRow[] {
   const rows: ToolStatusRow[] = [];
 
@@ -303,8 +311,11 @@ function toolStatuses(
 
     const key = part.toolCallId ?? `${message.id}-${index}`;
     const timing = timings.get(key);
+    const elapsedMs = timing ? Math.max(0, now - timing.start) : 0;
     const durationMs =
       timing?.end != null ? Math.max(0, timing.end - timing.start) : undefined;
+    const isTimedOut =
+      timing?.end == null && elapsedMs >= TOOL_CALL_TIMEOUT_MS;
     const push = (
       row: Omit<ToolStatusRow, "key" | "name" | "durationMs">,
     ) =>
@@ -314,30 +325,52 @@ function toolStatuses(
         durationMs,
         ...row,
       });
+    const pendingLabel = (fallback: string) =>
+      elapsedMs >= TOOL_SLOW_HINT_MS
+        ? `${fallback}（已等待 ${formatToolDuration(elapsedMs)}）`
+        : fallback;
 
     // Only the note tools are wired up, but any tool part still deserves a row
     // so the call list never silently drops activity.
     if (!NOTE_TOOL_NAMES.has(name)) {
-      if (part.state === "output-error") {
-        push({ label: "调用失败", isError: true });
+      if (isTimedOut) {
+        push({ label: "工具调用超时，请重试", isError: true });
+      } else if (part.state === "output-error") {
+        push({
+          label: part.errorText || "调用失败",
+          isError: true,
+        });
       } else if (part.state === "output-available") {
         push({ label: "已完成" });
       } else {
-        push({ label: "调用中…", isPending: true });
+        push({ label: pendingLabel("调用中…"), isPending: true });
       }
+      return;
+    }
+
+    if (isTimedOut) {
+      push({ label: "工具调用超时，请重试", isError: true });
       return;
     }
 
     if (part.state === "output-error") {
       push({
-        label: name === "create_note" ? "新建笔记失败" : "写入笔记失败",
+        label:
+          part.errorText ||
+          (name === "create_note" ? "新建笔记失败" : "写入笔记失败"),
         isError: true,
       });
       return;
     }
 
     if (part.state !== "output-available") {
-      push({ label: "正在准备内容…", isPending: true });
+      const pendingFallback =
+        name === "create_note"
+          ? "正在生成新笔记内容…"
+          : name === "replace_current_note"
+            ? "正在生成替换内容…"
+            : "正在生成追加内容…";
+      push({ label: pendingLabel(pendingFallback), isPending: true });
       return;
     }
 
@@ -392,6 +425,28 @@ function toolStatuses(
 }
 
 /** Collect tool outputs that propose a note action and have not been applied. */
+function hasCompletedNoteToolInLastTurn(messages: UIMessage[]) {
+  const lastUserIndex = messages
+    .map((message) => message.role)
+    .lastIndexOf("user");
+  if (lastUserIndex < 0) return false;
+
+  return messages.slice(lastUserIndex + 1).some(
+    (message) =>
+      message.role === "assistant" &&
+      message.parts.some((raw) => {
+        const part = raw as unknown as ToolPartLike;
+        if (!NOTE_TOOL_NAMES.has(toolNameOf(part))) return false;
+        if (part.state !== "output-available") return false;
+        const output =
+          part.output && typeof part.output === "object"
+            ? (part.output as NoteToolResult)
+            : null;
+        return output?.ok !== false;
+      }),
+  );
+}
+
 function collectNoteActions(
   messages: UIMessage[],
   appliedKeys: Set<string>,
@@ -561,6 +616,7 @@ function AiAssistantContent({
     status,
     stop,
     error,
+    clearError,
   } = useChat({ transport });
 
   const [draft, setDraft] = useState("");
@@ -602,6 +658,8 @@ function AiAssistantContent({
   const hasStreamedRef = useRef(false);
   const appliedToolKeys = useRef<Set<string>>(new Set());
   const toolTimings = useRef<Map<string, ToolTiming>>(new Map());
+  const toolTimeoutStopRef = useRef(false);
+  const [toolClock, setToolClock] = useState(() => Date.now());
   const toast = useToast();
 
   useEffect(
@@ -750,6 +808,51 @@ function AiAssistantContent({
   }, [messages]);
 
   const isStreaming = status === "submitted" || status === "streaming";
+  const hasPendingTool = messages.some((message) =>
+    message.parts.some((raw) => {
+      const part = raw as unknown as ToolPartLike;
+      return (
+        toolNameOf(part) !== "" &&
+        part.state !== "output-available" &&
+        part.state !== "output-error"
+      );
+    }),
+  );
+
+  // Keep pending tool durations moving so a long tool call never looks frozen,
+  // even if the stream ended without completing the call.
+  useEffect(() => {
+    if (!isStreaming && !hasPendingTool) return;
+    const timer = window.setInterval(() => setToolClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasPendingTool, isStreaming]);
+
+  const hasTimedOutTool = messages.some((message) =>
+    message.parts.some((raw, index) => {
+      const part = raw as unknown as ToolPartLike;
+      if (!toolNameOf(part)) return false;
+      if (part.state === "output-available" || part.state === "output-error") {
+        return false;
+      }
+      const key = part.toolCallId ?? `${message.id}-${index}`;
+      const timing = toolTimings.current.get(key);
+      return Boolean(
+        timing && toolClock - timing.start >= TOOL_CALL_TIMEOUT_MS,
+      );
+    }),
+  );
+
+  useEffect(() => {
+    if (!hasTimedOutTool || toolTimeoutStopRef.current) return;
+    toolTimeoutStopRef.current = true;
+    if (isStreaming) stop();
+    toast({
+      body: isStreaming
+        ? "工具调用超时，已停止本次生成，请重试。"
+        : "工具调用未完成，请重试。",
+      type: "error",
+    });
+  }, [hasTimedOutTool, isStreaming, stop, toast]);
   const lastMessage = messages[messages.length - 1];
   const showsPendingAssistant =
     isStreaming && lastMessage?.role !== "assistant";
@@ -861,8 +964,27 @@ function AiAssistantContent({
     }
     if (handledErrorRef.current === error.message) return;
     handledErrorRef.current = error.message;
+
+    // A provider connection can drop after a note tool already returned its
+    // content. Keep that successful turn instead of rolling it back and
+    // reporting the whole request as failed.
+    if (hasCompletedNoteToolInLastTurn(messages)) {
+      clearError();
+      toast({
+        body: "笔记内容已生成，但后续回复连接中断。",
+        type: "error",
+      });
+      return;
+    }
+
     rollbackLastMessage();
-  }, [error, rollbackLastMessage]);
+  }, [
+    clearError,
+    error,
+    messages,
+    rollbackLastMessage,
+    toast,
+  ]);
 
   useEffect(
     () => () => {
@@ -882,6 +1004,8 @@ function AiAssistantContent({
       return;
     }
     setDraft("");
+    toolTimeoutStopRef.current = false;
+    setToolClock(Date.now());
     hasSubmittedRef.current = true;
     hasStreamedRef.current = false;
     isBusyRef.current = true;
@@ -1360,6 +1484,7 @@ function AiAssistantContent({
                 message,
                 appliedResults,
                 toolTimings.current,
+                toolClock,
               );
               const isStreamingMessage =
                 isStreaming && message.id === lastMessage?.id;

@@ -2,7 +2,7 @@
 
 云笺 · Fibernote：面向个人使用的云端 Markdown 笔记应用。界面文案使用中文；代码、注释与提交信息保持现有风格（注释多为英文）。
 
-技术栈：Next.js 16 App Router（Cache Components、React Compiler）、React 19、Astryx 设计系统、TanStack Query、Zustand、Neon PostgreSQL + Drizzle ORM、Better Auth、Vitest。
+技术栈：Next.js 16 App Router（Cache Components、React Compiler）、React 19、Astryx 设计系统、TanStack Query、Zustand、Neon PostgreSQL + Drizzle ORM、Better Auth、Vitest。笔记导入导出使用 `unified` / `remark`（含 GFM、math）、`docx`、MathJax 3 与 `sharp`。
 
 ## 常用命令
 
@@ -12,7 +12,7 @@
 - `npm test` —— Vitest 全量；单文件：`npm test -- src/lib/share-link.test.ts`
 - `npm run db:generate` → 审核 `drizzle/` 中的迁移 SQL → `npm run db:migrate`
 - `npm run db:studio`、`npm run db:push`（仅开发环境直接用）
-- `npm run theme:build` —— 从 `src/themes/fibernote/fibernoteTheme.ts` 生成主题产物
+- `npm run theme:build` —— 生成全部本地主题产物（fibernote / parchment / midnight / blossom）
 
 提交前至少运行 `npx tsc --noEmit`；涉及 UI 或数据逻辑时再跑 `npm test` 与 `npm run build`。
 
@@ -20,10 +20,11 @@
 
 - `src/app/(auth)/login`：登录 / 注册。
 - `src/app/(dashboard)`：工作区路由 —— `/notes`、`/file/[folderId]`、`/file/[folderId]/note/[noteId]`、`/tag/[tagId]`、`/trash`。
-- `src/app/share/[token]`：公开分享页；`src/app/api/**`：Route Handlers。
-- `src/components/notes`：工作区 UI（编辑器、列表、侧边栏、对话框）；`src/components/common`：通用组件；`src/components/share`：分享页视图；`src/components/forms`：认证表单；`src/components/theme`：主题切换。
+- `src/app/share/[token]`：公开分享页；`src/app/api/**`：Route Handlers。笔记导入导出与批量操作分别位于 `api/notes/import`、`api/notes/export/docx`、`api/notes/batch-delete`、`api/notes/batch-move`。
+- `src/components/notes`：工作区 UI（编辑器、列表、侧边栏、对话框、批量移动弹窗）；`src/components/common`：通用组件；`src/components/share`：分享页视图；`src/components/forms`：认证表单；`src/components/theme`：外观模式菜单、主题选项与独立主题选择弹窗。
 - `src/lib/workspace-server.ts`：服务端领域逻辑与查询；`workspace-types.ts`：前后端共享类型；`workspace-query.ts`：React Query key 与缓存补丁；`query-client.ts`：浏览器 QueryClient（按账号隔离）。
 - `src/lib/note-store.ts`、`tag-store.ts`、`folder-store.ts`：客户端写操作；`src/lib/share-*.ts`：分享 token、密码、过期与限流。
+- `src/lib/markdown-to-docx.ts`、`docx-math.ts`、`math-renderer.ts`、`note-import.ts`、`docx-to-markdown.ts`：服务端 Markdown / Word / 数学公式转换；`src/hooks/use-toast.ts` 统一 Toast 自动关闭。
 - `src/db/schema.ts`：业务表；`src/db/auth-schema.ts`：Better Auth 表；迁移记录在 `drizzle/`。
 - `docs/`：产品与实现说明（实现框架、功能、表单规范）。
 
@@ -32,15 +33,18 @@
 - Handler 保持轻薄：zod 校验输入 → 鉴权 → 调用领域函数 → 用 `workspaceErrorResponse` 统一错误。
 - 鉴权使用 `requireUser(request)`；笔记接口使用 `requireNoteAccess(request, id, "read" | "write" | "manage")`，不要手写权限判断。
 - 笔记列表只查询列表需要的字段（含 `tagIds`），正文仅在详情接口返回；避免逐行额外查询。
-- 权限模型：owner 可改标题/正文/文件夹/标签、分享、删除；editor 只能改标题与正文；viewer 只读；分享设置仅 owner 可操作。
+- 权限模型：owner 可改标题/正文/文件夹/标签、分享、删除；editor 只能改标题与正文；viewer 只读；分享设置仅 owner 可操作。批量删除/移动只处理当前用户自己的笔记。
+- 导入由 `/api/notes/import` 统一在服务端转换（`.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB）；Word 解析使用 mammoth + turndown，图片丢弃。导出 Word 由 `/api/notes/export/docx` 生成，数学公式经 MathJax SVG → sharp PNG 嵌入。
+- 原生依赖 `sharp` 及 Markdown → DOCX 转换器不要静态导入进 Route Handler：Turbopack 会将其视为异步模块并可能导致导出函数为 `undefined`，应在 handler 内动态 `import()`。
 - 修改表结构：编辑 `src/db/schema.ts` → `npm run db:generate` → 人工检查迁移 → `npm run db:migrate`；不要编辑历史迁移。
 
 ## 客户端数据与缓存
 
 - 查询 key 统一来自 `src/lib/workspace-query.ts`：`workspaceKey`、`noteKey(id)`、`noteListKey(filters)`；列表 key 包含 `{ folderId, tagId, trash, query }`。
 - 写操作成功后优先原地补缓存：`patchNote(note)` 会同步详情、列表顺序与标签统计；只有结构性变更（删除文件夹/标签等）才调用 `invalidateWorkspace()`。
-- 组件不要直接 `fetch`：使用 `apiRequest`、`useNotesQuery` / `useNoteDetail`、`hooks/use-workspace-mutations.ts`。
-- 跨标签页同步依赖 `BroadcastChannel` / localStorage；新增写操作时沿用 `patchNote` / `invalidateWorkspace`，不要绕开缓存层。
+- 组件不要直接 `fetch`：使用 `apiRequest`、`apiFormRequest`（FormData）、`apiBlobRequest`（二进制下载）、`useNotesQuery` / `useNoteDetail`、`hooks/use-workspace-mutations.ts`。
+- 跨标签页同步依赖 `BroadcastChannel` / localStorage；新增写操作时沿用 `patchNote` / `invalidateWorkspace`，不要绕开缓存层。批量删除/移动属于结构性变更，统一调用 `invalidateWorkspace()`。
+- 所有 Toast 使用 `@/hooks/use-toast`，统一 2.5 秒自动关闭（包含错误 Toast），不要直接从 Astryx 导入 `useToast`。
 - Dashboard 首屏由 `src/app/(dashboard)/layout.tsx` 在服务端预取 workspace 并 hydration，客户端不要重复请求。
 
 ## AI 助手
@@ -54,6 +58,7 @@
 - 附件走 `/api/ai/attachments`（`mammoth` → HTML → `turndown` + GFM → Markdown，仅服务端执行）：支持 `.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB、最多 4 个、每份截取 30000 字符；Word 内的图片会被丢弃，不做 OCR 或占位。转换结果随消息以 `attachments` 发送，作为系统上下文（明确标注为参考资料）。发送后附件从输入区移除并显示为该条用户消息的引用卡片，但仍保留在本次对话上下文中供后续追问；切换笔记或「新对话」时清空。
 - 图片附件走 `/api/ai/images`（服务端上传到 Neon Object Storage 的 `fibernote-uploads`，**private**），只返回 1 小时签名 URL；客户端用 AI SDK 原生的 `sendMessage({ files: FileUIPart[] })` 发送，服务端只丢弃不属于当前用户的图片引用，**不重新签名**——历史图片超过 1 小时后自然失效。支持 PNG / JPEG / WebP、单张 ≤ 10MB、最多 4 张；`PROVIDER_VISION_MODELS` 可限定视觉模型。S3 桶名只允许小写字母/数字/连字符，因此实际桶名是 `fibernote-uploads` 而不是 `fibernote_uploads`。私有桶没有公开 URL，所有读取都依赖 1 小时签名链接（对象本身不会自动删除）。本机直连 Storage 被网络拦截时设置 `NEON_STORAGE_PROXY`。
 - Provider Key 只在服务端：`PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；可选 `PROVIDER_MODEL`、`PROVIDER_MODELS`、`PROVIDER_SESSION`。客户端传来的模型必须经过服务端白名单校验。
+- 工具调用展示使用 Astryx `ChatToolCalls`；笔记工具会先生成完整正文再执行，长内容可能等待较久。客户端显示等待时长，60 秒未完成会停止生成并给出超时反馈，工具错误优先显示服务端 `errorText`。
 
 ## UI 与 Astryx
 
@@ -64,7 +69,7 @@
 - 新页面先 `npx astryx build "<idea>"` 选模板，再 `npx astryx template <name> <path>`；修改已有页面时保留其布局骨架。
 - 图标统一用 `lucide-react`。图标按钮必须写 `label`（读屏名称），需要悬停提示时加 `tooltip`（例如「更多」）。
 - 「更多」菜单中的所有操作项都要带 icon；菜单较长时设置 `menuMaxHeight={800}`，避免菜单内部出现滚动条。
-- 笔记操作统一放在笔记行 / 编辑器的「更多」下拉菜单里，不要新增右键上下文菜单。
+- 笔记操作统一放在笔记行 / 编辑器的「更多」下拉菜单里，不要新增右键上下文菜单。导出统一使用「导出」二级菜单（Markdown / Word / PDF）。
 - 弹层优先复用 `src/components/common/adaptive-dialog.tsx`（桌面 Dialog、触屏底部抽屉），不要手写 `useMediaQuery` + 双份分支；参考 `src/components/notes/share-dialog.tsx`。
 - 破坏性操作使用 `variant="destructive"`（主题已确保白字），确认弹窗使用 `AlertDialog`。
 - 数量统计用 `Badge`，日期/相对时间用 `Timestamp`；界面文案使用中文。
@@ -97,18 +102,19 @@
 
 ## 主题
 
-- 主题源文件在 `src/themes/<slug>/<slug>Theme.ts`：`fibernote`（默认）、`parchment`（宣纸，轻微圆角）、`midnight`（夜航，圆角矩形）、`blossom`（桃夭，胶囊圆角）；另有官方 `butter`（黄油）主题。所有主题都提供浅色与深色两种模式。
-- 修改任一套后运行 `npm run theme:build` 重新生成全部主题产物；新增主题还需要 `npx astryx theme add <slug>` 更新 `src/astryx-themes.ts`。
+- 主题源文件在 `src/themes/<slug>/<slug>Theme.ts`：`fibernote`（默认）、`parchment`（宣纸，轻微圆角）、`midnight`（夜航，圆角矩形）、`blossom`（桃夭，胶囊圆角）；另有官方 `butter`（黄油）、`neutral`（中性）、`stone`（石岩）、`gothic`（哥特，仅深色）主题。除 Gothic 外均提供浅色与深色模式。
+- 修改任一本主题后运行 `npm run theme:build` 重新生成全部主题产物；新增官方主题先安装对应 `@astryxdesign/theme-<slug>`，再运行 `npx astryx theme add <slug>` 更新 `src/astryx-themes.ts`。
 - 不要手改生成的 `<slug>.css`、`<slug>.js`、`*.d.ts`（它们会被覆盖，ESLint 也已忽略）。
 - 优先通过主题的 `tokens` / `components` 表达颜色与风格（圆角、字体、动效、控件形状），不要在业务组件里逐处覆盖；`globals.css` 只保留布局类微调。
-- 主题切换入口是 `src/components/theme/theme-toggle.tsx`，主题 slug 与浅色/深色模式分别存于 `fibernote-theme-slug`、`fibernote-theme` cookie；新增主题需同步 `src/lib/theme-mode.ts` 的 `THEME_SLUGS` 与菜单选项。
+- 主题切换入口是 `src/components/theme/theme-picker-dialog.tsx`（独立主题选择弹窗）和 `theme-toggle.tsx`（仅外观模式菜单）。主题 slug 与浅色/深色模式分别存于 `fibernote-theme-slug`、`fibernote-theme` cookie；新增主题需同步 `src/lib/theme-mode.ts` 的 `THEME_SLUGS`、`theme-options.ts` 与 `themeModes`（固定模式主题，如 Gothic）。
+- Astryx 组件标题在 `globals.css` 中统一使用正文字体；Markdown 文档标题仍使用各主题的 heading 字体。
 
 ## 领域规则
 
 - 文件夹：每个账号一个默认文件夹，名称大小写不敏感唯一；默认文件夹不可重命名/删除；删除普通文件夹会把其笔记迁回默认文件夹。
 - 标签：账号内名称大小写不敏感唯一；笔记用 `tagIds` 存标签 id；删除标签会从所有笔记中移除。
-- 笔记：软删除进入回收站；回收站笔记的「更多」菜单只提供恢复、永久删除与导出；`trash-bin-sheet.tsx` 不提供搜索或导出。
-- 分享：`off` / `public` / `password` 三种模式；密码固定 6 位 ASCII 字母或数字，区分大小写。
+- 笔记：软删除进入回收站；回收站笔记的「更多」菜单只提供恢复、永久删除与导出；`trash-bin-sheet.tsx` 不提供搜索或导出，标题栏在列表滚动时保持固定。批量操作支持批量移动与批量删除，只允许选择自己的笔记；批量模式下不显示行内「更多」按钮。
+- 分享：`off` / `public` / `password` 三种模式；密码固定 6 位 ASCII 字母或数字，区分大小写。密码链接的 `?q=` 会自动尝试解锁并把密码回填输入框；解锁成功后从 URL 移除 `q`。
 - 分享密码使用 scrypt 哈希；明文仅存于 `share_password_text`，且只通过 owner 的分享设置接口返回，公开接口不得泄露。
 - 分享链接支持自定义 token、有效期与短期限解锁 token；密码链接形如 `?q=<password>`，分享页自动解锁后从 URL 移除 `q`；读取与解锁接口有限流。
 - 分享对话框同时提供普通链接、密码链接与明文密码（各自独立复制按钮）；「关闭分享」位于对话框左下角。
@@ -121,7 +127,7 @@
 
 ## 测试与质量
 
-- 测试使用 Vitest，仅匹配 `src/**/*.test.ts`，与被测纯逻辑同目录；优先为分享、表单校验、数学公式等纯函数补测试。
+- 测试使用 Vitest，仅匹配 `src/**/*.test.ts`，与被测纯逻辑同目录；优先为分享、表单校验、数学公式、Markdown → DOCX 等纯函数补测试。
 - 提交前：`npx tsc --noEmit` 必须通过；再运行 `npm run lint` 与相关测试，必要时 `npm run build`。
 - 不要提交 `.next*`、临时截图、测试账号或临时数据脚本。
 
