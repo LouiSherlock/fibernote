@@ -32,8 +32,8 @@
 
 - Handler 保持轻薄：zod 校验输入 → 鉴权 → 调用领域函数 → 用 `workspaceErrorResponse` 统一错误。
 - 鉴权使用 `requireUser(request)`；笔记接口使用 `requireNoteAccess(request, id, "read" | "write" | "manage")`，不要手写权限判断。
-- 笔记列表只查询列表需要的字段（含 `tagIds`），正文仅在详情接口返回；避免逐行额外查询。
-- 权限模型：owner 可改标题/正文/文件夹/标签、分享、删除；editor 只能改标题与正文；viewer 只读；分享设置仅 owner 可操作。批量删除/移动只处理当前用户自己的笔记。
+- 笔记列表只查询列表需要的字段（含 `tagIds`、`isPinned`），正文仅在详情接口返回；避免逐行额外查询。
+- 权限模型：owner 可改标题/正文/文件夹/标签、置顶、分享、删除；editor 只能改标题与正文；viewer 只读；分享设置与置顶仅 owner 可操作。批量删除/移动只处理当前用户自己的笔记。
 - 导入由 `/api/notes/import` 统一在服务端转换（`.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB）；Word 解析使用 mammoth + turndown，图片丢弃。导出 Word 由 `/api/notes/export/docx` 生成，数学公式经 MathJax SVG → sharp PNG 嵌入。
 - 原生依赖 `sharp` 及 Markdown → DOCX 转换器不要静态导入进 Route Handler：Turbopack 会将其视为异步模块并可能导致导出函数为 `undefined`，应在 handler 内动态 `import()`。
 - 修改表结构：编辑 `src/db/schema.ts` → `npm run db:generate` → 人工检查迁移 → `npm run db:migrate`；不要编辑历史迁移。
@@ -41,7 +41,7 @@
 ## 客户端数据与缓存
 
 - 查询 key 统一来自 `src/lib/workspace-query.ts`：`workspaceKey`、`noteKey(id)`、`noteListKey(filters)`；列表 key 包含 `{ folderId, tagId, trash, query }`。
-- 写操作成功后优先原地补缓存：`patchNote(note)` 会同步详情、列表顺序与标签统计；只有结构性变更（删除文件夹/标签等）才调用 `invalidateWorkspace()`。
+- 写操作成功后优先原地补缓存：`patchNote(note)` 会同步详情、列表顺序（置顶优先，再按 `updatedAt` 倒序）与标签统计；只有结构性变更（删除文件夹/标签等）才调用 `invalidateWorkspace()`。
 - 组件不要直接 `fetch`：使用 `apiRequest`、`apiFormRequest`（FormData）、`apiBlobRequest`（二进制下载）、`useNotesQuery` / `useNoteDetail`、`hooks/use-workspace-mutations.ts`。
 - 跨标签页同步依赖 `BroadcastChannel` / localStorage；新增写操作时沿用 `patchNote` / `invalidateWorkspace`，不要绕开缓存层。批量删除/移动属于结构性变更，统一调用 `invalidateWorkspace()`。
 - 所有 Toast 使用 `@/hooks/use-toast`，统一 2.5 秒自动关闭（包含错误 Toast），不要直接从 Astryx 导入 `useToast`。
@@ -70,6 +70,8 @@
 - 图标统一用 `lucide-react`。图标按钮必须写 `label`（读屏名称），需要悬停提示时加 `tooltip`（例如「更多」）。
 - 「更多」菜单中的所有操作项都要带 icon；菜单较长时设置 `menuMaxHeight={800}`，避免菜单内部出现滚动条。
 - 笔记操作统一放在笔记行 / 编辑器的「更多」下拉菜单里，不要新增右键上下文菜单。导出统一使用「导出」二级菜单（Markdown / Word / PDF）。
+- 侧边栏标签胶囊使用 Astryx `Token`（圆角胶囊 + 主题强调色选中态），悬停/聚焦不显示「更多」按钮；标签管理通过 `ContextMenu` 鼠标右键（触屏长按底部抽屉）弹出重命名 / 删除。标签选中态使用 `--color-accent` / `--color-on-accent`，不要写死蓝色或与主题无关的颜色。
+- 侧边栏按标签筛选时（`selectedTagId` 存在）不显示文件夹选中态。
 - 弹层优先复用 `src/components/common/adaptive-dialog.tsx`（桌面 Dialog、触屏底部抽屉），不要手写 `useMediaQuery` + 双份分支；参考 `src/components/notes/share-dialog.tsx`。
 - 破坏性操作使用 `variant="destructive"`（主题已确保白字），确认弹窗使用 `AlertDialog`。
 - 数量统计用 `Badge`，日期/相对时间用 `Timestamp`；界面文案使用中文。
@@ -102,7 +104,8 @@
 
 ## 主题
 
-- 主题源文件在 `src/themes/<slug>/<slug>Theme.ts`：`fibernote`（默认）、`parchment`（宣纸，轻微圆角）、`midnight`（夜航，圆角矩形）、`blossom`（桃夭，胶囊圆角）；另有官方 `butter`（黄油）、`neutral`（中性）、`stone`（石岩）、`gothic`（哥特，仅深色）主题。除 Gothic 外均提供浅色与深色模式。
+- 主题源文件在 `src/themes/<slug>/<slug>Theme.ts`：`fibernote`（云笺）、`parchment`（宣纸，轻微圆角）、`midnight`（夜航，圆角矩形）、`blossom`（桃夭，胶囊圆角）；另有官方 `butter`（黄油）、`neutral`（中性，默认）、`stone`（石岩）、`gothic`（哥特，仅深色）主题。除 Gothic 外均提供浅色与深色模式。
+- 默认主题当前为 `neutral`（中性）：切换默认主题使用 `npx astryx theme use <slug>` 更新 `src/astryx-themes.ts`，并同步 `src/lib/theme-mode.ts` 的 `DEFAULT_THEME_SLUG`。
 - 修改任一本主题后运行 `npm run theme:build` 重新生成全部主题产物；新增官方主题先安装对应 `@astryxdesign/theme-<slug>`，再运行 `npx astryx theme add <slug>` 更新 `src/astryx-themes.ts`。
 - 不要手改生成的 `<slug>.css`、`<slug>.js`、`*.d.ts`（它们会被覆盖，ESLint 也已忽略）。
 - 优先通过主题的 `tokens` / `components` 表达颜色与风格（圆角、字体、动效、控件形状），不要在业务组件里逐处覆盖；`globals.css` 只保留布局类微调。
@@ -114,6 +117,7 @@
 - 文件夹：每个账号一个默认文件夹，名称大小写不敏感唯一；默认文件夹不可重命名/删除；删除普通文件夹会把其笔记迁回默认文件夹。
 - 标签：账号内名称大小写不敏感唯一；笔记用 `tagIds` 存标签 id；删除标签会从所有笔记中移除。
 - 笔记：软删除进入回收站；回收站笔记的「更多」菜单只提供恢复、永久删除与导出；`trash-bin-sheet.tsx` 不提供搜索或导出，标题栏在列表滚动时保持固定。批量操作支持批量移动与批量删除，只允许选择自己的笔记；批量模式下不显示行内「更多」按钮。
+- 置顶：`notes.is_pinned` 布尔字段；仅 owner 可切换，可通过笔记行和编辑器「更多」菜单操作；非回收站列表按置顶优先、再按 `updatedAt` 倒序排列，置顶行显示「已置顶」；仅切换置顶不更新 `updatedAt`；回收站不显示置顶标记且不按置顶排序。
 - 分享：`off` / `public` / `password` 三种模式；密码固定 6 位 ASCII 字母或数字，区分大小写。密码链接的 `?q=` 会自动尝试解锁并把密码回填输入框；解锁成功后从 URL 移除 `q`。
 - 分享密码使用 scrypt 哈希；明文仅存于 `share_password_text`，且只通过 owner 的分享设置接口返回，公开接口不得泄露。
 - 分享链接支持自定义 token、有效期与短期限解锁 token；密码链接形如 `?q=<password>`，分享页自动解锁后从 URL 移除 `q`；读取与解锁接口有限流。
