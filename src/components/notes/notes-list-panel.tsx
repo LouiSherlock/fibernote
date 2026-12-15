@@ -1,13 +1,27 @@
 "use client";
 
-import { startTransition, useDeferredValue, useMemo, useState } from "react";
+import {
+  startTransition,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Grid } from "@astryxdesign/core/Grid";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
-import { Layout, LayoutContent, LayoutHeader, LayoutPanel } from "@astryxdesign/core/Layout";
+import {
+  Layout,
+  LayoutContent,
+  LayoutFooter,
+  LayoutHeader,
+  LayoutPanel,
+} from "@astryxdesign/core/Layout";
 import type { ResizableRegion } from "@astryxdesign/core/Resizable";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
@@ -22,6 +36,7 @@ import {
   FileText,
   Folder as FolderIcon,
   FolderInput,
+  ListChecks,
   Pencil,
   Plus,
   RotateCcw,
@@ -46,6 +61,9 @@ interface NotesListPanelProps {
   activeScopeTitle?: string;
   isNarrow: boolean;
   resizable?: ResizableRegion;
+  isBatchSelecting: boolean;
+  batchSelectedIds: ReadonlySet<string>;
+  batchSelectedCount: number;
   onSearchChange: (value: string) => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
@@ -62,159 +80,140 @@ interface NotesListPanelProps {
   onRestore: (note: Note) => void;
   onPermanentlyDelete: (note: Note) => void;
   onEmptyTrash: () => void;
+  onStartBatchOperation: (note: Note) => void;
+  onToggleBatchSelect: (note: Note) => void;
+  onCancelBatchOperation: () => void;
+  canBatchMove: boolean;
+  onRequestBatchMove: () => void;
+  onRequestBatchDelete: () => void;
 }
 
-export function NotesListPanel({
-  notes,
-  isLoading,
-  isSearching = false,
-  search,
-  selectedId,
+interface NoteRowProps {
+  note: Note;
+  isTrashView: boolean;
+  isCurrent: boolean;
+  isBatchSelecting: boolean;
+  isBatchSelected: boolean;
+  folders: Folder[];
+  tags: Tag[];
+  onSelect: (id: string) => void;
+  onRename: (note: Note) => void;
+  onShare: (note: Note) => void;
+  onToggleTag: (note: Note, tag: Tag) => void;
+  onCreateTag: () => void;
+  onExport: (note: Note) => void;
+  onExportPdf: (note: Note) => void;
+  onDelete: (note: Note) => void;
+  onMoveNote: (note: Note, folderId: string) => void;
+  onRestore: (note: Note) => void;
+  onPermanentlyDelete: (note: Note) => void;
+  onStartBatchOperation: (note: Note) => void;
+  onToggleBatchSelect: (note: Note) => void;
+}
+
+function NoteRow({
+  note,
+  isTrashView,
+  isCurrent,
+  isBatchSelecting,
+  isBatchSelected,
   folders,
   tags,
-  isTrashView,
-  selectedTagName,
-  activeScopeTitle,
-  isNarrow,
-  resizable,
-  onSearchChange,
   onSelect,
-  onCreate,
   onRename,
   onShare,
   onToggleTag,
   onCreateTag,
-  isCreating = false,
-  onClearFilter,
   onExport,
   onExportPdf,
   onDelete,
   onMoveNote,
   onRestore,
   onPermanentlyDelete,
-  onEmptyTrash,
-}: NotesListPanelProps) {
-  const [inputValue, setInputValue] = useState(search);
-  const [prevSearch, setPrevSearch] = useState(search);
-  if (search !== prevSearch) {
-    setPrevSearch(search);
-    setInputValue(search);
-  }
+  onStartBatchOperation,
+  onToggleBatchSelect,
+}: NoteRowProps) {
+  const checkboxRef = useRef<HTMLInputElement>(null);
+  const title = note.title.trim() || "无标题";
+  const isOwnerNote = !note.accessRole || note.accessRole === "owner";
+  const isSelectable = isBatchSelecting && isOwnerNote;
+  const tagMenuItems = tags.length > 0
+    ? [
+        ...tags.map((tag) => ({
+          id: tag.id,
+          label: tag.name,
+          icon: note.tagIds.includes(tag.id) ? (
+            <Icon icon="check" color="accent" size="sm" />
+          ) : (
+            <Icon icon={TagIcon} color="secondary" size="sm" />
+          ),
+          onClick: () => onToggleTag(note, tag),
+        })),
+        { type: "divider" as const },
+        {
+          label: "新建标签",
+          icon: Plus,
+          onClick: onCreateTag,
+        },
+      ]
+    : [
+        {
+          label: "还没有标签",
+          icon: TagIcon,
+          isDisabled: true,
+        },
+        {
+          label: "新建标签",
+          icon: Plus,
+          onClick: onCreateTag,
+        },
+      ];
 
-  const deferredSearch = useDeferredValue(search);
-  const deferredNotes = useDeferredValue(notes);
-  const hasSearch = deferredSearch.trim().length > 0;
-  const isGroupedSearch = hasSearch && !isTrashView;
-
-  const handleSearchChange = (nextValue: string) => {
-    setInputValue(nextValue);
-    startTransition(() => {
-      onSearchChange(nextValue);
-    });
-  };
-
-  const groupedNotes = useMemo(() => {
-    if (!isGroupedSearch) return [];
-    const byFolder = new Map<string, Note[]>();
-    const otherNotes: Note[] = [];
-    const folderIds = new Set(folders.map((folder) => folder.id));
-
-    for (const note of deferredNotes) {
-      if (folderIds.has(note.folderId)) {
-        const bucket = byFolder.get(note.folderId);
-        if (bucket) {
-          bucket.push(note);
-        } else {
-          byFolder.set(note.folderId, [note]);
-        }
-      } else {
-        otherNotes.push(note);
+  return (
+    <ListItem
+      className="note-row"
+      label={title}
+      startContent={
+        isSelectable ? (
+          <CheckboxInput
+            ref={checkboxRef}
+            label={`选择笔记：${title}`}
+            isLabelHidden
+            size="sm"
+            value={isBatchSelected}
+            onChange={() => onToggleBatchSelect(note)}
+          />
+        ) : (
+          <Icon icon={FileText} size="lg" color="secondary" />
+        )
       }
-    }
-
-    const groups = folders
-      .map((folder) => ({
-        id: folder.id,
-        name: folder.name,
-        isShared: false,
-        notes: byFolder.get(folder.id) ?? [],
-      }))
-      .filter((group) => group.notes.length > 0);
-
-    if (otherNotes.length > 0) {
-      groups.push({
-        id: "__shared__",
-        name: "共享笔记",
-        isShared: true,
-        notes: otherNotes,
-      });
-    }
-
-    return groups;
-  }, [deferredNotes, folders, isGroupedSearch]);
-
-  const tagMenuItems = (note: Note) =>
-    tags.length > 0
-      ? [
-          ...tags.map((tag) => ({
-            id: tag.id,
-            label: tag.name,
-            icon: note.tagIds.includes(tag.id) ? (
-              <Icon icon="check" color="accent" size="sm" />
-            ) : (
-              <Icon icon={TagIcon} color="secondary" size="sm" />
-            ),
-            onClick: () => onToggleTag(note, tag),
-          })),
-          { type: "divider" as const },
-          {
-            label: "新建标签",
-            icon: Plus,
-            onClick: onCreateTag,
-          },
-        ]
-      : [
-          {
-            label: "还没有标签",
-            icon: TagIcon,
-            isDisabled: true,
-          },
-          {
-            label: "新建标签",
-            icon: Plus,
-            onClick: onCreateTag,
-          },
-        ];
-
-  const renderNoteItem = (note: Note) => {
-    const isOwnerNote = !note.accessRole || note.accessRole === "owner";
-    return (
-      <ListItem
-        key={note.id}
-        className="note-row"
-        label={note.title.trim() || "无标题"}
-        startContent={<Icon icon={FileText} size="lg" color="secondary" />}
-        description={
-          <HStack gap={1} vAlign="center">
-            {!isOwnerNote && (
-              <Text type="supporting" size="sm">
-                共享 ·
-              </Text>
-            )}
-            <NoteTimestamp
-              value={note.updatedAt}
-              format="relative_short"
-              dateOnlyAfterWindow
-              type="supporting"
-              size="sm"
-              hasTooltip={false}
-            />
-          </HStack>
-        }
-        isSelected={note.id === selectedId}
-        align="center"
-        onClick={isTrashView ? undefined : () => onSelect(note.id)}
-        endContent={
+      description={
+        <HStack gap={1} vAlign="center">
+          {!isOwnerNote && (
+            <Text type="supporting" size="sm">
+              共享 ·
+            </Text>
+          )}
+          <NoteTimestamp
+            value={note.updatedAt}
+            format="relative_short"
+            dateOnlyAfterWindow
+            type="supporting"
+            size="sm"
+            hasTooltip={false}
+          />
+        </HStack>
+      }
+      isSelected={isBatchSelecting ? isBatchSelected : isCurrent}
+      align="center"
+      interactiveRef={isSelectable ? checkboxRef : undefined}
+      onClick={
+        isTrashView || isBatchSelecting
+          ? undefined
+          : () => onSelect(note.id)
+      }
+      endContent={
+        isBatchSelecting ? undefined : (
           <HStack className="note-row-end" hAlign="end" vAlign="center">
             <HStack
               className="note-row-actions"
@@ -223,7 +222,7 @@ export function NotesListPanel({
             >
               <DropdownMenu
                 button={{
-                  label: `更多笔记操作：${note.title.trim() || "无标题"}`,
+                  label: `更多笔记操作：${title}`,
                   tooltip: "更多",
                   size: "sm",
                   variant: "ghost",
@@ -299,7 +298,7 @@ export function NotesListPanel({
                               {
                                 label: "标记标签",
                                 icon: Tags,
-                                items: tagMenuItems(note),
+                                items: tagMenuItems,
                               },
                               { type: "divider" as const },
                             ]
@@ -328,6 +327,12 @@ export function NotesListPanel({
                                 variant: "destructive" as const,
                                 onClick: () => onDelete(note),
                               },
+                              { type: "divider" as const },
+                              {
+                                label: "批量操作",
+                                icon: ListChecks,
+                                onClick: () => onStartBatchOperation(note),
+                              },
                             ]
                           : [
                               {
@@ -341,10 +346,135 @@ export function NotesListPanel({
               />
             </HStack>
           </HStack>
-        }
-      />
-    );
+        )
+      }
+    />
+  );
+}
+
+export function NotesListPanel({
+  notes,
+  isLoading,
+  isSearching = false,
+  search,
+  selectedId,
+  folders,
+  tags,
+  isTrashView,
+  selectedTagName,
+  activeScopeTitle,
+  isNarrow,
+  resizable,
+  isBatchSelecting,
+  batchSelectedIds,
+  batchSelectedCount,
+  onSearchChange,
+  onSelect,
+  onCreate,
+  onRename,
+  onShare,
+  onToggleTag,
+  onCreateTag,
+  isCreating = false,
+  onClearFilter,
+  onExport,
+  onExportPdf,
+  onDelete,
+  onMoveNote,
+  onRestore,
+  onPermanentlyDelete,
+  onEmptyTrash,
+  onStartBatchOperation,
+  onToggleBatchSelect,
+  onCancelBatchOperation,
+  canBatchMove,
+  onRequestBatchMove,
+  onRequestBatchDelete,
+}: NotesListPanelProps) {
+  const [inputValue, setInputValue] = useState(search);
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (search !== prevSearch) {
+    setPrevSearch(search);
+    setInputValue(search);
+  }
+
+  const deferredSearch = useDeferredValue(search);
+  const deferredNotes = useDeferredValue(notes);
+  const hasSearch = deferredSearch.trim().length > 0;
+  const isGroupedSearch = hasSearch && !isTrashView;
+
+  const handleSearchChange = (nextValue: string) => {
+    setInputValue(nextValue);
+    startTransition(() => {
+      onSearchChange(nextValue);
+    });
   };
+
+  const groupedNotes = useMemo(() => {
+    if (!isGroupedSearch) return [];
+    const byFolder = new Map<string, Note[]>();
+    const otherNotes: Note[] = [];
+    const folderIds = new Set(folders.map((folder) => folder.id));
+
+    for (const note of deferredNotes) {
+      if (folderIds.has(note.folderId)) {
+        const bucket = byFolder.get(note.folderId);
+        if (bucket) {
+          bucket.push(note);
+        } else {
+          byFolder.set(note.folderId, [note]);
+        }
+      } else {
+        otherNotes.push(note);
+      }
+    }
+
+    const groups = folders
+      .map((folder) => ({
+        id: folder.id,
+        name: folder.name,
+        isShared: false,
+        notes: byFolder.get(folder.id) ?? [],
+      }))
+      .filter((group) => group.notes.length > 0);
+
+    if (otherNotes.length > 0) {
+      groups.push({
+        id: "__shared__",
+        name: "共享笔记",
+        isShared: true,
+        notes: otherNotes,
+      });
+    }
+
+    return groups;
+  }, [deferredNotes, folders, isGroupedSearch]);
+
+  const renderNoteItem = (note: Note) => (
+    <NoteRow
+      key={note.id}
+      note={note}
+      isTrashView={isTrashView}
+      isCurrent={note.id === selectedId}
+      isBatchSelecting={isBatchSelecting}
+      isBatchSelected={batchSelectedIds.has(note.id)}
+      folders={folders}
+      tags={tags}
+      onSelect={onSelect}
+      onRename={onRename}
+      onShare={onShare}
+      onToggleTag={onToggleTag}
+      onCreateTag={onCreateTag}
+      onExport={onExport}
+      onExportPdf={onExportPdf}
+      onDelete={onDelete}
+      onMoveNote={onMoveNote}
+      onRestore={onRestore}
+      onPermanentlyDelete={onPermanentlyDelete}
+      onStartBatchOperation={onStartBatchOperation}
+      onToggleBatchSelect={onToggleBatchSelect}
+    />
+  );
 
   const layout = (
     <Layout
@@ -522,6 +652,36 @@ export function NotesListPanel({
             </List>
           )}
           </LayoutContent>
+      }
+      footer={
+        isBatchSelecting ? (
+          <LayoutFooter padding={3} hasDivider>
+            <VStack gap={2}>
+              <Grid columns={2} gap={2}>
+                <Button
+                  label="批量移动"
+                  variant="secondary"
+                  width="100%"
+                  isDisabled={batchSelectedCount === 0 || !canBatchMove}
+                  onClick={onRequestBatchMove}
+                />
+                <Button
+                  label="批量删除"
+                  variant="destructive"
+                  width="100%"
+                  isDisabled={batchSelectedCount === 0}
+                  onClick={onRequestBatchDelete}
+                />
+              </Grid>
+              <Button
+                label="取消"
+                variant="ghost"
+                width="100%"
+                onClick={onCancelBatchOperation}
+              />
+            </VStack>
+          </LayoutFooter>
+        ) : undefined
       }
     />
   );

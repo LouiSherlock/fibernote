@@ -34,9 +34,11 @@ import {
   useCreateNoteMutation,
   useDeleteFolderMutation,
   useDeleteNoteMutation,
+  useDeleteNotesMutation,
   useDeleteTagMutation,
   useEmptyTrashMutation,
   useMoveNoteMutation,
+  useMoveNotesMutation,
   usePurgeNoteMutation,
   useRestoreNoteMutation,
 } from "@/hooks/use-workspace-mutations";
@@ -59,6 +61,7 @@ import type {
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
 import { AiAssistantPanel } from "./ai-assistant-panel";
+import { BatchMoveDialog } from "./batch-move-dialog";
 import { FolderDialog } from "./folder-dialog";
 import { MarkdownImportDialog } from "./markdown-import-dialog";
 import { NoteEditor } from "./note-editor";
@@ -85,6 +88,15 @@ interface FolderDialogState {
   isOpen: boolean;
   folder: Folder | null;
 }
+
+interface BatchSelectionState {
+  scope: string;
+  ids: Set<string>;
+  isMoveOpen: boolean;
+  isDeleteOpen: boolean;
+}
+
+const EMPTY_BATCH_IDS: ReadonlySet<string> = new Set();
 
 function folderPath(folderId: string, noteId?: string | null) {
   return noteId
@@ -130,8 +142,10 @@ export function NotesWorkspace({
   const isCreateNoteLoading = useDelayedLoading(createNoteMutation.isPending);
   const restoreNoteMutation = useRestoreNoteMutation();
   const moveNoteMutation = useMoveNoteMutation();
+  const moveNotesMutation = useMoveNotesMutation();
   const deleteTagMutation = useDeleteTagMutation();
   const deleteNoteMutation = useDeleteNoteMutation();
+  const deleteNotesMutation = useDeleteNotesMutation();
   const deleteFolderMutation = useDeleteFolderMutation();
   const purgeNoteMutation = usePurgeNoteMutation();
   const emptyTrashMutation = useEmptyTrashMutation();
@@ -162,6 +176,9 @@ export function NotesWorkspace({
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
   const [tagToDelete, setTagToDelete] = useState<Tag | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
+  const [batchState, setBatchState] = useState<BatchSelectionState | null>(
+    null,
+  );
   const [noteToRename, setNoteToRename] = useState<Note | null>(null);
   const [noteToShare, setNoteToShare] = useState<Note | null>(null);
   const [noteToPurge, setNoteToPurge] = useState<Note | null>(null);
@@ -252,6 +269,25 @@ export function NotesWorkspace({
     selectedTagName ??
     folders.find((folder) => folder.id === activeFolderId)?.name ??
     "笔记";
+  const batchScope = `${activeFolderId ?? ""}|${activeTagId ?? ""}|${isTrashView ? "trash" : "notes"}|${search}`;
+  const activeBatchState =
+    batchState && batchState.scope === batchScope ? batchState : null;
+  const isBatchSelecting = activeBatchState !== null;
+  const batchSelectedIds = activeBatchState?.ids ?? EMPTY_BATCH_IDS;
+  const isBatchMoveOpen = activeBatchState?.isMoveOpen ?? false;
+  const isBatchDeleteOpen = activeBatchState?.isDeleteOpen ?? false;
+  const batchSelectedNotes = notes.filter(
+    (note) =>
+      batchSelectedIds.has(note.id) &&
+      (!note.accessRole || note.accessRole === "owner"),
+  );
+  const batchSelectedFolderIds = new Set(
+    batchSelectedNotes.map((note) => note.folderId),
+  );
+  const batchMoveFolders =
+    batchSelectedFolderIds.size === 1
+      ? folders.filter((folder) => !batchSelectedFolderIds.has(folder.id))
+      : folders;
 
   // API calls dispatch this instead of hard-reloading the page.
   useEffect(() => {
@@ -720,18 +756,102 @@ export function NotesWorkspace({
     await exporter.exportNote(note);
   }
 
+  function listDestinationPath() {
+    return activeTagId
+      ? tagPath(activeTagId)
+      : activeFolderId
+        ? folderPath(activeFolderId)
+        : "/notes";
+  }
+
+  function startBatchOperation(note: Note) {
+    if (isTrashView) return;
+    if (note.accessRole && note.accessRole !== "owner") return;
+    setBatchState({
+      scope: batchScope,
+      ids: new Set([note.id]),
+      isMoveOpen: false,
+      isDeleteOpen: false,
+    });
+  }
+
+  function toggleBatchSelection(note: Note) {
+    if (note.accessRole && note.accessRole !== "owner") return;
+    setBatchState((current) => {
+      if (!current || current.scope !== batchScope) return current;
+      const next = new Set(current.ids);
+      if (next.has(note.id)) {
+        next.delete(note.id);
+      } else {
+        next.add(note.id);
+      }
+      return { ...current, ids: next };
+    });
+  }
+
+  function setBatchMoveOpen(isOpen: boolean) {
+    setBatchState((current) => {
+      if (!current || current.scope !== batchScope) return current;
+      return { ...current, isMoveOpen: isOpen };
+    });
+  }
+
+  function setBatchDeleteOpen(isOpen: boolean) {
+    setBatchState((current) => {
+      if (!current || current.scope !== batchScope) return current;
+      return { ...current, isDeleteOpen: isOpen };
+    });
+  }
+
+  function cancelBatchOperation() {
+    setBatchState(null);
+  }
+
+  async function batchMoveSelected(folderId: string) {
+    if (batchSelectedNotes.length === 0) return;
+    const ids = batchSelectedNotes.map((note) => note.id);
+    try {
+      await moveNotesMutation.mutateAsync({ ids, folderId });
+      if (selectedId && ids.includes(selectedId)) {
+        select(null);
+        navigateTo(folderPath(folderId));
+      }
+      const folderName =
+        folders.find((folder) => folder.id === folderId)?.name ?? "目标文件夹";
+      toast({ body: `已将 ${ids.length} 篇笔记移动到“${folderName}”。` });
+      setBatchState(null);
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "批量移动失败，请重试。", type: "error" });
+    }
+  }
+
+  async function confirmBatchDelete() {
+    if (batchSelectedNotes.length === 0) return;
+    const ids = batchSelectedNotes.map((note) => note.id);
+    try {
+      await deleteNotesMutation.mutateAsync(ids);
+      if (selectedId && ids.includes(selectedId)) {
+        select(null);
+        navigateTo(listDestinationPath());
+      }
+      toast({ body: `已将 ${ids.length} 篇笔记移入回收站。` });
+      setBatchState(null);
+      setError(null);
+    } catch (error) {
+      setError(messageFromError(error));
+      toast({ body: "批量删除失败，请重试。", type: "error" });
+    }
+  }
+
   async function confirmDeleteNote() {
     if (!noteToDelete) return;
     try {
       await deleteNoteMutation.mutateAsync(noteToDelete.id);
       if (selectedId === noteToDelete.id) {
         select(null);
-        const destination = activeTagId
-          ? tagPath(activeTagId)
-          : activeFolderId
-            ? folderPath(activeFolderId)
-            : "/notes";
-        navigateTo(destination);
+        navigateTo(listDestinationPath());
       }
       toast({
         body: `笔记“${noteToDelete.title.trim() || "无标题"}”已移入回收站。`,
@@ -930,6 +1050,19 @@ export function NotesWorkspace({
       onRestore={(note) => void restoreTrashedNote(note)}
       onPermanentlyDelete={(note) => setNoteToPurge(note)}
       onEmptyTrash={() => setIsEmptyTrashOpen(true)}
+      isBatchSelecting={isBatchSelecting}
+      batchSelectedIds={batchSelectedIds}
+      batchSelectedCount={batchSelectedNotes.length}
+      onStartBatchOperation={startBatchOperation}
+      onToggleBatchSelect={toggleBatchSelection}
+      onCancelBatchOperation={cancelBatchOperation}
+      canBatchMove={batchMoveFolders.length > 0}
+      onRequestBatchMove={() => {
+        if (batchSelectedNotes.length > 0) setBatchMoveOpen(true);
+      }}
+      onRequestBatchDelete={() => {
+        if (batchSelectedNotes.length > 0) setBatchDeleteOpen(true);
+      }}
     />
   );
 
@@ -1241,6 +1374,33 @@ export function NotesWorkspace({
         cancelLabel="取消"
         isActionLoading={deleteNoteMutation.isPending}
         onAction={() => void confirmDeleteNote()}
+      />
+
+      <BatchMoveDialog
+        key={isBatchMoveOpen ? "batch-move-open" : "batch-move-closed"}
+        isOpen={isBatchMoveOpen}
+        onOpenChange={setBatchMoveOpen}
+        folders={batchMoveFolders}
+        noteCount={batchSelectedNotes.length}
+        isSubmitting={moveNotesMutation.isPending}
+        onSubmit={(folderId) => void batchMoveSelected(folderId)}
+      />
+
+      <AlertDialog
+        isOpen={isBatchDeleteOpen}
+        onOpenChange={(open) => {
+          if (!open) setBatchDeleteOpen(false);
+        }}
+        title={
+          batchSelectedNotes.length === 1
+            ? `将笔记“${batchSelectedNotes[0]?.title.trim() || "无标题"}”移入回收站？`
+            : `将选中的 ${batchSelectedNotes.length} 篇笔记移入回收站？`
+        }
+        description="选中的笔记会暂时保留在回收站，你可以之后恢复或永久删除。"
+        actionLabel="移入回收站"
+        cancelLabel="取消"
+        isActionLoading={deleteNotesMutation.isPending}
+        onAction={() => void confirmBatchDelete()}
       />
 
       <AlertDialog

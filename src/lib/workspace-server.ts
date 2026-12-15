@@ -497,6 +497,45 @@ export async function trashNote(access: NoteAccess) {
     .where(eq(notes.id, access.note.id));
 }
 
+export async function trashNotes(userId: string, ids: string[]) {
+  if (ids.length === 0) return 0;
+  const now = new Date();
+  const trashed = await db
+    .update(notes)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(notes.userId, userId),
+        inArray(notes.id, ids),
+        isNull(notes.deletedAt),
+      ),
+    )
+    .returning({ id: notes.id });
+  return trashed.length;
+}
+
+export async function moveNotes(
+  userId: string,
+  ids: string[],
+  folderId: string,
+) {
+  if (ids.length === 0) return 0;
+  const folder = await findActiveFolder(userId, folderId);
+  if (!folder) throw new WorkspaceError("folder_not_found", 400);
+  const moved = await db
+    .update(notes)
+    .set({ folderId: folder.id, updatedAt: new Date() })
+    .where(
+      and(
+        eq(notes.userId, userId),
+        inArray(notes.id, ids),
+        isNull(notes.deletedAt),
+      ),
+    )
+    .returning({ id: notes.id });
+  return moved.length;
+}
+
 export async function restoreNote(access: NoteAccess) {
   if (access.role !== "owner") throw new WorkspaceError("forbidden", 403);
   const { note } = access;

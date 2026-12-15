@@ -5,11 +5,13 @@ import {
   createFolder,
   deleteFolder,
   moveNoteToFolder,
+  moveNotesToFolder,
   renameFolder,
 } from "@/lib/folder-store";
 import {
   createNote,
   deleteNote,
+  deleteNotes,
   emptyTrash,
   permanentlyDeleteNote,
   restoreNote,
@@ -33,6 +35,10 @@ export function useSaveNoteMutation(noteId: string) {
 
 export function useDeleteNoteMutation() {
   return useMutation({ mutationFn: (id: string) => deleteNote(id) });
+}
+
+export function useDeleteNotesMutation() {
+  return useMutation({ mutationFn: (ids: string[]) => deleteNotes(ids) });
 }
 
 export function useRestoreNoteMutation() {
@@ -67,6 +73,13 @@ export function useMoveNoteMutation() {
   return useMutation({
     mutationFn: ({ noteId, folderId }: { noteId: string; folderId: string }) =>
       moveNoteToFolder(noteId, folderId),
+  });
+}
+
+export function useMoveNotesMutation() {
+  return useMutation({
+    mutationFn: ({ ids, folderId }: { ids: string[]; folderId: string }) =>
+      moveNotesToFolder(ids, folderId),
   });
 }
 

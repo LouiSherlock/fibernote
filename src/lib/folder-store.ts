@@ -3,6 +3,7 @@ import {
   invalidateWorkspace,
   patchNote,
   patchWorkspace,
+  removeNoteCaches,
 } from "@/lib/workspace-query";
 import type { Folder, Note } from "@/lib/workspace-types";
 
@@ -40,4 +41,14 @@ export async function moveNoteToFolder(noteId: string, folderId: string) {
     body: { folderId },
   });
   patchNote(note);
+}
+
+export async function moveNotesToFolder(ids: string[], folderId: string) {
+  if (ids.length === 0) return;
+  await apiRequest("/api/notes/batch-move", {
+    method: "POST",
+    body: { ids, folderId },
+  });
+  removeNoteCaches(ids);
+  await invalidateWorkspace();
 }

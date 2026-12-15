@@ -4,6 +4,7 @@ import {
   patchNote,
   removeAllNoteCaches,
   removeNoteCache,
+  removeNoteCaches,
 } from "@/lib/workspace-query";
 import type { Note, NotePatch } from "@/lib/workspace-types";
 
@@ -27,6 +28,16 @@ export async function saveNote(input: NotePatch & { id: string }) {
 export async function deleteNote(id: string) {
   await apiRequest(`/api/notes/${id}`, { method: "DELETE" });
   removeNoteCache(id);
+  await invalidateWorkspace();
+}
+
+export async function deleteNotes(ids: string[]) {
+  if (ids.length === 0) return;
+  await apiRequest("/api/notes/batch-delete", {
+    method: "POST",
+    body: { ids },
+  });
+  removeNoteCaches(ids);
   await invalidateWorkspace();
 }
 

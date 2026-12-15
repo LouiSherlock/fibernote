@@ -164,6 +164,13 @@ export function removeNoteCache(id: string) {
   broadcastChange(id);
 }
 
+export function removeNoteCaches(ids: string[]) {
+  if (ids.length === 0) return;
+  const client = getBrowserQueryClient();
+  for (const id of ids) client.removeQueries({ queryKey: noteKey(id) });
+  broadcastChange();
+}
+
 export function removeAllNoteCaches() {
   getBrowserQueryClient().removeQueries({ queryKey: ["note"] });
   broadcastClearNotes();
