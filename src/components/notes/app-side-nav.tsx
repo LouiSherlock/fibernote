@@ -18,6 +18,7 @@ import {
   SideNavSection,
 } from "@astryxdesign/core/SideNav";
 import { Text } from "@astryxdesign/core/Text";
+import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import {
@@ -122,6 +123,54 @@ function ManagedSideNavItem({
         actions={showActions ? actions?.(setIsMenuOpen) : null}
       />
     </HStack>
+  );
+}
+
+interface ManagedTagCapsuleProps {
+  label: string;
+  isSelected: boolean;
+  count: number;
+  onClick: () => void;
+}
+
+function ManagedTagCapsule({
+  label,
+  isSelected,
+  count,
+  onClick,
+}: ManagedTagCapsuleProps) {
+  return (
+    <Token
+      label={label}
+      icon={<Icon icon={TagIcon} size="sm" />}
+      size="md"
+      color="default"
+      aria-pressed={isSelected}
+      onClick={onClick}
+      style={{
+        paddingInline: "var(--spacing-3)",
+        borderRadius: "var(--radius-full)",
+        fontSize: "var(--font-size-base)",
+        ...(isSelected
+          ? {
+              backgroundColor: "var(--color-accent)",
+              color: "var(--color-on-accent)",
+            }
+          : null),
+      }}
+      endContent={
+        count > 0 ? (
+          <Text
+            type="supporting"
+            size="base"
+            color={isSelected ? "inherit" : "secondary"}
+            hasTabularNumbers
+          >
+            {count}
+          </Text>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -285,6 +334,23 @@ export function AppSideNav({
     </VStack>
   ) : undefined;
 
+  function tagContextItems(tag: Tag) {
+    return [
+      {
+        label: "重命名",
+        icon: Pencil,
+        onClick: () => onRenameTag(tag),
+      },
+      { type: "divider" as const },
+      {
+        label: "删除标签",
+        icon: Trash2,
+        variant: "destructive" as const,
+        onClick: () => onDeleteTag(tag),
+      },
+    ];
+  }
+
   return (
     <>
       <ContextMenu
@@ -332,7 +398,11 @@ export function AppSideNav({
               key={folder.id}
               label={folder.name}
               icon={<Icon icon={FolderIcon} size="sm" />}
-              isSelected={!isTrashView && selectedFolderId === folder.id}
+              isSelected={
+                !isTrashView &&
+                !selectedTagId &&
+                selectedFolderId === folder.id
+              }
               count={folderCounts[folder.id] ?? 0}
               onClick={() => onSelectFolder(folder.id)}
               actions={
@@ -374,45 +444,43 @@ export function AppSideNav({
 
       <SideNavSection title="标签">
         <VStack gap={2}>
-          {tags.map((tag) => (
-            <ManagedSideNavItem
-              key={tag.id}
-              label={tag.name}
-              icon={<Icon icon={TagIcon} size="sm" />}
-              isSelected={selectedTagId === tag.id}
-              count={tagCounts[tag.id] ?? 0}
-              onClick={() => onFilter(tag.id)}
-              actions={(onOpenChange) => (
-                <DropdownMenu
-                  button={{
-                    label: `管理标签 ${tag.name}`,
-                    tooltip: "更多",
-                    size: "sm",
-                    variant: "ghost",
-                    isIconOnly: true,
-                    icon: <Icon icon="moreHorizontal" />,
-                  }}
-                  presentation="adaptive"
-                  onOpenChange={onOpenChange}
-                  items={[
-                    {
-                      label: "重命名",
-                      icon: Pencil,
-                      onClick: () => onRenameTag(tag),
-                    },
-                    { type: "divider" },
-                    {
-                      label: "删除标签",
-                      icon: Trash2,
-                      variant: "destructive",
-                      onClick: () => onDeleteTag(tag),
-                    },
-                  ]}
+          {resolvedCollapsed && !isDrawerNav ? (
+            tags.map((tag) => (
+              <ContextMenu
+                key={tag.id}
+                label={`标签 ${tag.name} 操作`}
+                presentation="adaptive"
+                items={tagContextItems(tag)}
+              >
+                <ManagedSideNavItem
+                  label={tag.name}
+                  icon={<Icon icon={TagIcon} size="sm" />}
+                  isSelected={selectedTagId === tag.id}
+                  count={tagCounts[tag.id] ?? 0}
+                  onClick={() => onFilter(tag.id)}
+                  actions={null}
                 />
-              )}
-            />
-          ))}
-          {tags.length === 0 && (isDrawerNav || !resolvedCollapsed) && (
+              </ContextMenu>
+            ))
+          ) : tags.length > 0 ? (
+            <HStack gap={2} wrap="wrap" width="100%">
+              {tags.map((tag) => (
+                <ContextMenu
+                  key={tag.id}
+                  label={`标签 ${tag.name} 操作`}
+                  presentation="adaptive"
+                  items={tagContextItems(tag)}
+                >
+                  <ManagedTagCapsule
+                    label={tag.name}
+                    isSelected={selectedTagId === tag.id}
+                    count={tagCounts[tag.id] ?? 0}
+                    onClick={() => onFilter(tag.id)}
+                  />
+                </ContextMenu>
+              ))}
+            </HStack>
+          ) : (
             <Text type="supporting" size="sm">
               还没有标签。创建标签后，可以给笔记分类。
             </Text>

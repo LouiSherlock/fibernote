@@ -28,6 +28,7 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Token } from "@astryxdesign/core/Token";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
@@ -550,7 +551,17 @@ export function NotesListPanel({
                 <Text type="supporting" size="sm">
                   正在查看标签
                 </Text>
-                <Badge label={selectedTagName} variant="info" />
+                <Token
+                  label={selectedTagName}
+                  size="md"
+                  style={{
+                    paddingInline: "var(--spacing-3)",
+                    borderRadius: "var(--radius-full)",
+                    fontSize: "var(--font-size-base)",
+                    backgroundColor: "var(--color-accent)",
+                    color: "var(--color-on-accent)",
+                  }}
+                />
                 <Button
                   label="清除筛选"
                   variant="ghost"
