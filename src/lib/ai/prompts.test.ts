@@ -31,6 +31,28 @@ describe("buildNoteContext", () => {
     expect(buildNoteContext(undefined)).toBe("");
   });
 
+  it("includes the current note id when available", () => {
+    const context = buildNoteContext(
+      { title: "周会记录", content: "下周完成登录页。" },
+      "11111111-1111-4111-8111-111111111111",
+    );
+
+    expect(context).toContain(
+      "当前笔记 ID：11111111-1111-4111-8111-111111111111",
+    );
+  });
+
+  it("provides the id even when the note body is not attached", () => {
+    const context = buildNoteContext(
+      null,
+      "11111111-1111-4111-8111-111111111111",
+    );
+
+    expect(context).toContain(
+      "当前打开的笔记 ID：11111111-1111-4111-8111-111111111111",
+    );
+  });
+
   it("truncates long notes and marks the cut", () => {
     const context = buildNoteContext({
       title: "长笔记",

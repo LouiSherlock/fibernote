@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 import { useChat } from "@ai-sdk/react";
 import {
   DefaultChatTransport,
@@ -101,6 +108,7 @@ interface AiAssistantPanelProps {
   onBusyChange?: (busy: boolean) => void;
   onOpenNote?: (noteId: string, folderId?: string) => void;
   noteToolPort: NoteToolPort;
+  preserveSessionRef?: MutableRefObject<boolean>;
 }
 
 interface AiAssistantContentProps {
@@ -112,6 +120,7 @@ interface AiAssistantContentProps {
   onBusyChange?: (busy: boolean) => void;
   onOpenNote?: (noteId: string, folderId?: string) => void;
   noteToolPort: NoteToolPort;
+  preserveSessionRef?: MutableRefObject<boolean>;
 }
 
 interface TurnRequestBody {
@@ -135,6 +144,40 @@ async function aiFetch(input: RequestInfo | URL, init?: RequestInit) {
     throw new Error(data?.error ?? "AI 请求失败，请稍后重试。");
   }
   return response;
+}
+
+/**
+ * Automatic tool continuation does not reuse sendMessage's body, so every
+ * request reads the current turn config (note, model, mode, attachments).
+ */
+class FibernoteChatTransport extends DefaultChatTransport<FibernoteUIMessage> {
+  private requestBody: TurnRequestBody | null = null;
+
+  constructor() {
+    super({
+      api: "/api/ai/chat",
+      fetch: aiFetch,
+      prepareSendMessagesRequest: ({ messages }) => ({
+        body: {
+          ...(this.requestBody ?? {}),
+          messages,
+        },
+      }),
+    });
+  }
+
+  setRequestBody(body: TurnRequestBody | null) {
+    this.requestBody = body;
+  }
+
+  updateAttachedNote(note: { title: string; content: string }) {
+    if (this.requestBody?.note) {
+      this.requestBody.note = {
+        title: note.title,
+        content: note.content,
+      };
+    }
+  }
 }
 
 async function uploadAttachmentFile(file: File): Promise<AiAttachmentResponse> {
@@ -437,6 +480,7 @@ export function AiAssistantPanel({
   onBusyChange,
   onOpenNote,
   noteToolPort,
+  preserveSessionRef,
 }: AiAssistantPanelProps) {
   const contentProps = {
     onClose,
@@ -447,6 +491,7 @@ export function AiAssistantPanel({
     onBusyChange,
     onOpenNote,
     noteToolPort,
+    preserveSessionRef,
   };
 
   if (isNarrow) {
@@ -492,8 +537,12 @@ function AiAssistantContent({
   onBusyChange,
   onOpenNote,
   noteToolPort,
+  preserveSessionRef: externalPreserveSessionRef,
 }: AiAssistantContentProps) {
   const toast = useToast();
+  const localPreserveSessionRef = useRef(false);
+  const preserveSessionRef =
+    externalPreserveSessionRef ?? localPreserveSessionRef;
   const getNoteContextRef = useRef(getNoteContext);
   const noteToolPortRef = useRef(noteToolPort);
   useEffect(() => {
@@ -503,17 +552,8 @@ function AiAssistantContent({
     noteToolPortRef.current = noteToolPort;
   }, [noteToolPort]);
   const [runtime] = useState(() => createNoteToolRuntime());
-  const requestBodyRef = useRef<TurnRequestBody | null>(null);
+  const [transport] = useState(() => new FibernoteChatTransport());
   const turnContextRef = useRef<NoteToolTurnContext | null>(null);
-
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport<FibernoteUIMessage>({
-        api: "/api/ai/chat",
-        fetch: aiFetch,
-      }),
-    [],
-  );
 
   const {
     messages,
@@ -552,11 +592,11 @@ function AiAssistantContent({
               // The automatic follow-up request reuses this body object, so
               // refresh the attached draft before it is serialized.
               const live = getNoteContextRef.current();
-              if (requestBodyRef.current?.note && live) {
-                requestBodyRef.current.note = {
+              if (live) {
+                transport.updateAttachedNote({
                   title: live.title,
                   content: live.content,
-                };
+                });
               }
               toast({ body: "已写入笔记草稿，记得保存。" });
             }
@@ -610,7 +650,6 @@ function AiAssistantContent({
   const pendingImagesRef = useRef<AiImageAttachment[] | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const previousNoteId = useRef(noteId);
-  const preserveSessionRef = useRef(false);
   const copyTimer = useRef<number | null>(null);
   const isBusyRef = useRef(false);
   const handledErrorRef = useRef<string | null>(null);
@@ -659,17 +698,18 @@ function AiAssistantContent({
     }
   }, [mode]);
 
+  // One-shot signal from the workspace when a tool opens a note.
+  // eslint-disable-next-line react-hooks/immutability
   useEffect(() => {
     if (previousNoteId.current === noteId) return;
     previousNoteId.current = noteId;
-    stop();
 
     if (preserveSessionRef.current) {
       preserveSessionRef.current = false;
       // Opening a note from a tool result keeps the conversation. Only the
       // attached-note context is dropped, because it pointed at another note.
       setIsNoteAttached(false);
-      requestBodyRef.current = null;
+      transport.setRequestBody(null);
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
       isBusyRef.current = false;
@@ -677,6 +717,7 @@ function AiAssistantContent({
       return;
     }
 
+    stop();
     setMessages([]);
     setIsNoteAttached(false);
     setAttachments([]);
@@ -689,7 +730,7 @@ function AiAssistantContent({
     sentAttachmentsRef.current = [];
     pendingImagesRef.current = null;
     runtime.reset();
-    requestBodyRef.current = null;
+    transport.setRequestBody(null);
     turnContextRef.current = null;
     toolTimings.clear();
     hasSubmittedRef.current = false;
@@ -698,9 +739,11 @@ function AiAssistantContent({
     onBusyChange?.(false);
   }, [
     noteId,
+    preserveSessionRef,
     runtime,
     setMessages,
     stop,
+    transport,
     onBusyChange,
     images,
     messageImages,
@@ -967,7 +1010,7 @@ function AiAssistantContent({
       model: selectedModel || undefined,
       mode,
     };
-    requestBodyRef.current = body;
+    transport.setRequestBody(body);
     if (attachments.length > 0) {
       pendingAttachmentsRef.current = attachments;
     }
@@ -988,7 +1031,7 @@ function AiAssistantContent({
     ).catch(() => {
       pendingAttachmentsRef.current = null;
       pendingImagesRef.current = null;
-      requestBodyRef.current = null;
+      transport.setRequestBody(null);
       turnContextRef.current = null;
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
@@ -1393,7 +1436,7 @@ function AiAssistantContent({
               pendingAttachmentsRef.current = null;
               sentAttachmentsRef.current = [];
               runtime.reset();
-              requestBodyRef.current = null;
+              transport.setRequestBody(null);
               turnContextRef.current = null;
               toolTimings.clear();
               hasSubmittedRef.current = false;

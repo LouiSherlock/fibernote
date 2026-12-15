@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  MAX_READ_NOTE_CHARS,
   createNoteToolRuntime,
   type NoteToolPort,
   type NoteToolTurnContext,
@@ -27,9 +28,47 @@ function makePort(overrides: Partial<NoteToolPort> = {}): NoteToolPort {
     })),
     appendDraft: vi.fn(),
     replaceDraft: vi.fn(),
+    searchNotes: vi.fn(async () => []),
+    readNote: vi.fn(async () => ({
+      noteId: "note-1",
+      title: "笔记",
+      folderId: "folder-work",
+      content: "正文",
+    })),
+    listFolders: vi.fn(async () => []),
+    listTags: vi.fn(async () => []),
+    moveNote: vi.fn(async () => ({
+      noteId: "note-1",
+      title: "笔记",
+      folderId: "folder-work",
+      folderName: "工作",
+    })),
+    addTags: vi.fn(async () => ({
+      noteId: "note-1",
+      title: "笔记",
+      tagIds: [],
+      tagNames: [],
+    })),
+    removeTags: vi.fn(async () => ({
+      noteId: "note-1",
+      title: "笔记",
+      tagIds: [],
+      tagNames: [],
+    })),
+    createTag: vi.fn(async (name: string) => ({
+      tagId: "tag-1",
+      name,
+    })),
+    openNote: vi.fn(async () => ({
+      noteId: "note-1",
+      folderId: "folder-work",
+      title: "笔记",
+    })),
     ...overrides,
   };
 }
+
+const NOTE_ID = "11111111-1111-4111-8111-111111111111";
 
 describe("createNoteToolRuntime", () => {
   it("executes draft tools against the note captured for the turn", async () => {
@@ -202,5 +241,133 @@ describe("createNoteToolRuntime", () => {
         port,
       ),
     ).rejects.toThrow("工具参数无效。");
+  });
+
+  it("searches notes with the requested limit", async () => {
+    const searchNotes = vi.fn(async () => [
+      {
+        noteId: "note-1",
+        title: "笔记",
+        folderId: "folder-work",
+        folderName: "工作",
+        updatedAt: "2026-12-15T08:00:00.000Z",
+      },
+    ]);
+    const port = makePort({ searchNotes });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-search",
+        toolName: "search_notes",
+        input: { query: "笔记", limit: 3 },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(searchNotes).toHaveBeenCalledWith("笔记", 3);
+    expect(result).toMatchObject({ notes: [{ noteId: "note-1" }] });
+  });
+
+  it("truncates long note reads and reports the real character count", async () => {
+    const content = "x".repeat(MAX_READ_NOTE_CHARS + 5);
+    const port = makePort({
+      readNote: vi.fn(async () => ({
+        noteId: NOTE_ID,
+        title: "长笔记",
+        folderId: "folder-work",
+        content,
+      })),
+    });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-read",
+        toolName: "read_note",
+        input: { noteId: NOTE_ID },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(result).toMatchObject({
+      noteId: NOTE_ID,
+      chars: content.length,
+      truncated: true,
+    });
+    expect((result as { content: string }).content).toHaveLength(
+      MAX_READ_NOTE_CHARS,
+    );
+  });
+
+  it("dispatches workspace tools to their real ports", async () => {
+    const moveNote = vi.fn(async () => ({
+      noteId: NOTE_ID,
+      title: "笔记",
+      folderId: "folder-work",
+      folderName: "工作",
+    }));
+    const addTags = vi.fn(async () => ({
+      noteId: NOTE_ID,
+      title: "笔记",
+      tagIds: ["tag-1"],
+      tagNames: ["重要"],
+    }));
+    const createTag = vi.fn(async (name: string) => ({
+      tagId: "tag-1",
+      name,
+    }));
+    const openNote = vi.fn(async () => ({
+      noteId: NOTE_ID,
+      folderId: "folder-work",
+      title: "笔记",
+    }));
+    const port = makePort({ moveNote, addTags, createTag, openNote });
+    const runtime = createNoteToolRuntime();
+    const context = makeContext();
+
+    await runtime.run(
+      {
+        toolCallId: "call-move",
+        toolName: "move_note",
+        input: { noteId: NOTE_ID, folder: "工作" },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-tags",
+        toolName: "add_tags",
+        input: { noteId: NOTE_ID, tags: ["重要"] },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-create-tag",
+        toolName: "create_tag",
+        input: { name: "闲聊" },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-open",
+        toolName: "open_note",
+        input: { noteId: NOTE_ID },
+      },
+      context,
+      port,
+    );
+
+    expect(moveNote).toHaveBeenCalledWith(NOTE_ID, "工作");
+    expect(addTags).toHaveBeenCalledWith(NOTE_ID, ["重要"]);
+    expect(createTag).toHaveBeenCalledWith("闲聊");
+    expect(openNote).toHaveBeenCalledWith(NOTE_ID);
   });
 });

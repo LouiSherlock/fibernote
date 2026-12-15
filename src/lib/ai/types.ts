@@ -57,4 +57,6 @@ export interface AiModelsResponse {
 export interface NoteEditorActions {
   appendContent: (content: string) => boolean;
   replaceContent: (content: string) => boolean;
+  /** Sync tags already persisted by an AI tool into the open draft. */
+  applyTagIds: (tagIds: string[]) => void;
 }

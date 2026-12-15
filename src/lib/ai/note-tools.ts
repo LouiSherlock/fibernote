@@ -20,6 +20,35 @@ export const appendNoteInputSchema = z.object({
 
 export const replaceNoteInputSchema = appendNoteInputSchema;
 
+export const searchNotesInputSchema = z.object({
+  query: z.string().trim().min(1).max(200),
+  limit: z.number().int().min(1).max(20).optional(),
+});
+
+export const readNoteInputSchema = z.object({
+  noteId: z.string().uuid(),
+});
+
+export const emptyNoteToolInputSchema = z.object({});
+
+export const moveNoteInputSchema = z.object({
+  noteId: z.string().uuid(),
+  folder: z.string().trim().min(1).max(100),
+});
+
+export const updateNoteTagsInputSchema = z.object({
+  noteId: z.string().uuid(),
+  tags: z.array(z.string().trim().min(1).max(100)).min(1).max(10),
+});
+
+export const createTagInputSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+});
+
+export const openNoteInputSchema = z.object({
+  noteId: z.string().uuid(),
+});
+
 export const createNoteOutputSchema = z.object({
   noteId: z.string(),
   folderId: z.string(),
@@ -31,16 +60,96 @@ export const draftNoteOutputSchema = z.object({
   saved: z.literal(false),
 });
 
+export const searchNotesOutputSchema = z.object({
+  notes: z.array(
+    z.object({
+      noteId: z.string(),
+      title: z.string(),
+      folderId: z.string(),
+      folderName: z.string(),
+      updatedAt: z.string(),
+      preview: z.string().optional(),
+    }),
+  ),
+});
+
+export const readNoteOutputSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  folderId: z.string(),
+  content: z.string(),
+  chars: z.number(),
+  truncated: z.boolean(),
+});
+
+export const folderListOutputSchema = z.object({
+  folders: z.array(
+    z.object({
+      folderId: z.string(),
+      name: z.string(),
+      isDefault: z.boolean(),
+    }),
+  ),
+});
+
+export const tagListOutputSchema = z.object({
+  tags: z.array(
+    z.object({
+      tagId: z.string(),
+      name: z.string(),
+    }),
+  ),
+});
+
+export const moveNoteOutputSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  folderId: z.string(),
+  folderName: z.string(),
+});
+
+export const updateNoteTagsOutputSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  tagIds: z.array(z.string()),
+  tagNames: z.array(z.string()),
+});
+
+export const createTagOutputSchema = z.object({
+  tagId: z.string(),
+  name: z.string(),
+});
+
+export const openNoteOutputSchema = createNoteOutputSchema;
+
 export const noteToolInputSchemas = {
   create_note: createNoteInputSchema,
   append_to_current_note: appendNoteInputSchema,
   replace_current_note: replaceNoteInputSchema,
+  search_notes: searchNotesInputSchema,
+  read_note: readNoteInputSchema,
+  list_folders: emptyNoteToolInputSchema,
+  list_tags: emptyNoteToolInputSchema,
+  move_note: moveNoteInputSchema,
+  add_tags: updateNoteTagsInputSchema,
+  remove_tags: updateNoteTagsInputSchema,
+  create_tag: createTagInputSchema,
+  open_note: openNoteInputSchema,
 } as const;
 
 export const NOTE_TOOL_NAMES = [
   "create_note",
   "append_to_current_note",
   "replace_current_note",
+  "search_notes",
+  "read_note",
+  "list_folders",
+  "list_tags",
+  "move_note",
+  "add_tags",
+  "remove_tags",
+  "create_tag",
+  "open_note",
 ] as const;
 
 export type NoteToolName = (typeof NOTE_TOOL_NAMES)[number];
@@ -74,6 +183,60 @@ export const noteToolDefinitions = {
     inputSchema: replaceNoteInputSchema,
     outputSchema: draftNoteOutputSchema,
   }),
+  search_notes: tool({
+    description:
+      "按关键词搜索当前用户的笔记，返回可用的 noteId、标题和所在文件夹。当用户提到的笔记不在上下文里，或需要查找相关笔记时调用；不要编造 noteId。",
+    inputSchema: searchNotesInputSchema,
+    outputSchema: searchNotesOutputSchema,
+  }),
+  read_note: tool({
+    description:
+      "读取指定 noteId 的笔记标题和正文。通常在 search_notes 找到目标后调用；内容过长会截断。不要用它读取未通过搜索或用户明确给出的笔记。",
+    inputSchema: readNoteInputSchema,
+    outputSchema: readNoteOutputSchema,
+  }),
+  list_folders: tool({
+    description:
+      "列出当前工作区的文件夹及文件夹 id。需要了解可用文件夹，或把笔记移动到某个文件夹时调用。",
+    inputSchema: emptyNoteToolInputSchema,
+    outputSchema: folderListOutputSchema,
+  }),
+  list_tags: tool({
+    description:
+      "列出当前工作区的标签及标签 id。需要了解可用标签，或给笔记添加/移除标签时调用。",
+    inputSchema: emptyNoteToolInputSchema,
+    outputSchema: tagListOutputSchema,
+  }),
+  move_note: tool({
+    description:
+      "把一篇笔记移动到指定文件夹。folder 使用文件夹名称或 list_folders 返回的 id；只有笔记所有者可以移动。",
+    inputSchema: moveNoteInputSchema,
+    outputSchema: moveNoteOutputSchema,
+  }),
+  add_tags: tool({
+    description:
+      "给指定笔记添加标签。tags 传入已有标签名称或 list_tags 返回的 id；只有笔记所有者可以修改标签。",
+    inputSchema: updateNoteTagsInputSchema,
+    outputSchema: updateNoteTagsOutputSchema,
+  }),
+  remove_tags: tool({
+    description:
+      "从指定笔记移除标签。tags 传入已有标签名称或 list_tags 返回的 id；只有笔记所有者可以修改标签。",
+    inputSchema: updateNoteTagsInputSchema,
+    outputSchema: updateNoteTagsOutputSchema,
+  }),
+  create_tag: tool({
+    description:
+      "创建标签。用户要求添加的标签尚不存在时，先调用 create_tag，再用 add_tags 添加到笔记。标签名在账号内大小写不敏感唯一。",
+    inputSchema: createTagInputSchema,
+    outputSchema: createTagOutputSchema,
+  }),
+  open_note: tool({
+    description:
+      "在工作区中打开指定笔记。仅在用户明确要求打开、跳转或查看某篇笔记时调用；不要在同一轮里打开后再编辑。",
+    inputSchema: openNoteInputSchema,
+    outputSchema: openNoteOutputSchema,
+  }),
 } as const;
 
 export type FibernoteTools = typeof noteToolDefinitions;
@@ -84,7 +247,15 @@ export type FibernoteUIMessage = UIMessage<
 >;
 export type NoteToolOutput =
   | z.infer<typeof createNoteOutputSchema>
-  | z.infer<typeof draftNoteOutputSchema>;
+  | z.infer<typeof draftNoteOutputSchema>
+  | z.infer<typeof searchNotesOutputSchema>
+  | z.infer<typeof readNoteOutputSchema>
+  | z.infer<typeof folderListOutputSchema>
+  | z.infer<typeof tagListOutputSchema>
+  | z.infer<typeof moveNoteOutputSchema>
+  | z.infer<typeof updateNoteTagsOutputSchema>
+  | z.infer<typeof createTagOutputSchema>
+  | z.infer<typeof openNoteOutputSchema>;
 
 export interface NoteToolPresentation {
   label: string;
@@ -118,6 +289,85 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
     errorFallback: "写入笔记失败",
     successLabel: () => "已替换笔记草稿（未保存）",
   },
+  search_notes: {
+    label: "搜索笔记",
+    pending: "正在搜索笔记…",
+    errorFallback: "搜索笔记失败",
+    successLabel: (output) => {
+      const count = Array.isArray(output?.notes) ? output.notes.length : 0;
+      return `找到 ${count} 篇笔记`;
+    },
+  },
+  read_note: {
+    label: "读取笔记",
+    pending: "正在读取笔记…",
+    errorFallback: "读取笔记失败",
+    successLabel: (output) =>
+      typeof output?.title === "string" ? `已读取《${output.title}》` : "已读取笔记",
+  },
+  list_folders: {
+    label: "列出文件夹",
+    pending: "正在读取文件夹…",
+    errorFallback: "读取文件夹失败",
+    successLabel: (output) => {
+      const count = Array.isArray(output?.folders) ? output.folders.length : 0;
+      return `共 ${count} 个文件夹`;
+    },
+  },
+  list_tags: {
+    label: "列出标签",
+    pending: "正在读取标签…",
+    errorFallback: "读取标签失败",
+    successLabel: (output) => {
+      const count = Array.isArray(output?.tags) ? output.tags.length : 0;
+      return `共 ${count} 个标签`;
+    },
+  },
+  move_note: {
+    label: "移动笔记",
+    pending: "正在移动笔记…",
+    errorFallback: "移动笔记失败",
+    successLabel: (output) =>
+      typeof output?.folderName === "string"
+        ? `已移动到《${output.folderName}》`
+        : "已移动笔记",
+  },
+  add_tags: {
+    label: "添加标签",
+    pending: "正在添加标签…",
+    errorFallback: "添加标签失败",
+    successLabel: (output) => {
+      const names = Array.isArray(output?.tagNames) ? output.tagNames : [];
+      return names.length > 0
+        ? `已添加标签：${names.join("、")}`
+        : "已添加标签";
+    },
+  },
+  remove_tags: {
+    label: "移除标签",
+    pending: "正在移除标签…",
+    errorFallback: "移除标签失败",
+    successLabel: (output) => {
+      const names = Array.isArray(output?.tagNames) ? output.tagNames : [];
+      return names.length > 0
+        ? `已移除标签：${names.join("、")}`
+        : "已移除标签";
+    },
+  },
+  create_tag: {
+    label: "新建标签",
+    pending: "正在创建标签…",
+    errorFallback: "创建标签失败",
+    successLabel: (output) =>
+      typeof output?.name === "string" ? `已创建标签「${output.name}」` : "已创建标签",
+  },
+  open_note: {
+    label: "打开笔记",
+    pending: "正在打开笔记…",
+    errorFallback: "打开笔记失败",
+    successLabel: (output) =>
+      typeof output?.title === "string" ? `已打开《${output.title}》` : "已打开笔记",
+  },
 };
 
 /**
@@ -129,6 +379,15 @@ export function createNoteTools(options: {
 }): ToolSet {
   const tools: ToolSet = {
     create_note: noteToolDefinitions.create_note,
+    search_notes: noteToolDefinitions.search_notes,
+    read_note: noteToolDefinitions.read_note,
+    list_folders: noteToolDefinitions.list_folders,
+    list_tags: noteToolDefinitions.list_tags,
+    move_note: noteToolDefinitions.move_note,
+    add_tags: noteToolDefinitions.add_tags,
+    remove_tags: noteToolDefinitions.remove_tags,
+    create_tag: noteToolDefinitions.create_tag,
+    open_note: noteToolDefinitions.open_note,
   };
   if (options.canEditCurrentNote) {
     tools.append_to_current_note =

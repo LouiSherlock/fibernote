@@ -401,6 +401,12 @@ export function NoteEditor({
     return true;
   }
 
+  function applyTagIds(tagIds: string[]) {
+    if (!canEdit) return;
+    updateDraft({ tagIds });
+    setSaved((previous) => (previous ? { ...previous, tagIds } : previous));
+  }
+
   const save = useCallback(async () => {
     if (saveMutation.isPending) return;
     if (!draft || !saved || !canEdit || sameDraft(draft, saved)) {
@@ -439,6 +445,7 @@ export function NoteEditor({
     editorActionsRef.current = {
       appendContent,
       replaceContent,
+      applyTagIds,
     };
     return () => {
       editorActionsRef.current = null;

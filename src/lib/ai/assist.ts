@@ -65,8 +65,9 @@ export async function streamAssistantReply(input: {
   folders?: { name: string; isDefault: boolean }[];
   activeFolder?: { name: string; isDefault: boolean } | null;
   canEditCurrentNote?: boolean;
+  noteId?: string;
 }) {
-  const noteContext = buildNoteContext(input.note);
+  const noteContext = buildNoteContext(input.note, input.noteId);
   const folderContext = buildFolderContext(input.folders ?? []);
   const activeFolderContext = buildActiveFolderContext(input.activeFolder);
   const attachmentContext = buildAttachmentContext(input.attachments);

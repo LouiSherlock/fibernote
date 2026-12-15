@@ -41,6 +41,7 @@ export async function moveNoteToFolder(noteId: string, folderId: string) {
     body: { folderId },
   });
   patchNote(note);
+  return note;
 }
 
 export async function moveNotesToFolder(ids: string[], folderId: string) {

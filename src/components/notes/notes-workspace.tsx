@@ -46,8 +46,10 @@ import {
   exportNoteAsDocx,
   exportNoteAsMarkdown,
 } from "@/lib/export-note";
+import { moveNoteToFolder } from "@/lib/folder-store";
 import { logout } from "@/lib/logout";
 import { deleteNote, parseImportFile, saveNote } from "@/lib/note-store";
+import { createTag as createWorkspaceTag } from "@/lib/tag-store";
 import { useUi } from "@/lib/ui-store";
 import {
   fetchNote,
@@ -128,6 +130,8 @@ export function NotesWorkspace({
   const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
   const aiNoteRef = useRef<AiNoteContext | null>(null);
   const aiEditorActionsRef = useRef<NoteEditorActions | null>(null);
+  const aiPreserveSessionRef = useRef(false);
+  const aiCreatedTagsRef = useRef<Map<string, Tag>>(new Map());
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
@@ -932,6 +936,7 @@ export function NotesWorkspace({
   }
 
   function closeAiPanel() {
+    aiPreserveSessionRef.current = false;
     setIsAiOpen(false);
     setIsSideNavCollapsed(false);
   }
@@ -943,6 +948,74 @@ export function NotesWorkspace({
     }
     setIsSideNavCollapsed(true);
     setIsAiOpen(true);
+  }
+
+  function resolveToolFolder(value: string) {
+    const normalized = value.trim().toLowerCase();
+    const folder = folders.find(
+      (item) =>
+        item.id === value ||
+        item.name.trim().toLowerCase() === normalized,
+    );
+    if (!folder) throw new Error(`未找到文件夹“${value}”。`);
+    return folder;
+  }
+
+  function resolveToolTags(values: string[]) {
+    const available = [
+      ...tags,
+      ...Array.from(aiCreatedTagsRef.current.values()),
+    ];
+    const resolved = values.map((value) => {
+      const normalized = value.trim().toLowerCase();
+      const tag = available.find(
+        (item) =>
+          item.id === value ||
+          item.name.trim().toLowerCase() === normalized,
+      );
+      if (!tag) {
+        throw new Error(
+          `未找到标签“${value}”。请先调用 create_tag 创建标签。`,
+        );
+      }
+      return tag;
+    });
+    return Array.from(new Map(resolved.map((tag) => [tag.id, tag])).values());
+  }
+
+  async function updateNoteTags(
+    noteId: string,
+    values: string[],
+    mode: "add" | "remove",
+  ) {
+    const selectedTags = resolveToolTags(values);
+    const note = await fetchNote(noteId);
+    const selectedIds = new Set(selectedTags.map((tag) => tag.id));
+    const nextTagIds =
+      mode === "add"
+        ? Array.from(new Set([...note.tagIds, ...selectedIds]))
+        : note.tagIds.filter((tagId) => !selectedIds.has(tagId));
+    const saved = await saveNote({ id: noteId, tagIds: nextTagIds });
+    const applied = selectedTags.every((tag) =>
+      mode === "add"
+        ? saved.tagIds.includes(tag.id)
+        : !saved.tagIds.includes(tag.id),
+    );
+    if (!applied) {
+      throw new Error("只有笔记所有者可以修改标签。");
+    }
+    patchNote(saved);
+    if (noteId === selectedId) {
+      aiEditorActionsRef.current?.applyTagIds(saved.tagIds);
+    }
+    return {
+      noteId: saved.id,
+      title: saved.title,
+      tagIds: saved.tagIds,
+      tagNames: saved.tagIds
+        .map((tagId) => tags.find((tag) => tag.id === tagId)?.name)
+        .filter((name): name is string => Boolean(name)),
+    };
   }
 
   const aiNoteToolPort: NoteToolPort = {
@@ -989,18 +1062,115 @@ export function NotesWorkspace({
         throw new Error("当前笔记不可编辑，无法写入。");
       }
     },
+    async searchNotes(query, limit) {
+      const results = await apiRequest<Note[]>(
+        `/api/notes/search?q=${encodeURIComponent(query)}`,
+      );
+      return results.slice(0, limit).map((note) => ({
+        noteId: note.id,
+        title: note.title.trim() || "无标题笔记",
+        folderId: note.folderId,
+        folderName:
+          folders.find((folder) => folder.id === note.folderId)?.name ??
+          "未知文件夹",
+        updatedAt: note.updatedAt,
+        ...(note.preview?.trim() ? { preview: note.preview } : {}),
+      }));
+    },
+    async readNote(noteId) {
+      const live = aiNoteRef.current;
+      if (live?.id === noteId) {
+        return {
+          noteId: live.id,
+          title: live.title.trim() || "无标题笔记",
+          folderId: live.folderId ?? "",
+          content: live.content,
+        };
+      }
+      const note = await fetchNote(noteId);
+      return {
+        noteId: note.id,
+        title: note.title.trim() || "无标题笔记",
+        folderId: note.folderId,
+        content: note.content,
+      };
+    },
+    async listFolders() {
+      return folders.map((folder) => ({
+        folderId: folder.id,
+        name: folder.name,
+        isDefault: folder.isDefault,
+      }));
+    },
+    async listTags() {
+      return tags.map((tag) => ({ tagId: tag.id, name: tag.name }));
+    },
+    async moveNote(noteId, folderValue) {
+      const targetFolder = resolveToolFolder(folderValue);
+      const note = await moveNoteToFolder(noteId, targetFolder.id);
+      if (note.folderId !== targetFolder.id) {
+        throw new Error("只有笔记所有者可以移动笔记。");
+      }
+      if (noteId === selectedId) {
+        // Keep the open note selected while its folder list switches, then
+        // follow it to the target folder instead of falling back to the list.
+        pendingSelection.current = noteId;
+        selectFolder(note.folderId);
+        navigateTo(folderPath(note.folderId, note.id));
+      }
+      return {
+        noteId: note.id,
+        title: note.title,
+        folderId: note.folderId,
+        folderName: targetFolder.name,
+      };
+    },
+    addTags(noteId, values) {
+      return updateNoteTags(noteId, values, "add");
+    },
+    removeTags(noteId, values) {
+      return updateNoteTags(noteId, values, "remove");
+    },
+    async createTag(name) {
+      const normalized = name.trim();
+      const existing = [
+        ...tags,
+        ...Array.from(aiCreatedTagsRef.current.values()),
+      ].find(
+        (tag) => tag.name.trim().toLowerCase() === normalized.toLowerCase(),
+      );
+      if (existing) {
+        aiCreatedTagsRef.current.set(existing.id, existing);
+        return { tagId: existing.id, name: existing.name };
+      }
+      const tagId = await createWorkspaceTag(normalized);
+      const tag = { id: tagId, name: normalized };
+      aiCreatedTagsRef.current.set(tagId, tag);
+      return { tagId, name: normalized };
+    },
+    async openNote(noteId) {
+      const note = await fetchNote(noteId);
+      if (note.deletedAt) throw new Error("笔记在回收站中，无法打开。");
+      openNoteInWorkspace(note.id, note.folderId);
+      return {
+        noteId: note.id,
+        folderId: note.folderId,
+        title: note.title.trim() || "无标题笔记",
+      };
+    },
   };
 
-  function openAiCreatedNote(noteId: string, folderId?: string) {
-    // Opening the created note retracts the AI sidebar so the note gets the space.
-    setIsAiOpen(false);
-    select(noteId);
-    if (folderId) {
-      selectFolder(folderId);
-      navigateTo(folderPath(folderId, noteId));
-      return;
+  function openNoteInWorkspace(noteId: string, folderId?: string) {
+    const targetFolderId = folderId ?? activeFolderId;
+    if (!targetFolderId) return;
+    if (noteId !== selectedId) {
+      // Keep the AI conversation and let the note list settle on the target.
+      aiPreserveSessionRef.current = true;
+      pendingSelection.current = noteId;
     }
-    if (activeFolderId) navigateTo(folderPath(activeFolderId, noteId));
+    select(noteId);
+    selectFolder(targetFolderId);
+    navigateTo(folderPath(targetFolderId, noteId));
   }
 
   function signOutNow() {
@@ -1275,8 +1445,9 @@ export function NotesWorkspace({
                   }
                   getNoteContext={() => aiNoteRef.current}
                   onBusyChange={setIsAiGenerating}
-                  onOpenNote={openAiCreatedNote}
+                  onOpenNote={openNoteInWorkspace}
                   noteToolPort={aiNoteToolPort}
+                  preserveSessionRef={aiPreserveSessionRef}
                   isNarrow={false}
                 />
               ) : undefined
@@ -1298,8 +1469,9 @@ export function NotesWorkspace({
           }
           getNoteContext={() => aiNoteRef.current}
           onBusyChange={setIsAiGenerating}
-          onOpenNote={openAiCreatedNote}
+          onOpenNote={openNoteInWorkspace}
           noteToolPort={aiNoteToolPort}
+          preserveSessionRef={aiPreserveSessionRef}
           isNarrow
         />
       ) : null}
