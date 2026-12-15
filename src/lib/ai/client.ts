@@ -144,7 +144,10 @@ export function streamChatCompletion(
       model: aiProvider.chatModel(model),
       ...(system ? { system } : {}),
       messages: chatMessages,
-      maxRetries: 0,
+      // The provider occasionally drops an idle upstream connection before the
+      // first chunk. The SDK only retries attempts without output, so this is
+      // safe even with client-side tool calls.
+      maxRetries: 1,
       timeout: options.timeoutMs ?? 60_000,
       ...(options.signal ? { abortSignal: options.signal } : {}),
       ...(options.tools ? { tools: options.tools } : {}),

@@ -52,13 +52,13 @@
 - 入口：顶栏 `AI 助手` 按钮。打开时左侧导航折叠为图标栏，AI 面板作为 `Layout end` 出现在顶栏下方；移动端使用 BottomSheet。
 - UI 位于 `src/components/notes/ai-assistant-panel.tsx`，使用 Astryx Chat 组件（`ChatLayout` / `ChatComposer` / `ChatMessage`）。笔记上下文由 `NoteEditor` 写入 `aiNoteRef` 的实时草稿，包含未保存内容。
 - 服务端逻辑在 `src/lib/ai/`：`/api/ai/models` 返回模型白名单，`/api/ai/chat` 返回流式回复。请求必须 `requireUser`，按 `noteId` 校验读取权限，并按用户限流。
-- AI 工具只准备内容，不直接写数据库：追加/替换应用到编辑器草稿，由用户手动保存；新建笔记通过现有 `/api/notes` 在客户端创建。生成期间锁定编辑器，完成后解锁。
+- AI 工具由客户端运行时真正执行：`create_note` 通过现有 `/api/notes` 立即创建并刷新缓存；`append_to_current_note` / `replace_current_note` 只写入编辑器草稿，由用户手动保存。服务端只负责工具定义与权限收敛（只读笔记不暴露写工具），不执行工具。生成与工具执行期间锁定编辑器，完成后解锁。
 - 输入框底部的「询问 / 编辑」选择器决定模式：`ask` 不向模型提供任何笔记工具、服务端也不查询文件夹，回答不会改动笔记；`edit` 沿用上述工具逻辑。模式随请求体 `mode` 发送，默认 `edit`，选择保存在 localStorage。
 - 当前笔记默认不进入上下文，需手动点「附加当前笔记」。点击工具结果的「打开」只跳转笔记、保留当前对话（并解除已附加笔记）；手动切换笔记才会重置对话与附件上下文。
 - 附件走 `/api/ai/attachments`（`mammoth` → HTML → `turndown` + GFM → Markdown，仅服务端执行）：支持 `.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB、最多 4 个、每份截取 30000 字符；Word 内的图片会被丢弃，不做 OCR 或占位。转换结果随消息以 `attachments` 发送，作为系统上下文（明确标注为参考资料）。发送后附件从输入区移除并显示为该条用户消息的引用卡片，但仍保留在本次对话上下文中供后续追问；切换笔记或「新对话」时清空。
 - 图片附件走 `/api/ai/images`（服务端上传到 Neon Object Storage 的 `fibernote-uploads`，**private**），只返回 1 小时签名 URL；客户端用 AI SDK 原生的 `sendMessage({ files: FileUIPart[] })` 发送，服务端只丢弃不属于当前用户的图片引用，**不重新签名**——历史图片超过 1 小时后自然失效。支持 PNG / JPEG / WebP、单张 ≤ 10MB、最多 4 张；`PROVIDER_VISION_MODELS` 可限定视觉模型。S3 桶名只允许小写字母/数字/连字符，因此实际桶名是 `fibernote-uploads` 而不是 `fibernote_uploads`。私有桶没有公开 URL，所有读取都依赖 1 小时签名链接（对象本身不会自动删除）。本机直连 Storage 被网络拦截时设置 `NEON_STORAGE_PROXY`。
 - Provider Key 只在服务端：`PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；可选 `PROVIDER_MODEL`、`PROVIDER_MODELS`、`PROVIDER_SESSION`。客户端传来的模型必须经过服务端白名单校验。
-- 工具调用展示使用 Astryx `ChatToolCalls`；笔记工具会先生成完整正文再执行，长内容可能等待较久。客户端显示等待时长，60 秒未完成会停止生成并给出超时反馈，工具错误优先显示服务端 `errorText`。
+- 工具调用展示使用 Astryx `ChatToolCalls`；定义在 `src/lib/ai/note-tools.ts`，浏览器执行器在 `src/lib/ai/note-tool-runtime.ts`（串行执行、按 `toolCallId` 与内容签名去重），通过 `onToolCall` + `addToolOutput` 回报真实结果并自动续写。笔记工具会先生成完整正文再执行，长内容可能等待较久。客户端显示等待时长，60 秒未完成会停止生成并给出超时反馈，工具错误优先显示 `errorText`。
 
 ## UI 与 Astryx
 

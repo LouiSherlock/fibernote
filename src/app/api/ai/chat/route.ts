@@ -1,4 +1,4 @@
-import { isTextUIPart, validateUIMessages } from "ai";
+import { validateUIMessages } from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { asAiError } from "@/lib/ai/client";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
@@ -74,21 +74,11 @@ export async function POST(request: Request) {
     const activeFolder = activeFolderId
       ? (folders.find((folder) => folder.id === activeFolderId) ?? null)
       : null;
-    const lastUserMessage = [...messages]
-      .reverse()
-      .find((message) => message.role === "user");
-    const userText =
-      lastUserMessage?.parts
-        .filter(isTextUIPart)
-        .map((part) => part.text)
-        .join("\n") ?? "";
+    const canEditCurrentNote = Boolean(
+      noteAccess && noteAccess.role !== "viewer",
+    );
     const tools = isEditMode
-      ? createNoteTools({
-          access: noteAccess,
-          folders,
-          activeFolderId,
-          userText,
-        })
+      ? createNoteTools({ canEditCurrentNote })
       : undefined;
 
     const result = await streamAssistantReply({
@@ -101,6 +91,7 @@ export async function POST(request: Request) {
       tools,
       folders,
       activeFolder,
+      canEditCurrentNote,
     });
 
     return result.toUIMessageStreamResponse({

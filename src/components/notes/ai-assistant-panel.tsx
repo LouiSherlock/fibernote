@@ -5,7 +5,7 @@ import { useChat } from "@ai-sdk/react";
 import {
   DefaultChatTransport,
   isTextUIPart,
-  type UIMessage,
+  lastAssistantMessageIsCompleteWithToolCalls,
 } from "ai";
 import { useQuery } from "@tanstack/react-query";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
@@ -60,6 +60,17 @@ import {
   MAX_IMAGES,
   detectImageMediaType,
 } from "@/lib/ai/image-utils";
+import {
+  isNoteToolName,
+  noteToolPresentation,
+  type FibernoteUIMessage,
+  type NoteToolName,
+} from "@/lib/ai/note-tools";
+import {
+  createNoteToolRuntime,
+  type NoteToolPort,
+  type NoteToolTurnContext,
+} from "@/lib/ai/note-tool-runtime";
 import type {
   AiAttachment,
   AiAttachmentResponse,
@@ -67,8 +78,6 @@ import type {
   AiImageUploadResponse,
   AiMode,
   AiModelsResponse,
-  AiNoteAction,
-  AiNoteActionResult,
   AiNoteContext,
 } from "@/lib/ai/types";
 
@@ -91,9 +100,7 @@ interface AiAssistantPanelProps {
   getNoteContext: () => AiNoteContext | null;
   onBusyChange?: (busy: boolean) => void;
   onOpenNote?: (noteId: string, folderId?: string) => void;
-  onApplyAction?: (
-    action: AiNoteAction,
-  ) => Promise<AiNoteActionResult | void>;
+  noteToolPort: NoteToolPort;
 }
 
 interface AiAssistantContentProps {
@@ -104,9 +111,16 @@ interface AiAssistantContentProps {
   getNoteContext: () => AiNoteContext | null;
   onBusyChange?: (busy: boolean) => void;
   onOpenNote?: (noteId: string, folderId?: string) => void;
-  onApplyAction?: (
-    action: AiNoteAction,
-  ) => Promise<AiNoteActionResult | void>;
+  noteToolPort: NoteToolPort;
+}
+
+interface TurnRequestBody {
+  noteId?: string;
+  folderId?: string;
+  note?: { title: string; content: string };
+  attachments?: { name: string; content: string }[];
+  model?: string;
+  mode: AiMode;
 }
 
 async function aiFetch(input: RequestInfo | URL, init?: RequestInit) {
@@ -216,16 +230,24 @@ function omitKey<T>(record: Record<string, T>, key: string) {
  * Keeps the composer's normal canSend behavior but also blocks send while an
  * attachment upload is still running. The stop state stays clickable.
  */
-function UploadAwareSendButton({ isUploading }: { isUploading: boolean }) {
+function UploadAwareSendButton({
+  isUploading,
+  isBusy,
+}: {
+  isUploading: boolean;
+  isBusy: boolean;
+}) {
   const context = useChatComposerContext();
   return (
     <ChatSendButton
-      isDisabled={isUploading || !(context?.canSend ?? false)}
+      isDisabled={
+        isUploading || isBusy || !(context?.canSend ?? false)
+      }
     />
   );
 }
 
-function messageText(message: UIMessage) {
+function messageText(message: FibernoteUIMessage) {
   return message.parts
     .filter(isTextUIPart)
     .map((part) => part.text)
@@ -240,15 +262,6 @@ interface ToolPartLike {
   errorText?: string;
   toolName?: string;
   toolCallId?: string;
-}
-
-interface NoteToolResult {
-  ok?: boolean;
-  action?: "append" | "replace" | "create";
-  noteId?: string;
-  folderId?: string;
-  title?: string;
-  error?: string;
 }
 
 interface ToolTiming {
@@ -266,18 +279,6 @@ interface ToolStatusRow {
   isPending?: boolean;
   durationMs?: number;
 }
-
-const TOOL_DISPLAY_NAMES: Record<string, string> = {
-  append_to_current_note: "追加到当前笔记",
-  replace_current_note: "替换当前笔记",
-  create_note: "新建笔记",
-};
-
-const NOTE_TOOL_NAMES = new Set([
-  "append_to_current_note",
-  "replace_current_note",
-  "create_note",
-]);
 
 // The chat route has a 60 second budget. A tool call that never leaves its
 // input/tool state would otherwise spin forever with no feedback.
@@ -297,8 +298,7 @@ function formatToolDuration(durationMs: number) {
 }
 
 function toolStatuses(
-  message: UIMessage,
-  applied: Record<string, AiNoteActionResult>,
+  message: FibernoteUIMessage,
   timings: Map<string, ToolTiming>,
   now: number,
 ): ToolStatusRow[] {
@@ -316,12 +316,15 @@ function toolStatuses(
       timing?.end != null ? Math.max(0, timing.end - timing.start) : undefined;
     const isTimedOut =
       timing?.end == null && elapsedMs >= TOOL_CALL_TIMEOUT_MS;
+    const presentation = isNoteToolName(name)
+      ? noteToolPresentation[name]
+      : null;
     const push = (
       row: Omit<ToolStatusRow, "key" | "name" | "durationMs">,
     ) =>
       rows.push({
         key,
-        name: TOOL_DISPLAY_NAMES[name] ?? name,
+        name: presentation?.label ?? name,
         durationMs,
         ...row,
       });
@@ -330,24 +333,6 @@ function toolStatuses(
         ? `${fallback}（已等待 ${formatToolDuration(elapsedMs)}）`
         : fallback;
 
-    // Only the note tools are wired up, but any tool part still deserves a row
-    // so the call list never silently drops activity.
-    if (!NOTE_TOOL_NAMES.has(name)) {
-      if (isTimedOut) {
-        push({ label: "工具调用超时，请重试", isError: true });
-      } else if (part.state === "output-error") {
-        push({
-          label: part.errorText || "调用失败",
-          isError: true,
-        });
-      } else if (part.state === "output-available") {
-        push({ label: "已完成" });
-      } else {
-        push({ label: pendingLabel("调用中…"), isPending: true });
-      }
-      return;
-    }
-
     if (isTimedOut) {
       push({ label: "工具调用超时，请重试", isError: true });
       return;
@@ -355,77 +340,42 @@ function toolStatuses(
 
     if (part.state === "output-error") {
       push({
-        label:
-          part.errorText ||
-          (name === "create_note" ? "新建笔记失败" : "写入笔记失败"),
+        label: part.errorText || presentation?.errorFallback || "调用失败",
         isError: true,
       });
       return;
     }
 
     if (part.state !== "output-available") {
-      const pendingFallback =
-        name === "create_note"
-          ? "正在生成新笔记内容…"
-          : name === "replace_current_note"
-            ? "正在生成替换内容…"
-            : "正在生成追加内容…";
-      push({ label: pendingLabel(pendingFallback), isPending: true });
+      push({
+        label: pendingLabel(presentation?.pending ?? "调用中…"),
+        isPending: true,
+      });
+      return;
+    }
+
+    if (!presentation) {
+      push({ label: "已完成" });
       return;
     }
 
     const output =
       part.output && typeof part.output === "object"
-        ? (part.output as NoteToolResult)
+        ? (part.output as Record<string, unknown>)
         : null;
-
-    if (!output || output.ok === false) {
-      push({
-        label: output?.error ?? "写入笔记失败",
-        isError: true,
-      });
-      return;
-    }
-
-    const result = applied[key];
-    if (result?.error) {
-      push({ label: result.error, isError: true });
-      return;
-    }
-
-    if (name === "append_to_current_note") {
-      push({
-        label: result
-          ? "已写入笔记草稿（未保存）"
-          : "正在写入笔记草稿…",
-        isPending: !result,
-      });
-      return;
-    }
-    if (name === "replace_current_note") {
-      push({
-        label: result
-          ? "已替换笔记草稿（未保存）"
-          : "正在替换笔记草稿…",
-        isPending: !result,
-      });
-      return;
-    }
-
-    const title = result?.title?.trim() || output.title?.trim() || "无标题";
     push({
-      label: result ? `已创建《${title}》` : "正在创建笔记…",
-      isPending: !result,
-      noteId: result?.noteId,
-      folderId: result?.folderId,
+      label: presentation.successLabel(output),
+      noteId:
+        typeof output?.noteId === "string" ? output.noteId : undefined,
+      folderId:
+        typeof output?.folderId === "string" ? output.folderId : undefined,
     });
   });
 
   return rows;
 }
 
-/** Collect tool outputs that propose a note action and have not been applied. */
-function hasCompletedNoteToolInLastTurn(messages: UIMessage[]) {
+function hasCompletedNoteToolInLastTurn(messages: FibernoteUIMessage[]) {
   const lastUserIndex = messages
     .map((message) => message.role)
     .lastIndexOf("user");
@@ -436,74 +386,12 @@ function hasCompletedNoteToolInLastTurn(messages: UIMessage[]) {
       message.role === "assistant" &&
       message.parts.some((raw) => {
         const part = raw as unknown as ToolPartLike;
-        if (!NOTE_TOOL_NAMES.has(toolNameOf(part))) return false;
-        if (part.state !== "output-available") return false;
-        const output =
-          part.output && typeof part.output === "object"
-            ? (part.output as NoteToolResult)
-            : null;
-        return output?.ok !== false;
+        if (!isNoteToolName(toolNameOf(part))) return false;
+        return (
+          part.state === "output-available" || part.state === "output-error"
+        );
       }),
   );
-}
-
-function collectNoteActions(
-  messages: UIMessage[],
-  appliedKeys: Set<string>,
-) {
-  const actions: { key: string; action: AiNoteAction }[] = [];
-  // A retry or a second model step can repeat the same create call with a new
-  // toolCallId; apply the same note content only once per batch.
-  const createSignatures = new Set<string>();
-
-  for (const message of messages) {
-    if (message.role !== "assistant") continue;
-    message.parts.forEach((raw, index) => {
-      const part = raw as unknown as ToolPartLike;
-      const name = toolNameOf(part);
-      if (!NOTE_TOOL_NAMES.has(name) || part.state !== "output-available") {
-        return;
-      }
-      const key = part.toolCallId ?? `${message.id}-${index}`;
-      if (appliedKeys.has(key)) return;
-
-      const output =
-        part.output && typeof part.output === "object"
-          ? (part.output as NoteToolResult & {
-              content?: string;
-              folderId?: string;
-            })
-          : null;
-      if (!output || output.ok === false || !output.content) return;
-
-      if (name === "create_note") {
-        const signature = `${output.title ?? ""}\u0000${output.content}`;
-        if (createSignatures.has(signature)) return;
-        createSignatures.add(signature);
-        actions.push({
-          key,
-          action: {
-            type: "create",
-            content: output.content,
-            title: output.title?.trim() || "AI 笔记",
-            folderId: output.folderId,
-          },
-        });
-        return;
-      }
-
-      actions.push({
-        key,
-        action: {
-          type: name === "replace_current_note" ? "replace" : "append",
-          content: output.content,
-          noteId: output.noteId,
-        },
-      });
-    });
-  }
-
-  return actions;
 }
 
 function shortTitle(title: string | null | undefined) {
@@ -548,7 +436,7 @@ export function AiAssistantPanel({
   getNoteContext,
   onBusyChange,
   onOpenNote,
-  onApplyAction,
+  noteToolPort,
 }: AiAssistantPanelProps) {
   const contentProps = {
     onClose,
@@ -558,7 +446,7 @@ export function AiAssistantPanel({
     getNoteContext,
     onBusyChange,
     onOpenNote,
-    onApplyAction,
+    noteToolPort,
   };
 
   if (isNarrow) {
@@ -603,12 +491,30 @@ function AiAssistantContent({
   getNoteContext,
   onBusyChange,
   onOpenNote,
-  onApplyAction,
+  noteToolPort,
 }: AiAssistantContentProps) {
+  const toast = useToast();
+  const getNoteContextRef = useRef(getNoteContext);
+  const noteToolPortRef = useRef(noteToolPort);
+  useEffect(() => {
+    getNoteContextRef.current = getNoteContext;
+  }, [getNoteContext]);
+  useEffect(() => {
+    noteToolPortRef.current = noteToolPort;
+  }, [noteToolPort]);
+  const [runtime] = useState(() => createNoteToolRuntime());
+  const requestBodyRef = useRef<TurnRequestBody | null>(null);
+  const turnContextRef = useRef<NoteToolTurnContext | null>(null);
+
   const transport = useMemo(
-    () => new DefaultChatTransport({ api: "/api/ai/chat", fetch: aiFetch }),
+    () =>
+      new DefaultChatTransport<FibernoteUIMessage>({
+        api: "/api/ai/chat",
+        fetch: aiFetch,
+      }),
     [],
   );
+
   const {
     messages,
     sendMessage,
@@ -617,7 +523,64 @@ function AiAssistantContent({
     stop,
     error,
     clearError,
-  } = useChat({ transport });
+    addToolOutput,
+  } = useChat<FibernoteUIMessage>({
+    transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    onToolCall: ({ toolCall }) => {
+      const context = turnContextRef.current;
+      if (!context) return;
+      void runtime
+        .run(
+          {
+            toolCallId: toolCall.toolCallId,
+            toolName: toolCall.toolName,
+            input: toolCall.input,
+          },
+          context,
+          noteToolPortRef.current,
+        )
+        .then((output) => {
+          if (isNoteToolName(toolCall.toolName)) {
+            if (toolCall.toolName === "create_note") {
+              const title =
+                typeof (output as { title?: unknown }).title === "string"
+                  ? (output as { title: string }).title
+                  : "无标题";
+              toast({ body: `已创建笔记《${title}》。` });
+            } else {
+              // The automatic follow-up request reuses this body object, so
+              // refresh the attached draft before it is serialized.
+              const live = getNoteContextRef.current();
+              if (requestBodyRef.current?.note && live) {
+                requestBodyRef.current.note = {
+                  title: live.title,
+                  content: live.content,
+                };
+              }
+              toast({ body: "已写入笔记草稿，记得保存。" });
+            }
+          }
+          void addToolOutput({
+            tool: toolCall.toolName as NoteToolName,
+            toolCallId: toolCall.toolCallId,
+            output,
+          });
+        })
+        .catch((toolError) => {
+          const errorText =
+            toolError instanceof Error && toolError.message
+              ? toolError.message
+              : "工具执行失败。";
+          void addToolOutput({
+            state: "output-error",
+            tool: toolCall.toolName as NoteToolName,
+            toolCallId: toolCall.toolCallId,
+            errorText,
+          });
+        });
+    },
+  });
 
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
@@ -645,9 +608,6 @@ function AiAssistantContent({
   // composer, so the drawer only shows what the next message will add.
   const sentAttachmentsRef = useRef<AiAttachment[]>([]);
   const pendingImagesRef = useRef<AiImageAttachment[] | null>(null);
-  const [appliedResults, setAppliedResults] = useState<
-    Record<string, AiNoteActionResult>
-  >({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const previousNoteId = useRef(noteId);
   const preserveSessionRef = useRef(false);
@@ -656,11 +616,9 @@ function AiAssistantContent({
   const handledErrorRef = useRef<string | null>(null);
   const hasSubmittedRef = useRef(false);
   const hasStreamedRef = useRef(false);
-  const appliedToolKeys = useRef<Set<string>>(new Set());
-  const toolTimings = useRef<Map<string, ToolTiming>>(new Map());
+  const [toolTimings] = useState(() => new Map<string, ToolTiming>());
   const toolTimeoutStopRef = useRef(false);
   const [toolClock, setToolClock] = useState(() => Date.now());
-  const toast = useToast();
 
   useEffect(
     () => () => {
@@ -711,6 +669,7 @@ function AiAssistantContent({
       // Opening a note from a tool result keeps the conversation. Only the
       // attached-note context is dropped, because it pointed at another note.
       setIsNoteAttached(false);
+      requestBodyRef.current = null;
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
       isBusyRef.current = false;
@@ -729,16 +688,24 @@ function AiAssistantContent({
     pendingAttachmentsRef.current = null;
     sentAttachmentsRef.current = [];
     pendingImagesRef.current = null;
-    setAppliedResults({});
-    // Tool keys stay claimed for the life of the panel: clearing them while
-    // the previous messages are still in state lets the apply effect run once
-    // more and create the note a second time (reported duplicate notes).
-    toolTimings.current.clear();
+    runtime.reset();
+    requestBodyRef.current = null;
+    turnContextRef.current = null;
+    toolTimings.clear();
     hasSubmittedRef.current = false;
     hasStreamedRef.current = false;
     isBusyRef.current = false;
     onBusyChange?.(false);
-  }, [noteId, setMessages, stop, onBusyChange, images, messageImages]);
+  }, [
+    noteId,
+    runtime,
+    setMessages,
+    stop,
+    onBusyChange,
+    images,
+    messageImages,
+    toolTimings,
+  ]);
 
   // Tool calls have no duration in the UI message stream, so time them from
   // the first render that shows the call until its output lands.
@@ -750,9 +717,9 @@ function AiAssistantContent({
         if (!toolNameOf(part)) return;
 
         const key = part.toolCallId ?? `${message.id}-${index}`;
-        const timing = toolTimings.current.get(key);
+        const timing = toolTimings.get(key);
         if (!timing) {
-          toolTimings.current.set(key, { start: now });
+          toolTimings.set(key, { start: now });
           return;
         }
 
@@ -761,7 +728,7 @@ function AiAssistantContent({
         if (isDone && timing.end == null) timing.end = now;
       });
     }
-  }, [messages]);
+  }, [messages, toolTimings]);
 
   // Bind the attachment list captured at send time to the user message the
   // chat hook just appended, so its cards belong to that turn only.
@@ -818,6 +785,7 @@ function AiAssistantContent({
       );
     }),
   );
+  const isAgentBusy = isStreaming || hasPendingTool;
 
   // Keep pending tool durations moving so a long tool call never looks frozen,
   // even if the stream ended without completing the call.
@@ -835,7 +803,7 @@ function AiAssistantContent({
         return false;
       }
       const key = part.toolCallId ?? `${message.id}-${index}`;
-      const timing = toolTimings.current.get(key);
+      const timing = toolTimings.get(key);
       return Boolean(
         timing && toolClock - timing.start >= TOOL_CALL_TIMEOUT_MS,
       );
@@ -861,48 +829,8 @@ function AiAssistantContent({
     noteTitle?.trim() || noteContext?.title?.trim() || "";
   const hasNote = Boolean(noteId && (noteContext || displayNoteTitle));
 
-  const applyToolActions = useCallback(async () => {
-    // Ask mode never writes: the server withholds the tools, and this guard
-    // keeps any stale tool parts from a previous edit turn inert.
-    if (mode !== "edit") return;
-
-    const actions = collectNoteActions(messages, appliedToolKeys.current);
-
-    for (const { key, action } of actions) {
-      // Re-check at execution time: a concurrent run may have claimed it.
-      if (appliedToolKeys.current.has(key)) continue;
-      appliedToolKeys.current.add(key);
-      try {
-        if (!onApplyAction) throw new Error("无法写入当前笔记。");
-        const result = await onApplyAction(action);
-        setAppliedResults((previous) => ({
-          ...previous,
-          [key]: result ?? {},
-        }));
-
-        if (action.type === "create") {
-          toast({
-            body: `已创建笔记《${result?.title || action.title}》。`,
-          });
-        } else {
-          toast({ body: "已写入笔记草稿，记得保存。" });
-        }
-      } catch (applyError) {
-        setAppliedResults((previous) => ({
-          ...previous,
-          [key]: {
-            error:
-              applyError instanceof Error
-                ? applyError.message
-                : "写入笔记失败。",
-          },
-        }));
-      }
-    }
-  }, [messages, mode, onApplyAction, toast]);
-
   useEffect(() => {
-    if (isStreaming) {
+    if (isAgentBusy) {
       hasStreamedRef.current = true;
       if (!isBusyRef.current) {
         isBusyRef.current = true;
@@ -916,11 +844,7 @@ function AiAssistantContent({
     hasStreamedRef.current = false;
     isBusyRef.current = false;
     onBusyChange?.(false);
-  }, [isStreaming, error, onBusyChange]);
-
-  useEffect(() => {
-    void applyToolActions();
-  }, [applyToolActions]);
+  }, [isAgentBusy, error, onBusyChange]);
 
   const rollbackLastMessage = useCallback(() => {
     const lastUserIndex = messages
@@ -971,12 +895,15 @@ function AiAssistantContent({
     if (hasCompletedNoteToolInLastTurn(messages)) {
       clearError();
       toast({
-        body: "笔记内容已生成，但后续回复连接中断。",
+        body: "笔记操作已执行，但后续回复连接中断。",
         type: "error",
       });
       return;
     }
 
+    // Synchronize the failed turn back into the composer once the hook reports
+    // an error; this intentionally rolls back messages after render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     rollbackLastMessage();
   }, [
     clearError,
@@ -998,7 +925,7 @@ function AiAssistantContent({
 
   function submit(value: string) {
     const text = value.trim();
-    if (!text || isStreaming || !isConfigured) return;
+    if (!text || isAgentBusy || !isConfigured) return;
     if (images.some((image) => image.isUploading)) {
       toast({ body: "图片还在上传中，请稍候。", type: "error" });
       return;
@@ -1011,11 +938,36 @@ function AiAssistantContent({
     isBusyRef.current = true;
     onBusyChange?.(true);
 
-    const context = isNoteAttached ? getNoteContext() : null;
+    const liveContext = getNoteContext();
+    const attachedContext = isNoteAttached ? liveContext : null;
+    const targetNoteId = noteId ?? liveContext?.id ?? null;
     const requestAttachments = mergeAttachments(
       sentAttachmentsRef.current,
       attachments,
     );
+    turnContextRef.current = {
+      turnId: crypto.randomUUID(),
+      noteId: targetNoteId,
+      noteFolderId: liveContext?.folderId ?? null,
+      activeFolderId: activeFolderId ?? null,
+      userText: text,
+    };
+    const body: TurnRequestBody = {
+      noteId: targetNoteId ?? undefined,
+      folderId: activeFolderId ?? undefined,
+      note: attachedContext
+        ? { title: attachedContext.title, content: attachedContext.content }
+        : undefined,
+      attachments: requestAttachments.length
+        ? requestAttachments.map((attachment) => ({
+            name: attachment.name,
+            content: attachment.content,
+          }))
+        : undefined,
+      model: selectedModel || undefined,
+      mode,
+    };
+    requestBodyRef.current = body;
     if (attachments.length > 0) {
       pendingAttachmentsRef.current = attachments;
     }
@@ -1032,24 +984,12 @@ function AiAssistantContent({
 
     void sendMessage(
       { text, ...(files.length > 0 ? { files } : {}) },
-      {
-        body: {
-          noteId: context?.id,
-          folderId: activeFolderId ?? undefined,
-          note: context ?? undefined,
-          attachments: requestAttachments.length
-            ? requestAttachments.map((attachment) => ({
-                name: attachment.name,
-                content: attachment.content,
-              }))
-            : undefined,
-          model: selectedModel || undefined,
-          mode,
-        },
-      },
+      { body },
     ).catch(() => {
       pendingAttachmentsRef.current = null;
       pendingImagesRef.current = null;
+      requestBodyRef.current = null;
+      turnContextRef.current = null;
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
       isBusyRef.current = false;
@@ -1207,7 +1147,7 @@ function AiAssistantContent({
     setImages((previous) => previous.filter((image) => image.id !== id));
   }
 
-  async function copyMessage(message: UIMessage) {
+  async function copyMessage(message: FibernoteUIMessage) {
     const text = messageText(message).trim();
     if (!text) return;
 
@@ -1231,7 +1171,10 @@ function AiAssistantContent({
       isStopShown={isStreaming}
       isDisabled={!isConfigured}
       sendButton={
-        <UploadAwareSendButton isUploading={isUploading || isUploadingImage} />
+        <UploadAwareSendButton
+          isUploading={isUploading || isUploadingImage}
+          isBusy={isAgentBusy}
+        />
       }
       input={<ChatComposerInput className="ai-composer-input" />}
       drawer={
@@ -1349,7 +1292,7 @@ function AiAssistantContent({
               value={selectedModel}
               onChange={setModel}
               options={models}
-              isDisabled={isStreaming}
+              isDisabled={isAgentBusy}
             />
           ) : selectedModel ? (
             <Text type="supporting" size="sm">
@@ -1363,7 +1306,7 @@ function AiAssistantContent({
             value={mode}
             onChange={(value) => setMode(value === "ask" ? "ask" : "edit")}
             options={MODE_OPTIONS}
-            isDisabled={isStreaming}
+            isDisabled={isAgentBusy}
           />
         </HStack>
       }
@@ -1440,7 +1383,7 @@ function AiAssistantContent({
             icon={<Icon icon={Plus} />}
             variant="ghost"
             size="sm"
-            isDisabled={!messages.length || isStreaming}
+            isDisabled={!messages.length || isAgentBusy}
             onClick={() => {
               stop();
               setMessages([]);
@@ -1449,8 +1392,10 @@ function AiAssistantContent({
               setPreviewAttachment(null);
               pendingAttachmentsRef.current = null;
               sentAttachmentsRef.current = [];
-              setAppliedResults({});
-              toolTimings.current.clear();
+              runtime.reset();
+              requestBodyRef.current = null;
+              turnContextRef.current = null;
+              toolTimings.clear();
               hasSubmittedRef.current = false;
               hasStreamedRef.current = false;
               isBusyRef.current = false;
@@ -1482,8 +1427,7 @@ function AiAssistantContent({
               const text = messageText(message);
               const tools = toolStatuses(
                 message,
-                appliedResults,
-                toolTimings.current,
+                toolTimings,
                 toolClock,
               );
               const isStreamingMessage =

@@ -20,6 +20,7 @@ import {
   buildImageInstruction,
   buildModeInstruction,
   buildNoteContext,
+  buildToolAvailabilityInstruction,
   noteAssistantSystemPrompt,
 } from "@/lib/ai/prompts";
 
@@ -63,18 +64,25 @@ export async function streamAssistantReply(input: {
   tools?: ToolSet;
   folders?: { name: string; isDefault: boolean }[];
   activeFolder?: { name: string; isDefault: boolean } | null;
+  canEditCurrentNote?: boolean;
 }) {
   const noteContext = buildNoteContext(input.note);
   const folderContext = buildFolderContext(input.folders ?? []);
   const activeFolderContext = buildActiveFolderContext(input.activeFolder);
   const attachmentContext = buildAttachmentContext(input.attachments);
   const modeInstruction = buildModeInstruction(input.mode);
+  const toolAvailabilityInstruction =
+    input.mode !== "ask" &&
+    buildToolAvailabilityInstruction(input.canEditCurrentNote ?? true);
   const imageContext = buildImageInstruction(lastUserImageCount(input.messages));
   const history = await convertToModelMessages(input.messages);
   const messages: ModelMessage[] = [
     { role: "system", content: noteAssistantSystemPrompt },
     ...(modeInstruction
       ? [{ role: "system" as const, content: modeInstruction }]
+      : []),
+    ...(toolAvailabilityInstruction
+      ? [{ role: "system" as const, content: toolAvailabilityInstruction }]
       : []),
     ...(imageContext
       ? [{ role: "system" as const, content: imageContext }]

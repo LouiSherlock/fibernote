@@ -311,11 +311,12 @@ export function NoteEditor({
       id,
       title: value.title,
       content: value.content,
+      folderId: note?.folderId,
     };
     return () => {
       aiNoteRef.current = null;
     };
-  }, [aiNoteRef, id, value.title, value.content]);
+  }, [aiNoteRef, id, note?.folderId, value.title, value.content]);
 
   useEffect(() => {
     if (isNew) onNewNoteInitialized(id);
@@ -372,6 +373,16 @@ export function NoteEditor({
         ? heading.slice(0, 500)
         : value.title;
 
+    // Keep the AI snapshot synchronous so an automatic follow-up request sees
+    // the draft that was just edited, before React commits the next render.
+    if (aiNoteRef) {
+      aiNoteRef.current = {
+        id,
+        title: nextTitle,
+        content: nextContent,
+        folderId: note?.folderId,
+      };
+    }
     updateDraft({
       content: nextContent,
       ...(nextTitle !== value.title ? { title: nextTitle } : {}),

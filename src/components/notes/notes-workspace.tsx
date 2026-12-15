@@ -23,12 +23,12 @@ import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
 import { useFolders, useNotesQuery, useNoteDetail, useNoteStats, useTags } from "@/hooks/use-notes";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
-import type {
-  AiNoteAction,
-  AiNoteActionResult,
-  AiNoteContext,
-  NoteEditorActions,
-} from "@/lib/ai/types";
+import type { AiNoteContext, NoteEditorActions } from "@/lib/ai/types";
+import type { NoteToolPort } from "@/lib/ai/note-tool-runtime";
+import {
+  deriveNoteTitle,
+  resolveCreateFolder,
+} from "@/lib/ai/note-tool-utils";
 import { apiRequest } from "@/lib/api-client";
 import {
   useCreateNoteMutation,
@@ -945,39 +945,51 @@ export function NotesWorkspace({
     setIsAiOpen(true);
   }
 
-  async function applyAiNoteAction(
-    action: AiNoteAction,
-  ): Promise<AiNoteActionResult> {
-    if (action.type !== "create") {
-      if (action.noteId && action.noteId !== selectedId) {
+  const aiNoteToolPort: NoteToolPort = {
+    async createNote(input, context) {
+      const targetFolder = resolveCreateFolder(
+        folders,
+        input.folder,
+        context.activeFolderId,
+        context.noteFolderId,
+        context.userText,
+      );
+      const note = await apiRequest<FullNote>("/api/notes", {
+        method: "POST",
+        body: {
+          folderId: targetFolder?.id,
+          title: deriveNoteTitle(input.content, input.title),
+          content: input.content,
+          tagIds: [],
+        },
+      });
+      patchNote(note);
+      await invalidateWorkspace();
+      return {
+        noteId: note.id,
+        folderId: note.folderId,
+        title: note.title,
+      };
+    },
+    appendDraft(noteId, content) {
+      if (noteId !== selectedId) {
         throw new Error("笔记已切换，未写入。");
       }
       const actions = aiEditorActionsRef.current;
-      const ok =
-        action.type === "append"
-          ? actions?.appendContent(action.content)
-          : actions?.replaceContent(action.content);
-      if (!ok) throw new Error("当前笔记不可编辑，无法写入。");
-      return {};
-    }
-
-    const note = await apiRequest<FullNote>("/api/notes", {
-      method: "POST",
-      body: {
-        folderId: action.folderId,
-        title: action.title,
-        content: action.content,
-        tagIds: [],
-      },
-    });
-    patchNote(note);
-    await invalidateWorkspace();
-    return {
-      noteId: note.id,
-      folderId: note.folderId,
-      title: note.title,
-    };
-  }
+      if (!actions?.appendContent(content)) {
+        throw new Error("当前笔记不可编辑，无法写入。");
+      }
+    },
+    replaceDraft(noteId, content) {
+      if (noteId !== selectedId) {
+        throw new Error("笔记已切换，未写入。");
+      }
+      const actions = aiEditorActionsRef.current;
+      if (!actions?.replaceContent(content)) {
+        throw new Error("当前笔记不可编辑，无法写入。");
+      }
+    },
+  };
 
   function openAiCreatedNote(noteId: string, folderId?: string) {
     // Opening the created note retracts the AI sidebar so the note gets the space.
@@ -1264,7 +1276,7 @@ export function NotesWorkspace({
                   getNoteContext={() => aiNoteRef.current}
                   onBusyChange={setIsAiGenerating}
                   onOpenNote={openAiCreatedNote}
-                  onApplyAction={applyAiNoteAction}
+                  noteToolPort={aiNoteToolPort}
                   isNarrow={false}
                 />
               ) : undefined
@@ -1287,7 +1299,7 @@ export function NotesWorkspace({
           getNoteContext={() => aiNoteRef.current}
           onBusyChange={setIsAiGenerating}
           onOpenNote={openAiCreatedNote}
-          onApplyAction={applyAiNoteAction}
+          noteToolPort={aiNoteToolPort}
           isNarrow
         />
       ) : null}
