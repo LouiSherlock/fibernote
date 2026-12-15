@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { Code } from "@astryxdesign/core/Code";
 import {
   DateTimeInput,
   type ISODateTimeString,
@@ -12,6 +13,7 @@ import {
 import { Divider } from "@astryxdesign/core/Divider";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -52,6 +54,25 @@ interface ShareDialogProps {
   onOpenChange: (open: boolean) => void;
   canManage: boolean;
 }
+
+const CODE_BOX_STYLE: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "var(--spacing-2)",
+  width: "100%",
+  paddingBlock: "var(--spacing-1)",
+  paddingInlineStart: "var(--spacing-3)",
+  paddingInlineEnd: "var(--spacing-1)",
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
+  wordBreak: "break-all",
+  lineHeight: 1.6,
+};
+
+const CODE_TEXT_STYLE: CSSProperties = {
+  flex: "1 1 auto",
+  minWidth: 0,
+};
 
 const EXPIRY_OPTIONS: { value: ExpiryChoice; label: string }[] = [
   { value: "1h", label: "1 小时" },
@@ -362,18 +383,17 @@ export function ShareDialog({
                 </HStack>
 
                 <VStack gap={1}>
-                  <HStack
-                    gap={2}
-                    vAlign="center"
-                    hAlign="between"
-                    wrap="wrap"
-                  >
-                    <Text type="label" size="sm">
-                      普通链接
+                  <Text type="label" size="sm">
+                    普通链接
+                  </Text>
+                  <Code style={CODE_BOX_STYLE}>
+                    <Text type="inherit" style={CODE_TEXT_STYLE}>
+                      {settings.shareUrl}
                     </Text>
-                    <Button
-                      label={copied === "url" ? "已复制" : "复制"}
-                      variant="secondary"
+                    <IconButton
+                      label={copied === "url" ? "已复制普通链接" : "复制普通链接"}
+                      tooltip={copied === "url" ? "已复制" : "复制"}
+                      variant="ghost"
                       size="sm"
                       icon={
                         <Icon
@@ -389,31 +409,26 @@ export function ShareDialog({
                         )
                       }
                     />
-                  </HStack>
-                  <Text
-                    type="supporting"
-                    size="sm"
-                    maxLines={2}
-                    wordBreak="break-all"
-                  >
-                    {settings.shareUrl}
-                  </Text>
+                  </Code>
                 </VStack>
 
                 {passwordLink ? (
                   <VStack gap={1}>
-                    <HStack
-                      gap={2}
-                      vAlign="center"
-                      hAlign="between"
-                      wrap="wrap"
-                    >
-                      <Text type="label" size="sm">
-                        带密码链接
+                    <Text type="label" size="sm">
+                      带密码链接
+                    </Text>
+                    <Code style={CODE_BOX_STYLE}>
+                      <Text type="inherit" style={CODE_TEXT_STYLE}>
+                        {passwordLink}
                       </Text>
-                      <Button
-                        label={copied === "passwordLink" ? "已复制" : "复制"}
-                        variant="secondary"
+                      <IconButton
+                        label={
+                          copied === "passwordLink"
+                            ? "已复制带密码链接"
+                            : "复制带密码链接"
+                        }
+                        tooltip={copied === "passwordLink" ? "已复制" : "复制"}
+                        variant="ghost"
                         size="sm"
                         icon={
                           <Icon
@@ -429,32 +444,25 @@ export function ShareDialog({
                           )
                         }
                       />
-                    </HStack>
-                    <Text
-                      type="supporting"
-                      size="sm"
-                      maxLines={2}
-                      wordBreak="break-all"
-                    >
-                      {passwordLink}
-                    </Text>
+                    </Code>
                   </VStack>
                 ) : null}
 
                 {settings.mode === "password" && settings.password ? (
                   <VStack gap={1}>
-                    <HStack
-                      gap={2}
-                      vAlign="center"
-                      hAlign="between"
-                      wrap="wrap"
-                    >
-                      <Text type="label" size="sm">
-                        分享密码
+                    <Text type="label" size="sm">
+                      分享密码
+                    </Text>
+                    <Code style={CODE_BOX_STYLE}>
+                      <Text type="inherit" style={CODE_TEXT_STYLE}>
+                        {settings.password}
                       </Text>
-                      <Button
-                        label={copied === "password" ? "已复制" : "复制密码"}
-                        variant="secondary"
+                      <IconButton
+                        label={
+                          copied === "password" ? "已复制分享密码" : "复制分享密码"
+                        }
+                        tooltip={copied === "password" ? "已复制" : "复制"}
+                        variant="ghost"
                         size="sm"
                         icon={
                           <Icon
@@ -470,10 +478,7 @@ export function ShareDialog({
                           )
                         }
                       />
-                    </HStack>
-                    <Text type="code" size="lg" wordBreak="break-all">
-                      {settings.password}
-                    </Text>
+                    </Code>
                   </VStack>
                 ) : null}
 

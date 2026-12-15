@@ -296,6 +296,21 @@
     border-inline-start: 1px solid var(--color-border-emphasized);
   }
 
+  /*
+   * Keep the trash sheet title/action row pinned while its list scrolls. The
+   * negative top margin and matching padding extend its surface over the
+   * sheet's grab-bar clearance without changing the resting layout.
+   */
+  .trash-sheet-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-top: calc(var(--spacing-6) * -1);
+    padding-top: var(--spacing-6);
+    padding-bottom: var(--spacing-2);
+    background-color: var(--color-background-surface);
+  }
+
   .note-editor .cm-editor {
     height: 100%;
     background: transparent !important;

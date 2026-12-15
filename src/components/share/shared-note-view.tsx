@@ -187,6 +187,11 @@ export function SharedNoteView({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const unlockMutation = useMutation({
     mutationFn: (value: string) => unlockShare({ token, password: value }),
+    onMutate: (value) => {
+      // Keep the submitted password in the input, including a `?q=` password
+      // that fails to unlock automatically.
+      setPassword(value);
+    },
     onSuccess: async () => {
       setPassword("");
       setError(null);

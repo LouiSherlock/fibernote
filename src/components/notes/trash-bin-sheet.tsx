@@ -48,7 +48,12 @@ export function TrashBinSheet({
       padding={4}
     >
       <VStack gap={3}>
-        <HStack hAlign="between" vAlign="center" gap={2}>
+        <HStack
+          className="trash-sheet-header"
+          hAlign="between"
+          vAlign="center"
+          gap={2}
+        >
           <HStack gap={2} vAlign="center">
             <Heading level={2}>回收站</Heading>
             {notes.length > 0 && (
