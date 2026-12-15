@@ -20,7 +20,7 @@ export const THEME_SLUGS = [
 
 export type AppThemeSlug = (typeof THEME_SLUGS)[number];
 
-export const DEFAULT_THEME_SLUG: AppThemeSlug = "fibernote";
+export const DEFAULT_THEME_SLUG: AppThemeSlug = "neutral";
 
 export function parseThemeMode(value: string | undefined | null): ThemeMode {
   if (value === "light" || value === "dark") return value;
