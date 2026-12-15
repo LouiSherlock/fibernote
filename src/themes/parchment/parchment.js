@@ -93,7 +93,7 @@ export const parchmentTheme = {
     "--_astryx-pre-tempo-duration-slow-max": "935ms",
     "--_astryx-motion-tempo": "0.85",
     "--font-family-body": "var(--font-alibaba-puhuiti), \"Microsoft YaHei\", \"PingFang SC\", system-ui, sans-serif",
-    "--font-family-heading": "\"Songti SC\", \"Noto Serif SC\", \"Source Han Serif SC\", SimSun, serif",
+    "--font-family-heading": "var(--font-alibaba-puhuiti), \"Microsoft YaHei\", \"PingFang SC\", system-ui, sans-serif",
     "--font-family-code": "ui-monospace, \"SFMono-Regular\", Menlo, Consolas, monospace",
     "--color-syntax-keyword": "light-dark(#5a6b2a, #a8bf6a)",
     "--color-syntax-string": "light-dark(#2e6b5a, #6ccaaa)",
@@ -432,11 +432,7 @@ export const parchmentTheme = {
         "family": "var(--font-alibaba-puhuiti)",
         "fallbacks": "\"Microsoft YaHei\", \"PingFang SC\", system-ui, sans-serif"
       },
-      "heading": {
-        "family": "Songti SC",
-        "fallbacks": "\"Noto Serif SC\", \"Source Han Serif SC\", SimSun, serif",
-        "weight": "semibold"
-      },
+      "heading": {},
       "code": {
         "family": "ui-monospace",
         "fallbacks": "\"SFMono-Regular\", Menlo, Consolas, monospace"

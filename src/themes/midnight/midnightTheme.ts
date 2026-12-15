@@ -14,7 +14,6 @@ export const midnightTheme = defineTheme({
     // A wider ratio makes headings step further apart from body text.
     scale: { base: 16, ratio: 1.24 },
     body: { family: "var(--font-alibaba-puhuiti)", fallbacks: chineseSans },
-    heading: { weight: "bold", weights: { 1: "bold", 2: "bold" } },
     code: {
       family: "ui-monospace",
       fallbacks: '"SFMono-Regular", Menlo, Consolas, monospace',

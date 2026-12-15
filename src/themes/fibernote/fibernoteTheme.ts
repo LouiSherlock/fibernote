@@ -12,10 +12,6 @@ export const fibernoteTheme = defineTheme({
       family: "var(--font-alibaba-puhuiti)",
       fallbacks: chineseFallbacks,
     },
-    heading: {
-      family: "var(--font-alibaba-puhuiti)",
-      fallbacks: chineseFallbacks,
-    },
     code: {
       family: "ui-monospace",
       fallbacks: '"SFMono-Regular", Menlo, Consolas, monospace',

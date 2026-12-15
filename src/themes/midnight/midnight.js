@@ -32,22 +32,22 @@ export const midnightTheme = {
     "--font-size-4xl": "2.9375rem",
     "--font-size-5xl": "3.625rem",
     "--text-heading-1-size": "var(--font-size-2xl)",
-    "--text-heading-1-weight": "var(--font-weight-bold)",
+    "--text-heading-1-weight": "var(--font-weight-semibold)",
     "--text-heading-1-leading": "1.4194",
     "--text-heading-2-size": "var(--font-size-xl)",
-    "--text-heading-2-weight": "var(--font-weight-bold)",
+    "--text-heading-2-weight": "var(--font-weight-semibold)",
     "--text-heading-2-leading": "1.44",
     "--text-heading-3-size": "var(--font-size-lg)",
-    "--text-heading-3-weight": "var(--font-weight-bold)",
+    "--text-heading-3-weight": "var(--font-weight-semibold)",
     "--text-heading-3-leading": "1.4",
     "--text-heading-4-size": "var(--font-size-base)",
-    "--text-heading-4-weight": "var(--font-weight-bold)",
+    "--text-heading-4-weight": "var(--font-weight-semibold)",
     "--text-heading-4-leading": "1.5",
     "--text-heading-5-size": "var(--font-size-sm)",
-    "--text-heading-5-weight": "var(--font-weight-bold)",
+    "--text-heading-5-weight": "var(--font-weight-semibold)",
     "--text-heading-5-leading": "1.5385",
     "--text-heading-6-size": "var(--font-size-xs)",
-    "--text-heading-6-weight": "var(--font-weight-bold)",
+    "--text-heading-6-weight": "var(--font-weight-semibold)",
     "--text-heading-6-leading": "1.6",
     "--text-body-size": "var(--font-size-base)",
     "--text-body-weight": "var(--font-weight-normal)",
@@ -427,13 +427,7 @@ export const midnightTheme = {
         "family": "var(--font-alibaba-puhuiti)",
         "fallbacks": "\"Microsoft YaHei\", \"PingFang SC\", system-ui, sans-serif"
       },
-      "heading": {
-        "weight": "bold",
-        "weights": {
-          "1": "bold",
-          "2": "bold"
-        }
-      },
+      "heading": {},
       "code": {
         "family": "ui-monospace",
         "fallbacks": "\"SFMono-Regular\", Menlo, Consolas, monospace"

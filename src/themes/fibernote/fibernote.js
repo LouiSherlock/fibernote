@@ -453,10 +453,7 @@ export const fibernoteTheme = {
         "family": "var(--font-alibaba-puhuiti)",
         "fallbacks": "\"Microsoft YaHei\", \"PingFang SC\", system-ui, sans-serif"
       },
-      "heading": {
-        "family": "var(--font-alibaba-puhuiti)",
-        "fallbacks": "\"Microsoft YaHei\", \"PingFang SC\", system-ui, sans-serif"
-      },
+      "heading": {},
       "code": {
         "family": "ui-monospace",
         "fallbacks": "\"SFMono-Regular\", Menlo, Consolas, monospace"

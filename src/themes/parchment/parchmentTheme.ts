@@ -14,11 +14,6 @@ export const parchmentTheme = defineTheme({
     // Tighter steps keep dense note text calm.
     scale: { base: 16, ratio: 1.18 },
     body: { family: "var(--font-alibaba-puhuiti)", fallbacks: chineseSans },
-    heading: {
-      family: "Songti SC",
-      fallbacks: '"Noto Serif SC", "Source Han Serif SC", SimSun, serif',
-      weight: "semibold",
-    },
     code: {
       family: "ui-monospace",
       fallbacks: '"SFMono-Regular", Menlo, Consolas, monospace',

@@ -13,7 +13,6 @@ export const blossomTheme = defineTheme({
   typography: {
     scale: { base: 16, ratio: 1.2 },
     body: { family: "var(--font-alibaba-puhuiti)", fallbacks: chineseSans },
-    heading: { weight: "semibold" },
     code: {
       family: "ui-monospace",
       fallbacks: '"SFMono-Regular", Menlo, Consolas, monospace',
