@@ -30,7 +30,11 @@ function resolveColorToRgba(value: string, ctx: CanvasRenderingContext2D) {
   return `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
 }
 
-function normalizeUnsupportedColors(doc: Document, root: HTMLElement) {
+/**
+ * PDF exports are intentionally monochrome: resolve unsupported color syntax
+ * for html2canvas, then force text, backgrounds and borders into black/white.
+ */
+function normalizePdfColors(doc: Document, root: HTMLElement) {
   const view = doc.defaultView;
   if (!view) return;
   const canvas = doc.createElement("canvas");
@@ -59,7 +63,27 @@ function normalizeUnsupportedColors(doc: Document, root: HTMLElement) {
         el.style[prop] = resolveColorToRgba(val, ctx);
       }
     }
+
+    const tag = el.tagName.toLowerCase();
+    if (tag === "svg" || el.closest("svg")) {
+      if (tag === "svg") {
+        el.style.setProperty("filter", "grayscale(1)", "important");
+      }
+      continue;
+    }
+    if (tag === "img") continue;
+
+    el.style.setProperty("color", "#111111", "important");
+    el.style.setProperty("background-color", "transparent", "important");
+    el.style.setProperty("background-image", "none", "important");
+    el.style.setProperty("border-color", "#111111", "important");
+    el.style.setProperty("outline-color", "#111111", "important");
+    el.style.setProperty("text-decoration-color", "#111111", "important");
+    el.style.setProperty("box-shadow", "none", "important");
+    el.style.setProperty("text-shadow", "none", "important");
   }
+
+  root.style.setProperty("background-color", "#ffffff", "important");
 }
 
 interface PendingExport {
@@ -121,7 +145,7 @@ export const NotePdfExporter = forwardRef<NotePdfExporterHandle>(
                 useCORS: true,
                 backgroundColor: "#ffffff",
                 onclone: (clonedDoc: Document, clonedElement: HTMLElement) => {
-                  normalizeUnsupportedColors(clonedDoc, clonedElement);
+                  normalizePdfColors(clonedDoc, clonedElement);
                 },
               },
               jsPDF: {
