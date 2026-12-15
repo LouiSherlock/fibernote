@@ -23,6 +23,7 @@
     "@astryxdesign/theme-butter": "^0.7.22",
     "@astryxdesign/theme-matcha": "^0.7.22",
     "@astryxdesign/theme-neutral": "^0.7.22",
+    "@astryxdesign/theme-stone": "^0.7.22",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-presigned-post": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",

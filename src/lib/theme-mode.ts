@@ -13,6 +13,8 @@ export const THEME_SLUGS = [
   "midnight",
   "blossom",
   "butter",
+  "neutral",
+  "stone",
 ] as const;
 
 export type AppThemeSlug = (typeof THEME_SLUGS)[number];
