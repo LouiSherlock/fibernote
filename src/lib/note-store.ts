@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api-client";
+import { apiFormRequest, apiRequest } from "@/lib/api-client";
 import {
   invalidateWorkspace,
   patchNote,
@@ -7,6 +7,18 @@ import {
   removeNoteCaches,
 } from "@/lib/workspace-query";
 import type { Note, NotePatch } from "@/lib/workspace-types";
+
+export interface ParsedImportFile {
+  title: string;
+  content: string;
+}
+
+// File conversion runs on the server (Word needs mammoth + turndown).
+export async function parseImportFile(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiFormRequest<ParsedImportFile>("/api/notes/import", formData);
+}
 
 export async function createNote(folderId: string) {
   const note = await apiRequest<Note>("/api/notes", {

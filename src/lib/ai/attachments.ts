@@ -1,6 +1,4 @@
-import mammoth from "mammoth";
-import TurndownService from "turndown";
-import { gfm } from "turndown-plugin-gfm";
+import { docxBufferToMarkdown } from "@/lib/docx-to-markdown";
 import {
   detectAttachmentKind,
   truncateAttachment,
@@ -21,23 +19,6 @@ export interface AttachmentConversion {
   kind: AttachmentKind;
 }
 
-function createTurndown() {
-  const service = new TurndownService({
-    headingStyle: "atx",
-    codeBlockStyle: "fenced",
-    bulletListMarker: "-",
-    emDelimiter: "*",
-  });
-  service.use(gfm);
-  // Word images are intentionally dropped: no base64 payloads and no
-  // placeholders, only the surrounding text survives.
-  service.addRule("image", {
-    filter: "img",
-    replacement: () => "",
-  });
-  return service;
-}
-
 /**
  * .md/.txt are read as UTF-8; .docx goes through mammoth (HTML) and turndown
  * (GFM Markdown). Runs on the server so the browser bundle stays small.
@@ -52,15 +33,7 @@ export async function convertAttachmentToMarkdown(
 
   let text: string;
   if (kind === "docx") {
-    const html = await mammoth.convertToHtml(
-      { buffer },
-      {
-        // Never read image bytes: the converter emits empty src attributes and
-        // the turndown rule above removes the tag altogether.
-        convertImage: mammoth.images.imgElement(async () => ({ src: "" })),
-      },
-    );
-    text = createTurndown().turndown(html.value);
+    text = await docxBufferToMarkdown(buffer);
   } else {
     text = new TextDecoder("utf-8").decode(buffer);
   }

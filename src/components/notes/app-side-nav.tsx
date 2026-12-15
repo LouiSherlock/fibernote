@@ -188,7 +188,7 @@ export function AppSideNav({
           },
           { type: "divider" as const },
           {
-            label: "导入 Markdown",
+            label: "导入",
             icon: FileInput,
             isDisabled: isImporting,
             onClick: onImport,
@@ -231,7 +231,7 @@ export function AppSideNav({
               onClick: onCreateTag,
             },
             {
-              label: "导入 Markdown",
+              label: "导入",
               icon: FileInput,
               isDisabled: isImporting,
               onClick: onImport,

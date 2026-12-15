@@ -22,20 +22,7 @@ function messageFor(code: string) {
   return MESSAGES[code] ?? "操作失败，请重试。";
 }
 
-export async function apiRequest<T = void>(
-  path: string,
-  init: { method?: string; body?: unknown } = {},
-): Promise<T> {
-  const response = await fetch(path, {
-    method: init.method ?? "GET",
-    headers:
-      init.body === undefined
-        ? undefined
-        : { "Content-Type": "application/json" },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    cache: "no-store",
-  });
-
+async function parseResponse<T>(response: Response): Promise<T> {
   if (response.status === 401) {
     window.dispatchEvent(new Event("cloud-notes:unauthorized"));
     throw new ApiError("unauthorized", 401);
@@ -50,4 +37,33 @@ export async function apiRequest<T = void>(
 
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+export async function apiRequest<T = void>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const response = await fetch(path, {
+    method: init.method ?? "GET",
+    headers:
+      init.body === undefined
+        ? undefined
+        : { "Content-Type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    cache: "no-store",
+  });
+  return parseResponse<T>(response);
+}
+
+export async function apiFormRequest<T = void>(
+  path: string,
+  formData: FormData,
+  method = "POST",
+): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    body: formData,
+    cache: "no-store",
+  });
+  return parseResponse<T>(response);
 }

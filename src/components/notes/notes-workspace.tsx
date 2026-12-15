@@ -44,7 +44,7 @@ import {
 } from "@/hooks/use-workspace-mutations";
 import { exportNoteAsMarkdown } from "@/lib/export-note";
 import { logout } from "@/lib/logout";
-import { deleteNote, saveNote } from "@/lib/note-store";
+import { deleteNote, parseImportFile, saveNote } from "@/lib/note-store";
 import { useUi } from "@/lib/ui-store";
 import {
   fetchNote,
@@ -524,7 +524,7 @@ export function NotesWorkspace({
     }
   }
 
-  async function importMarkdownFiles(files: File[]) {
+  async function importNoteFiles(files: File[]) {
     if (importNotesLock.current || files.length === 0) return;
     const targetFolderId = activeFolderId ?? defaultFolder?.id;
     if (!targetFolderId || isTrashView) {
@@ -540,10 +540,7 @@ export function NotesWorkspace({
     for (const file of files) {
       let noteId: string | null = null;
       try {
-        const content = await file.text();
-        const title =
-          file.name.replace(/\.(md|markdown|txt)$/i, "").slice(0, 500) ||
-          "无标题笔记";
+        const { title, content } = await parseImportFile(file);
         noteId = await createNoteMutation.mutateAsync(targetFolderId);
         const importedNote = await saveNote({
           id: noteId,
@@ -571,7 +568,7 @@ export function NotesWorkspace({
       select(null);
       setSearch("");
       navigateTo(folderPath(targetFolderId));
-      toast({ body: `已导入 ${importedCount} 篇 Markdown 笔记。` });
+      toast({ body: `已导入 ${importedCount} 篇笔记。` });
     }
     if (failedFiles.length > 0) {
       toast({
@@ -1343,7 +1340,7 @@ export function NotesWorkspace({
         isOpen={isImportDialogOpen}
         isImporting={isImporting}
         onOpenChange={setIsImportDialogOpen}
-        onImport={importMarkdownFiles}
+        onImport={importNoteFiles}
       />
 
       <NoteRenameDialog
