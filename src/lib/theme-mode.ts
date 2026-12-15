@@ -15,6 +15,7 @@ export const THEME_SLUGS = [
   "butter",
   "neutral",
   "stone",
+  "gothic",
 ] as const;
 
 export type AppThemeSlug = (typeof THEME_SLUGS)[number];

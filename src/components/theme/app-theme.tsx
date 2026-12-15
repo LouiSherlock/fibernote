@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { Theme } from "@astryxdesign/core/theme";
-import { themes } from "@/astryx-themes";
+import { themeModes, themes } from "@/astryx-themes";
 import {
   parseThemeMode,
   parseThemeSlug,
@@ -68,8 +68,11 @@ export function AppTheme({
     return () => query.removeEventListener("change", update);
   }, []);
 
-  const resolvedMode: "light" | "dark" =
+  const preferredMode: "light" | "dark" =
     mode === "system" ? (systemDark ? "dark" : "light") : mode;
+  // A theme may support only one color mode, such as Gothic's dark mode.
+  const resolvedMode: "light" | "dark" =
+    themeModes[themeSlug] ?? preferredMode;
 
   useEffect(() => {
     document.documentElement.dataset.colorMode = resolvedMode;
@@ -104,7 +107,7 @@ export function AppTheme({
 
   return (
     <ThemeModeContext value={value}>
-      <Theme theme={themes[themeSlug]} mode={mode}>
+      <Theme theme={themes[themeSlug]} mode={themeModes[themeSlug] ?? mode}>
         {children}
       </Theme>
     </ThemeModeContext>

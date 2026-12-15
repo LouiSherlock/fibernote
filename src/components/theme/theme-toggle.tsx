@@ -12,6 +12,7 @@ import {
   DropdownMenuRadioItem,
 } from "@astryxdesign/core/DropdownMenu";
 import { Monitor, Moon, Palette, Sun } from "lucide-react";
+import { themeModes } from "@/astryx-themes";
 import { parseThemeMode } from "@/lib/theme-mode";
 import { useThemeMode } from "./app-theme";
 import { THEME_OPTIONS } from "./theme-options";
@@ -29,6 +30,7 @@ export function ThemeToggle({ size = "sm" }: { size?: "sm" | "md" | "lg" }) {
   const currentTheme = THEME_OPTIONS.find(
     (option) => option.slug === themeSlug,
   );
+  const fixedThemeMode = themeModes[themeSlug];
 
   return (
     <>
@@ -57,24 +59,28 @@ export function ThemeToggle({ size = "sm" }: { size?: "sm" | "md" | "lg" }) {
           />
         </DropdownMenuGroup>
 
-        <DropdownMenuDivider />
+        {fixedThemeMode ? null : (
+          <>
+            <DropdownMenuDivider />
 
-        <DropdownMenuGroup title="外观">
-          <DropdownMenuRadioGroup
-            value={mode}
-            onChange={(value) => setMode(parseThemeMode(value))}
-            label="外观"
-          >
-            {MODE_OPTIONS.map((option) => (
-              <DropdownMenuRadioItem
-                key={option.value}
-                value={option.value}
-                label={option.label}
-                icon={<Icon icon={option.icon} />}
-              />
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
+            <DropdownMenuGroup title="外观">
+              <DropdownMenuRadioGroup
+                value={mode}
+                onChange={(value) => setMode(parseThemeMode(value))}
+                label="外观"
+              >
+                {MODE_OPTIONS.map((option) => (
+                  <DropdownMenuRadioItem
+                    key={option.value}
+                    value={option.value}
+                    label={option.label}
+                    icon={<Icon icon={option.icon} />}
+                  />
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </>
+        )}
       </DropdownMenu>
 
       <ThemePickerDialog

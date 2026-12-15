@@ -10,7 +10,7 @@ import { SelectableCardGroup } from "@astryxdesign/core/SelectableCardGroup";
 import { Text } from "@astryxdesign/core/Text";
 import { Theme } from "@astryxdesign/core/theme";
 import { VStack } from "@astryxdesign/core/VStack";
-import { themes } from "@/astryx-themes";
+import { themeModes, themes } from "@/astryx-themes";
 import { AdaptiveDialog } from "@/components/common/adaptive-dialog";
 import { parseThemeSlug } from "@/lib/theme-mode";
 import { useThemeMode } from "./app-theme";
@@ -49,7 +49,7 @@ export function ThemePickerDialog({
     >
       <VStack gap={4}>
         <Text type="supporting" size="sm">
-          选择一套界面风格，点击即可预览并立即应用；浅色与深色模式在「外观」菜单中设置。
+          选择一套界面风格，点击即可预览并立即应用；支持浅色与深色模式的主题可在外观菜单中切换。
         </Text>
 
         <SelectableCardGroup
@@ -71,7 +71,10 @@ export function ThemePickerDialog({
               label={option.label}
               padding={3}
             >
-              <Theme theme={themes[option.slug]} mode={resolvedMode}>
+              <Theme
+                theme={themes[option.slug]}
+                mode={themeModes[option.slug] ?? resolvedMode}
+              >
                 <VStack gap={3}>
                   <HStack hAlign="between" vAlign="center" gap={2}>
                     <HStack gap={2} vAlign="center">

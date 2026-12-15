@@ -3,6 +3,7 @@ import {
   Circle,
   Croissant,
   Flower2,
+  Ghost,
   Leaf,
   MoonStar,
   Mountain,
@@ -59,5 +60,11 @@ export const THEME_OPTIONS: ThemeOption[] = [
     label: "石岩",
     description: "暖石与板岩色，低调自然",
     icon: Mountain,
+  },
+  {
+    slug: "gothic",
+    label: "哥特",
+    description: "深蓝灰与展示衬线，戏剧化排版，仅深色模式",
+    icon: Ghost,
   },
 ];
