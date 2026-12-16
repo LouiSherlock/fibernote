@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   MAX_READ_NOTE_CHARS,
+  MAX_READ_NOTES_TOTAL_CHARS,
   createNoteToolRuntime,
   type NoteToolPort,
   type NoteToolTurnContext,
@@ -34,6 +35,12 @@ function makePort(overrides: Partial<NoteToolPort> = {}): NoteToolPort {
       title: "笔记",
       folderId: "folder-work",
       content: "正文",
+    })),
+    listNotes: vi.fn(async () => []),
+    setNotePinned: vi.fn(async (noteId: string, isPinned: boolean) => ({
+      noteId,
+      title: "笔记",
+      isPinned,
     })),
     listFolders: vi.fn(async () => []),
     listTags: vi.fn(async () => []),
@@ -69,6 +76,28 @@ function makePort(overrides: Partial<NoteToolPort> = {}): NoteToolPort {
     createTag: vi.fn(async (name: string) => ({
       tagId: "tag-1",
       name,
+    })),
+    createFolder: vi.fn(async (name: string) => ({
+      folderId: "folder-new",
+      name,
+      isDefault: false,
+    })),
+    renameFolder: vi.fn(async (_folder: string, name: string) => ({
+      folderId: "folder-1",
+      name,
+      isDefault: false,
+    })),
+    deleteFolder: vi.fn(async (folder: string) => ({
+      folderId: "folder-1",
+      name: folder,
+    })),
+    renameTag: vi.fn(async (_tag: string, name: string) => ({
+      tagId: "tag-1",
+      name,
+    })),
+    deleteTag: vi.fn(async (tag: string) => ({
+      tagId: "tag-1",
+      name: tag,
     })),
     openNote: vi.fn(async () => ({
       noteId: "note-1",
@@ -262,6 +291,9 @@ describe("createNoteToolRuntime", () => {
         folderId: "folder-work",
         folderName: "工作",
         updatedAt: "2026-12-15T08:00:00.000Z",
+        isPinned: false,
+        tagIds: [],
+        tagNames: [],
       },
     ]);
     const port = makePort({ searchNotes });
@@ -289,6 +321,9 @@ describe("createNoteToolRuntime", () => {
         folderId: "folder-work",
         folderName: "工作",
         updatedAt: "2026-12-15T08:00:00.000Z",
+        isPinned: false,
+        tagIds: [],
+        tagNames: [],
         trashed: true,
       },
     ]);
@@ -430,6 +465,180 @@ describe("createNoteToolRuntime", () => {
     expect(addTags).toHaveBeenCalledWith(NOTE_ID, ["重要"]);
     expect(createTag).toHaveBeenCalledWith("闲聊");
     expect(openNote).toHaveBeenCalledWith(NOTE_ID);
+  });
+
+  it("reads multiple notes within a shared character budget", async () => {
+    const noteIds = Array.from(
+      { length: 7 },
+      (_, index) =>
+        `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    );
+    const content = "x".repeat(6000);
+    const readNote = vi.fn(async (noteId: string) => ({
+      noteId,
+      title: `笔记 ${noteId.slice(-1)}`,
+      folderId: "folder-work",
+      content,
+    }));
+    const port = makePort({ readNote });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-read-many",
+        toolName: "read_notes",
+        input: { noteIds: [...noteIds, noteIds[0]] },
+      },
+      makeContext(),
+      port,
+    );
+
+    const expectedLimit = Math.floor(MAX_READ_NOTES_TOTAL_CHARS / 7);
+    expect(readNote).toHaveBeenCalledTimes(7);
+    expect(result).toMatchObject({
+      notes: noteIds.map((noteId) => ({
+        noteId,
+        chars: content.length,
+        truncated: true,
+      })),
+    });
+    for (const note of (result as { notes: { content: string }[] }).notes) {
+      expect(note.content).toHaveLength(expectedLimit);
+    }
+  });
+
+  it("dispatches list, pin, folder and tag management tools", async () => {
+    const listNotes = vi.fn(async () => []);
+    const setNotePinned = vi.fn(async (noteId: string, isPinned: boolean) => ({
+      noteId,
+      title: "置顶笔记",
+      isPinned,
+    }));
+    const createFolder = vi.fn(async (name: string) => ({
+      folderId: "folder-new",
+      name,
+      isDefault: false,
+    }));
+    const renameFolder = vi.fn(async (_folder: string, name: string) => ({
+      folderId: "folder-1",
+      name,
+      isDefault: false,
+    }));
+    const deleteFolder = vi.fn(async (folder: string) => ({
+      folderId: "folder-1",
+      name: folder,
+    }));
+    const renameTag = vi.fn(async (_tag: string, name: string) => ({
+      tagId: "tag-1",
+      name,
+    }));
+    const deleteTag = vi.fn(async (tag: string) => ({
+      tagId: "tag-1",
+      name: tag,
+    }));
+    const port = makePort({
+      listNotes,
+      setNotePinned,
+      createFolder,
+      renameFolder,
+      deleteFolder,
+      renameTag,
+      deleteTag,
+    });
+    const runtime = createNoteToolRuntime();
+    const context = makeContext();
+
+    const listResult = await runtime.run(
+      {
+        toolCallId: "call-list",
+        toolName: "list_notes",
+        input: { folder: "工作", pinned: true, limit: 10 },
+      },
+      context,
+      port,
+    );
+    const pinResult = await runtime.run(
+      {
+        toolCallId: "call-pin",
+        toolName: "set_note_pinned",
+        input: { noteId: NOTE_ID, isPinned: true },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-create-folder",
+        toolName: "create_folder",
+        input: { name: "新文件夹" },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-rename-folder",
+        toolName: "rename_folder",
+        input: { folder: "工作", name: "项目" },
+      },
+      context,
+      port,
+    );
+    const deleteFolderResult = await runtime.run(
+      {
+        toolCallId: "call-delete-folder",
+        toolName: "delete_folder",
+        input: { folder: "项目" },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-rename-tag",
+        toolName: "rename_tag",
+        input: { tag: "旧标签", name: "新标签" },
+      },
+      context,
+      port,
+    );
+    const deleteTagResult = await runtime.run(
+      {
+        toolCallId: "call-delete-tag",
+        toolName: "delete_tag",
+        input: { tag: "新标签" },
+      },
+      context,
+      port,
+    );
+
+    expect(listNotes).toHaveBeenCalledWith({
+      folder: "工作",
+      pinned: true,
+      limit: 10,
+    });
+    expect(listResult).toEqual({ notes: [] });
+    expect(setNotePinned).toHaveBeenCalledWith(NOTE_ID, true);
+    expect(pinResult).toEqual({
+      noteId: NOTE_ID,
+      title: "置顶笔记",
+      isPinned: true,
+    });
+    expect(createFolder).toHaveBeenCalledWith("新文件夹");
+    expect(renameFolder).toHaveBeenCalledWith("工作", "项目");
+    expect(deleteFolder).toHaveBeenCalledWith("项目");
+    expect(deleteFolderResult).toEqual({
+      folderId: "folder-1",
+      name: "项目",
+      deleted: true,
+    });
+    expect(renameTag).toHaveBeenCalledWith("旧标签", "新标签");
+    expect(deleteTag).toHaveBeenCalledWith("新标签");
+    expect(deleteTagResult).toEqual({
+      tagId: "tag-1",
+      name: "新标签",
+      deleted: true,
+    });
   });
 
   it("returns a trash result when deleting a note", async () => {

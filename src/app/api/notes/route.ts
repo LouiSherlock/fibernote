@@ -16,6 +16,7 @@ const createSchema = z.object({
 const noteListQuerySchema = z.object({
   folderId: z.string().uuid().optional(),
   tagId: z.string().uuid().optional(),
+  pinned: z.enum(["true", "false"]).optional(),
   trash: z.enum(["true", "false"]).default("false"),
   q: z.string().trim().max(200).default(""),
 });
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
   const parsed = noteListQuerySchema.safeParse({
     folderId: params.get("folderId") ?? undefined,
     tagId: params.get("tagId") ?? undefined,
+    pinned: params.get("pinned") ?? undefined,
     trash: params.get("trash") ?? "false",
     q: params.get("q") ?? "",
   });
@@ -39,6 +41,10 @@ export async function GET(request: Request) {
     const notes = await listWorkspaceNotes(user.id, {
       folderId: parsed.data.folderId,
       tagId: parsed.data.tagId,
+      pinned:
+        parsed.data.pinned === undefined
+          ? undefined
+          : parsed.data.pinned === "true",
       query: parsed.data.q,
       trash: parsed.data.trash === "true",
     });

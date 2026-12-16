@@ -30,7 +30,24 @@ export const readNoteInputSchema = z.object({
   noteId: z.string().uuid(),
 });
 
+export const readNotesInputSchema = z.object({
+  noteIds: z.array(z.string().uuid()).min(1).max(8),
+});
+
 export const emptyNoteToolInputSchema = z.object({});
+
+export const setNotePinnedInputSchema = z.object({
+  noteId: z.string().uuid(),
+  isPinned: z.boolean(),
+});
+
+export const listNotesInputSchema = z.object({
+  folder: z.string().trim().min(1).max(100).optional(),
+  tag: z.string().trim().min(1).max(100).optional(),
+  pinned: z.boolean().optional(),
+  trash: z.boolean().optional(),
+  limit: z.number().int().min(1).max(50).optional(),
+});
 
 export const moveNoteInputSchema = z.object({
   noteId: z.string().uuid(),
@@ -67,6 +84,28 @@ export const createTagInputSchema = z.object({
   name: z.string().trim().min(1).max(50),
 });
 
+export const createFolderInputSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+});
+
+export const renameFolderInputSchema = z.object({
+  folder: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(50),
+});
+
+export const deleteFolderInputSchema = z.object({
+  folder: z.string().trim().min(1).max(100),
+});
+
+export const renameTagInputSchema = z.object({
+  tag: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(50),
+});
+
+export const deleteTagInputSchema = z.object({
+  tag: z.string().trim().min(1).max(100),
+});
+
 export const openNoteInputSchema = z.object({
   noteId: z.string().uuid(),
 });
@@ -82,19 +121,24 @@ export const draftNoteOutputSchema = z.object({
   saved: z.literal(false),
 });
 
-export const searchNotesOutputSchema = z.object({
-  notes: z.array(
-    z.object({
-      noteId: z.string(),
-      title: z.string(),
-      folderId: z.string(),
-      folderName: z.string(),
-      updatedAt: z.string(),
-      preview: z.string().optional(),
-      trashed: z.boolean().optional(),
-    }),
-  ),
+const noteListItemOutputSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  folderId: z.string(),
+  folderName: z.string(),
+  updatedAt: z.string(),
+  isPinned: z.boolean(),
+  tagIds: z.array(z.string()),
+  tagNames: z.array(z.string()),
+  preview: z.string().optional(),
+  trashed: z.boolean().optional(),
 });
+
+export const searchNotesOutputSchema = z.object({
+  notes: z.array(noteListItemOutputSchema),
+});
+
+export const listNotesOutputSchema = searchNotesOutputSchema;
 
 export const readNoteOutputSchema = z.object({
   noteId: z.string(),
@@ -103,6 +147,16 @@ export const readNoteOutputSchema = z.object({
   content: z.string(),
   chars: z.number(),
   truncated: z.boolean(),
+});
+
+export const readNotesOutputSchema = z.object({
+  notes: z.array(readNoteOutputSchema),
+});
+
+export const setNotePinnedOutputSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  isPinned: z.boolean(),
 });
 
 export const folderListOutputSchema = z.object({
@@ -160,6 +214,24 @@ export const createTagOutputSchema = z.object({
   name: z.string(),
 });
 
+export const folderOutputSchema = z.object({
+  folderId: z.string(),
+  name: z.string(),
+  isDefault: z.boolean(),
+});
+
+export const deleteFolderOutputSchema = z.object({
+  folderId: z.string(),
+  name: z.string(),
+  deleted: z.literal(true),
+});
+
+export const deleteTagOutputSchema = z.object({
+  tagId: z.string(),
+  name: z.string(),
+  deleted: z.literal(true),
+});
+
 export const openNoteOutputSchema = createNoteOutputSchema;
 
 export const noteToolInputSchemas = {
@@ -168,6 +240,9 @@ export const noteToolInputSchemas = {
   replace_current_note: replaceNoteInputSchema,
   search_notes: searchNotesInputSchema,
   read_note: readNoteInputSchema,
+  read_notes: readNotesInputSchema,
+  list_notes: listNotesInputSchema,
+  set_note_pinned: setNotePinnedInputSchema,
   list_folders: emptyNoteToolInputSchema,
   list_tags: emptyNoteToolInputSchema,
   move_note: moveNoteInputSchema,
@@ -176,6 +251,11 @@ export const noteToolInputSchemas = {
   add_tags: updateNoteTagsInputSchema,
   remove_tags: updateNoteTagsInputSchema,
   create_tag: createTagInputSchema,
+  create_folder: createFolderInputSchema,
+  rename_folder: renameFolderInputSchema,
+  delete_folder: deleteFolderInputSchema,
+  rename_tag: renameTagInputSchema,
+  delete_tag: deleteTagInputSchema,
   open_note: openNoteInputSchema,
 } as const;
 
@@ -185,6 +265,9 @@ export const NOTE_TOOL_NAMES = [
   "replace_current_note",
   "search_notes",
   "read_note",
+  "read_notes",
+  "list_notes",
+  "set_note_pinned",
   "list_folders",
   "list_tags",
   "move_note",
@@ -193,6 +276,11 @@ export const NOTE_TOOL_NAMES = [
   "add_tags",
   "remove_tags",
   "create_tag",
+  "create_folder",
+  "rename_folder",
+  "delete_folder",
+  "rename_tag",
+  "delete_tag",
   "open_note",
 ] as const;
 
@@ -238,6 +326,24 @@ export const noteToolDefinitions = {
       "读取指定 noteId 的笔记标题和正文。通常在 search_notes 找到目标后调用；内容过长会截断。不要用它读取未通过搜索或用户明确给出的笔记。",
     inputSchema: readNoteInputSchema,
     outputSchema: readNoteOutputSchema,
+  }),
+  read_notes: tool({
+    description:
+      "一次读取多篇指定 noteId 的笔记标题和正文（最多 8 篇），适合合并、比较或综合多篇笔记。会按篇数和总字符预算截断，truncated 为 true 表示该篇未返回全文。只在已有真实 noteId 时调用，不要编造 noteId；不确定目标时先调用 search_notes 或 list_notes。",
+    inputSchema: readNotesInputSchema,
+    outputSchema: readNotesOutputSchema,
+  }),
+  list_notes: tool({
+    description:
+      "按文件夹、标签、置顶状态或回收站列出笔记，不需要关键词。folder/tag 可使用名称或 id；不确定名称时先调用 list_folders 或 list_tags。默认只列出最近未删除的笔记，limit 默认 20。适合总结某个文件夹/标签、查看置顶笔记或浏览回收站。",
+    inputSchema: listNotesInputSchema,
+    outputSchema: listNotesOutputSchema,
+  }),
+  set_note_pinned: tool({
+    description:
+      "设置指定笔记是否置顶。isPinned 为 true 时置顶，为 false 时取消置顶。只有笔记所有者可以操作；仅在用户明确要求置顶或取消置顶某篇笔记时调用。",
+    inputSchema: setNotePinnedInputSchema,
+    outputSchema: setNotePinnedOutputSchema,
   }),
   list_folders: tool({
     description:
@@ -287,6 +393,36 @@ export const noteToolDefinitions = {
     inputSchema: createTagInputSchema,
     outputSchema: createTagOutputSchema,
   }),
+  create_folder: tool({
+    description:
+      "新建文件夹。名称在当前账号内大小写不敏感唯一；仅在用户明确要求创建文件夹时调用。",
+    inputSchema: createFolderInputSchema,
+    outputSchema: folderOutputSchema,
+  }),
+  rename_folder: tool({
+    description:
+      "重命名文件夹。folder 使用现有文件夹名称或 list_folders 返回的 id；默认文件夹不能重命名。仅在用户明确要求重命名某个文件夹时调用，不确定目标时先调用 list_folders。",
+    inputSchema: renameFolderInputSchema,
+    outputSchema: folderOutputSchema,
+  }),
+  delete_folder: tool({
+    description:
+      "删除文件夹，其中的笔记会自动移动到默认文件夹；默认文件夹不能删除。仅在用户明确要求删除某个文件夹时调用；不确定目标时先调用 list_folders 确认名称或 id。",
+    inputSchema: deleteFolderInputSchema,
+    outputSchema: deleteFolderOutputSchema,
+  }),
+  rename_tag: tool({
+    description:
+      "重命名标签。tag 使用现有标签名称或 list_tags 返回的 id；标签名在账号内大小写不敏感唯一。仅在用户明确要求重命名某个标签时调用，不确定目标时先调用 list_tags。",
+    inputSchema: renameTagInputSchema,
+    outputSchema: createTagOutputSchema,
+  }),
+  delete_tag: tool({
+    description:
+      "删除标签，并会从所有笔记中移除该标签。仅在用户明确要求删除某个标签时调用；不确定目标时先调用 list_tags 确认名称或 id，不要误删其他标签。",
+    inputSchema: deleteTagInputSchema,
+    outputSchema: deleteTagOutputSchema,
+  }),
   open_note: tool({
     description:
       "在工作区中打开指定笔记。仅在用户明确要求打开、跳转或查看某篇笔记时调用；不要在同一轮里打开后再编辑。",
@@ -305,7 +441,10 @@ export type NoteToolOutput =
   | z.infer<typeof createNoteOutputSchema>
   | z.infer<typeof draftNoteOutputSchema>
   | z.infer<typeof searchNotesOutputSchema>
+  | z.infer<typeof listNotesOutputSchema>
   | z.infer<typeof readNoteOutputSchema>
+  | z.infer<typeof readNotesOutputSchema>
+  | z.infer<typeof setNotePinnedOutputSchema>
   | z.infer<typeof folderListOutputSchema>
   | z.infer<typeof tagListOutputSchema>
   | z.infer<typeof moveNoteOutputSchema>
@@ -313,6 +452,9 @@ export type NoteToolOutput =
   | z.infer<typeof restoreNoteOutputSchema>
   | z.infer<typeof updateNoteTagsOutputSchema>
   | z.infer<typeof createTagOutputSchema>
+  | z.infer<typeof folderOutputSchema>
+  | z.infer<typeof deleteFolderOutputSchema>
+  | z.infer<typeof deleteTagOutputSchema>
   | z.infer<typeof openNoteOutputSchema>;
 
 export interface NoteToolPresentation {
@@ -362,6 +504,31 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
     errorFallback: "读取笔记失败",
     successLabel: (output) =>
       typeof output?.title === "string" ? `已读取《${output.title}》` : "已读取笔记",
+  },
+  read_notes: {
+    label: "批量读取笔记",
+    pending: "正在读取笔记…",
+    errorFallback: "读取笔记失败",
+    successLabel: (output) => {
+      const count = Array.isArray(output?.notes) ? output.notes.length : 0;
+      return `已读取 ${count} 篇笔记`;
+    },
+  },
+  list_notes: {
+    label: "列出笔记",
+    pending: "正在列出笔记…",
+    errorFallback: "列出笔记失败",
+    successLabel: (output) => {
+      const count = Array.isArray(output?.notes) ? output.notes.length : 0;
+      return `找到 ${count} 篇笔记`;
+    },
+  },
+  set_note_pinned: {
+    label: "更新置顶状态",
+    pending: "正在更新置顶状态…",
+    errorFallback: "更新置顶状态失败",
+    successLabel: (output) =>
+      output?.isPinned === true ? "已置顶笔记" : "已取消置顶",
   },
   list_folders: {
     label: "列出文件夹",
@@ -450,6 +617,51 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
     successLabel: (output) =>
       typeof output?.name === "string" ? `已创建标签「${output.name}」` : "已创建标签",
   },
+  create_folder: {
+    label: "新建文件夹",
+    pending: "正在创建文件夹…",
+    errorFallback: "创建文件夹失败",
+    successLabel: (output) =>
+      typeof output?.name === "string"
+        ? `已创建文件夹「${output.name}」`
+        : "已创建文件夹",
+  },
+  rename_folder: {
+    label: "重命名文件夹",
+    pending: "正在重命名文件夹…",
+    errorFallback: "重命名文件夹失败",
+    successLabel: (output) =>
+      typeof output?.name === "string"
+        ? `已重命名为「${output.name}」`
+        : "已重命名文件夹",
+  },
+  delete_folder: {
+    label: "删除文件夹",
+    pending: "正在删除文件夹…",
+    errorFallback: "删除文件夹失败",
+    successLabel: (output) =>
+      typeof output?.name === "string"
+        ? `已删除文件夹「${output.name}」`
+        : "已删除文件夹",
+  },
+  rename_tag: {
+    label: "重命名标签",
+    pending: "正在重命名标签…",
+    errorFallback: "重命名标签失败",
+    successLabel: (output) =>
+      typeof output?.name === "string"
+        ? `已重命名为「${output.name}」`
+        : "已重命名标签",
+  },
+  delete_tag: {
+    label: "删除标签",
+    pending: "正在删除标签…",
+    errorFallback: "删除标签失败",
+    successLabel: (output) =>
+      typeof output?.name === "string"
+        ? `已删除标签「${output.name}」`
+        : "已删除标签",
+  },
   open_note: {
     label: "打开笔记",
     pending: "正在打开笔记…",
@@ -463,6 +675,7 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
 export function createReadOnlyNoteTools(): ToolSet {
   return {
     read_note: noteToolDefinitions.read_note,
+    read_notes: noteToolDefinitions.read_notes,
   };
 }
 
@@ -477,6 +690,9 @@ export function createNoteTools(options: {
     create_note: noteToolDefinitions.create_note,
     search_notes: noteToolDefinitions.search_notes,
     read_note: noteToolDefinitions.read_note,
+    read_notes: noteToolDefinitions.read_notes,
+    list_notes: noteToolDefinitions.list_notes,
+    set_note_pinned: noteToolDefinitions.set_note_pinned,
     list_folders: noteToolDefinitions.list_folders,
     list_tags: noteToolDefinitions.list_tags,
     move_note: noteToolDefinitions.move_note,
@@ -485,6 +701,11 @@ export function createNoteTools(options: {
     add_tags: noteToolDefinitions.add_tags,
     remove_tags: noteToolDefinitions.remove_tags,
     create_tag: noteToolDefinitions.create_tag,
+    create_folder: noteToolDefinitions.create_folder,
+    rename_folder: noteToolDefinitions.rename_folder,
+    delete_folder: noteToolDefinitions.delete_folder,
+    rename_tag: noteToolDefinitions.rename_tag,
+    delete_tag: noteToolDefinitions.delete_tag,
     open_note: noteToolDefinitions.open_note,
   };
   if (options.canEditCurrentNote) {

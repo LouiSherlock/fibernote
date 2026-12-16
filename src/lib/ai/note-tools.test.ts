@@ -17,11 +17,19 @@ const folders: Folder[] = [
 ];
 
 describe("note tools", () => {
-  it("exposes delete_note and restore_note in edit tools but not in ask tools", () => {
+  it("exposes note management in edit tools and only reading in ask tools", () => {
     const tools = Object.keys(createNoteTools({ canEditCurrentNote: false }));
     expect(tools).toContain("delete_note");
     expect(tools).toContain("restore_note");
-    expect(Object.keys(createReadOnlyNoteTools())).toEqual(["read_note"]);
+    expect(tools).toContain("list_notes");
+    expect(tools).toContain("read_notes");
+    expect(tools).toContain("set_note_pinned");
+    expect(tools).toContain("create_folder");
+    expect(tools).toContain("rename_tag");
+    expect(Object.keys(createReadOnlyNoteTools())).toEqual([
+      "read_note",
+      "read_notes",
+    ]);
   });
 });
 

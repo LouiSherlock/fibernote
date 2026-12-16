@@ -235,6 +235,7 @@ export async function getWorkspace(userId: string): Promise<Workspace> {
 export interface NoteListFilters {
   folderId?: string;
   tagId?: string;
+  pinned?: boolean;
   trash: boolean;
   query: string;
 }
@@ -267,6 +268,11 @@ export async function listWorkspaceNotes(
     const tagContains = sql`${notes.tagIds} @> ${JSON.stringify([filters.tagId])}::jsonb`;
     ownedConditions.push(tagContains);
     sharedConditions.push(tagContains);
+  }
+  if (filters.pinned !== undefined) {
+    const pinnedCondition = eq(notes.isPinned, filters.pinned);
+    ownedConditions.push(pinnedCondition);
+    sharedConditions.push(pinnedCondition);
   }
 
   const query = filters.query.trim();

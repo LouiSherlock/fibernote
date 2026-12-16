@@ -1,21 +1,31 @@
 import {
   appendNoteInputSchema,
+  createFolderInputSchema,
   createNoteInputSchema,
   createTagInputSchema,
+  deleteFolderInputSchema,
   deleteNoteInputSchema,
+  deleteTagInputSchema,
   emptyNoteToolInputSchema,
   isNoteToolName,
+  listNotesInputSchema,
   moveNoteInputSchema,
   openNoteInputSchema,
   readNoteInputSchema,
+  readNotesInputSchema,
+  renameFolderInputSchema,
+  renameTagInputSchema,
   replaceNoteInputSchema,
   restoreNoteInputSchema,
   searchNotesInputSchema,
+  setNotePinnedInputSchema,
   updateNoteTagsInputSchema,
   type NoteToolOutput,
 } from "@/lib/ai/note-tools";
 
 export const MAX_READ_NOTE_CHARS = 12_000;
+export const MAX_READ_NOTES = 8;
+export const MAX_READ_NOTES_TOTAL_CHARS = 30_000;
 
 export interface NoteToolCall {
   toolCallId: string;
@@ -51,8 +61,25 @@ export interface SearchNoteToolResult {
   folderId: string;
   folderName: string;
   updatedAt: string;
+  isPinned: boolean;
+  tagIds: string[];
+  tagNames: string[];
   preview?: string;
   trashed?: boolean;
+}
+
+export interface ListNotesToolFilters {
+  folder?: string;
+  tag?: string;
+  pinned?: boolean;
+  trash?: boolean;
+  limit?: number;
+}
+
+export interface SetNotePinnedToolResult {
+  noteId: string;
+  title: string;
+  isPinned: boolean;
 }
 
 export interface ReadNoteToolResult {
@@ -66,6 +93,11 @@ export interface FolderToolResult {
   folderId: string;
   name: string;
   isDefault: boolean;
+}
+
+export interface FolderDeleteToolResult {
+  folderId: string;
+  name: string;
 }
 
 export interface TagToolResult {
@@ -111,6 +143,11 @@ export interface NoteToolPort {
     trash?: boolean,
   ): Promise<SearchNoteToolResult[]>;
   readNote(noteId: string): Promise<ReadNoteToolResult>;
+  listNotes(filters: ListNotesToolFilters): Promise<SearchNoteToolResult[]>;
+  setNotePinned(
+    noteId: string,
+    isPinned: boolean,
+  ): Promise<SetNotePinnedToolResult>;
   listFolders(): Promise<FolderToolResult[]>;
   listTags(): Promise<TagToolResult[]>;
   moveNote(noteId: string, folder: string): Promise<MoveNoteToolResult>;
@@ -120,6 +157,11 @@ export interface NoteToolPort {
   addTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   removeTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   createTag(name: string): Promise<TagToolResult>;
+  createFolder(name: string): Promise<FolderToolResult>;
+  renameFolder(folder: string, name: string): Promise<FolderToolResult>;
+  deleteFolder(folder: string): Promise<FolderDeleteToolResult>;
+  renameTag(tag: string, name: string): Promise<TagToolResult>;
+  deleteTag(tag: string): Promise<TagToolResult>;
   openNote(noteId: string): Promise<CreateNoteToolResult>;
 }
 
@@ -225,6 +267,41 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         };
       }
 
+      case "read_notes": {
+        const parsed = readNotesInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        const noteIds = Array.from(new Set(parsed.data.noteIds));
+        const notes = await Promise.all(
+          noteIds.map((noteId) => port.readNote(noteId)),
+        );
+        const perNoteLimit = Math.min(
+          MAX_READ_NOTE_CHARS,
+          Math.floor(MAX_READ_NOTES_TOTAL_CHARS / notes.length),
+        );
+        return {
+          notes: notes.map((note) => ({
+            noteId: note.noteId,
+            title: note.title,
+            folderId: note.folderId,
+            content: note.content.slice(0, perNoteLimit),
+            chars: note.content.length,
+            truncated: note.content.length > perNoteLimit,
+          })),
+        };
+      }
+
+      case "list_notes": {
+        const parsed = listNotesInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        return { notes: await port.listNotes(parsed.data) };
+      }
+
+      case "set_note_pinned": {
+        const parsed = setNotePinnedInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        return port.setNotePinned(parsed.data.noteId, parsed.data.isPinned);
+      }
+
       case "list_folders": {
         const parsed = emptyNoteToolInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
@@ -282,6 +359,38 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         const parsed = createTagInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
         return port.createTag(parsed.data.name);
+      }
+
+      case "create_folder": {
+        const parsed = createFolderInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        return port.createFolder(parsed.data.name);
+      }
+
+      case "rename_folder": {
+        const parsed = renameFolderInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        return port.renameFolder(parsed.data.folder, parsed.data.name);
+      }
+
+      case "delete_folder": {
+        const parsed = deleteFolderInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        const deleted = await port.deleteFolder(parsed.data.folder);
+        return { ...deleted, deleted: true as const };
+      }
+
+      case "rename_tag": {
+        const parsed = renameTagInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        return port.renameTag(parsed.data.tag, parsed.data.name);
+      }
+
+      case "delete_tag": {
+        const parsed = deleteTagInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        const deleted = await port.deleteTag(parsed.data.tag);
+        return { ...deleted, deleted: true as const };
       }
 
       case "open_note": {

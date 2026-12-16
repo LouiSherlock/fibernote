@@ -46,7 +46,12 @@ import {
   exportNoteAsDocx,
   exportNoteAsMarkdown,
 } from "@/lib/export-note";
-import { moveNoteToFolder } from "@/lib/folder-store";
+import {
+  createFolder as createWorkspaceFolder,
+  deleteFolder as deleteWorkspaceFolder,
+  moveNoteToFolder,
+  renameFolder as renameWorkspaceFolder,
+} from "@/lib/folder-store";
 import { logout } from "@/lib/logout";
 import {
   deleteNote as deleteNoteRequest,
@@ -55,7 +60,11 @@ import {
   restoreTrashNotes as restoreTrashNotesRequest,
   saveNote,
 } from "@/lib/note-store";
-import { createTag as createWorkspaceTag } from "@/lib/tag-store";
+import {
+  createTag as createWorkspaceTag,
+  deleteTag as deleteWorkspaceTag,
+  saveTag as saveWorkspaceTag,
+} from "@/lib/tag-store";
 import { useUi } from "@/lib/ui-store";
 import {
   fetchNote,
@@ -1076,11 +1085,26 @@ export function NotesWorkspace({
     return folder;
   }
 
+  function toolAvailableTags() {
+    return [...tags, ...Array.from(aiCreatedTagsRef.current.values())];
+  }
+
+  function resolveToolTag(value: string) {
+    const normalized = value.trim().toLowerCase();
+    const tag = toolAvailableTags().find(
+      (item) =>
+        item.id === value || item.name.trim().toLowerCase() === normalized,
+    );
+    if (!tag) {
+      throw new Error(
+        `未找到标签“${value}”。请先调用 list_tags 查看现有标签。`,
+      );
+    }
+    return tag;
+  }
+
   function resolveToolTags(values: string[]) {
-    const available = [
-      ...tags,
-      ...Array.from(aiCreatedTagsRef.current.values()),
-    ];
+    const available = toolAvailableTags();
     const resolved = values.map((value) => {
       const normalized = value.trim().toLowerCase();
       const tag = available.find(
@@ -1096,6 +1120,28 @@ export function NotesWorkspace({
       return tag;
     });
     return Array.from(new Map(resolved.map((tag) => [tag.id, tag])).values());
+  }
+
+  function toolNoteItem(note: Note, trashed = false) {
+    const tagById = new Map(
+      toolAvailableTags().map((tag) => [tag.id, tag.name] as const),
+    );
+    return {
+      noteId: note.id,
+      title: note.title.trim() || "无标题笔记",
+      folderId: note.folderId,
+      folderName:
+        folders.find((folder) => folder.id === note.folderId)?.name ??
+        "未知文件夹",
+      updatedAt: note.updatedAt,
+      isPinned: note.isPinned,
+      tagIds: note.tagIds,
+      tagNames: note.tagIds
+        .map((tagId) => tagById.get(tagId))
+        .filter((name): name is string => Boolean(name)),
+      ...(note.preview?.trim() ? { preview: note.preview } : {}),
+      ...(trashed ? { trashed: true } : {}),
+    };
   }
 
   async function updateNoteTags(
@@ -1183,17 +1229,41 @@ export function NotesWorkspace({
       const results = await apiRequest<Note[]>(
         `/api/notes/search?${params.toString()}`,
       );
-      return results.slice(0, limit).map((note) => ({
-        noteId: note.id,
-        title: note.title.trim() || "无标题笔记",
-        folderId: note.folderId,
-        folderName:
-          folders.find((folder) => folder.id === note.folderId)?.name ??
-          "未知文件夹",
-        updatedAt: note.updatedAt,
-        ...(note.preview?.trim() ? { preview: note.preview } : {}),
-        ...(trash ? { trashed: true } : {}),
-      }));
+      return results.slice(0, limit).map((note) => toolNoteItem(note, trash));
+    },
+    async listNotes(filters) {
+      const params = new URLSearchParams();
+      if (filters.folder) {
+        params.set("folderId", resolveToolFolder(filters.folder).id);
+      }
+      if (filters.tag) {
+        params.set("tagId", resolveToolTag(filters.tag).id);
+      }
+      if (filters.pinned !== undefined) {
+        params.set("pinned", String(filters.pinned));
+      }
+      if (filters.trash) params.set("trash", "true");
+      const suffix = params.size > 0 ? `?${params.toString()}` : "";
+      const results = await apiRequest<Note[]>(`/api/notes${suffix}`);
+      return results
+        .slice(0, filters.limit ?? 20)
+        .map((note) => toolNoteItem(note, filters.trash === true));
+    },
+    async setNotePinned(noteId, isPinned) {
+      const note = await fetchNote(noteId);
+      if (note.deletedAt) {
+        throw new Error("笔记已在回收站中，无法置顶。");
+      }
+      if (note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以置顶笔记。");
+      }
+      const updated = await saveNote({ id: noteId, isPinned });
+      patchNote(updated);
+      return {
+        noteId: updated.id,
+        title: updated.title.trim() || "无标题笔记",
+        isPinned: updated.isPinned,
+      };
     },
     async readNote(noteId) {
       const live = aiNoteRef.current;
@@ -1281,10 +1351,7 @@ export function NotesWorkspace({
     },
     async createTag(name) {
       const normalized = name.trim();
-      const existing = [
-        ...tags,
-        ...Array.from(aiCreatedTagsRef.current.values()),
-      ].find(
+      const existing = toolAvailableTags().find(
         (tag) => tag.name.trim().toLowerCase() === normalized.toLowerCase(),
       );
       if (existing) {
@@ -1295,6 +1362,60 @@ export function NotesWorkspace({
       const tag = { id: tagId, name: normalized };
       aiCreatedTagsRef.current.set(tagId, tag);
       return { tagId, name: normalized };
+    },
+    async renameTag(tagValue, name) {
+      const target = resolveToolTag(tagValue);
+      const normalized = name.trim();
+      await saveWorkspaceTag({ id: target.id, name: normalized });
+      if (aiCreatedTagsRef.current.has(target.id)) {
+        aiCreatedTagsRef.current.set(target.id, {
+          id: target.id,
+          name: normalized,
+        });
+      }
+      return { tagId: target.id, name: normalized };
+    },
+    async deleteTag(tagValue) {
+      const target = resolveToolTag(tagValue);
+      await deleteWorkspaceTag(target.id);
+      aiCreatedTagsRef.current.delete(target.id);
+      if (selectedTagId === target.id) {
+        filterByTag(null);
+        select(null);
+        if (activeFolderId) navigateTo(folderPath(activeFolderId));
+      }
+      return { tagId: target.id, name: target.name };
+    },
+    async createFolder(name) {
+      const normalized = name.trim();
+      const folder = await createWorkspaceFolder(normalized);
+      return {
+        folderId: folder.id,
+        name: folder.name,
+        isDefault: folder.isDefault,
+      };
+    },
+    async renameFolder(folderValue, name) {
+      const target = resolveToolFolder(folderValue);
+      const normalized = name.trim();
+      await renameWorkspaceFolder(target.id, normalized);
+      return {
+        folderId: target.id,
+        name: normalized,
+        isDefault: target.isDefault,
+      };
+    },
+    async deleteFolder(folderValue) {
+      const target = resolveToolFolder(folderValue);
+      if (target.isDefault) {
+        throw new Error("默认笔记不能修改或删除。");
+      }
+      await deleteWorkspaceFolder(target.id);
+      if (selectedFolderId === target.id && defaultFolder) {
+        selectFolder(defaultFolder.id);
+        navigateTo(folderPath(defaultFolder.id));
+      }
+      return { folderId: target.id, name: target.name };
     },
     async openNote(noteId) {
       const note = await fetchNote(noteId);
