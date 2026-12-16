@@ -138,6 +138,7 @@ export function NotesWorkspace({
   const aiCreatedTagsRef = useRef<Map<string, Tag>>(new Map());
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isAiPanelMounted, setIsAiPanelMounted] = useState(false);
+  const [aiPanelSession, setAiPanelSession] = useState(0);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const leaveEditorAlert = useImperativeAlertDialog();
@@ -1049,6 +1050,9 @@ export function NotesWorkspace({
       closeAiPanel();
       return;
     }
+    // Remount the panel so every open starts with a fresh empty conversation;
+    // the previous conversation is flushed by the outgoing panel's unmount.
+    setAiPanelSession((current) => current + 1);
     setIsSideNavCollapsed(true);
     setIsAiPanelMounted(true);
     setIsAiOpen(true);
@@ -1550,6 +1554,7 @@ export function NotesWorkspace({
                     />
                   ) : null}
                   <AiAssistantPanel
+                    key={`ai-panel-${aiPanelSession}`}
                     isOpen={isAiOpen}
                     onExitComplete={handleAiExitComplete}
                     onClose={closeAiPanel}
@@ -1577,6 +1582,7 @@ export function NotesWorkspace({
 
       {isCompact ? (
         <AiAssistantPanel
+          key={`ai-panel-${aiPanelSession}`}
           isOpen={isAiOpen}
           onClose={closeAiPanel}
           noteId={selectedId}

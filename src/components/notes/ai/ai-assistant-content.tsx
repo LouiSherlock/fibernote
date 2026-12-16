@@ -81,6 +81,25 @@ interface PendingConversationSave {
   body: SaveAiConversationRequest;
 }
 
+function mergeConversationSummaries(
+  local: AiConversationSummary[],
+  remote: AiConversationSummary[],
+) {
+  const byId = new Map(remote.map((item) => [item.id, item]));
+  for (const item of local) {
+    const existing = byId.get(item.id);
+    if (!existing || item.updatedAt >= existing.updatedAt) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const updatedDiff = b.updatedAt.localeCompare(a.updatedAt);
+    return updatedDiff !== 0
+      ? updatedDiff
+      : b.createdAt.localeCompare(a.createdAt);
+  });
+}
+
 export function AiAssistantContent({
   onClose,
   noteId,
@@ -207,9 +226,8 @@ export function AiAssistantContent({
   const [toolTimings] = useState(() => new Map<string, ToolTiming>());
   const toolTimeoutStopRef = useRef(false);
   const [toolClock, setToolClock] = useState(() => Date.now());
-  const [historyState, setHistoryState] = useState<ConversationHistoryState>(
-    "loading",
-  );
+  const [historyState, setHistoryState] =
+    useState<ConversationHistoryState>("ready");
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [conversations, setConversations] = useState<AiConversationSummary[]>(
     [],
@@ -225,6 +243,7 @@ export function AiAssistantContent({
   >(null);
 
   const loadSeqRef = useRef(0);
+  const conversationsRevisionRef = useRef(0);
   const activeConversationTokenRef = useRef(0);
   const conversationIdRef = useRef<string | null>(null);
   const historyStateRef = useRef(historyState);
@@ -299,6 +318,7 @@ export function AiAssistantContent({
 
   const applyConversationSummary = useCallback(
     (summary: AiConversationSummary) => {
+      conversationsRevisionRef.current += 1;
       setConversations((previous) => {
         const next = previous.filter((item) => item.id !== summary.id);
         next.push(summary);
@@ -487,51 +507,34 @@ export function AiAssistantContent({
     };
   }, [cancelSaveTimer]);
 
-  // Restore the most recent conversation once when the panel opens. Notes are
-  // independent from conversations; changing notes does not reload history.
+  // Opening a panel always starts with a fresh empty conversation; previous
+  // conversations stay available through the history dialog. The list itself
+  // loads in the background so the composer is usable immediately.
   useEffect(() => {
-    const seq = ++loadSeqRef.current;
     const controller = new AbortController();
     let cancelled = false;
+    const startRevision = conversationsRevisionRef.current;
 
-    void (async () => {
-      try {
-        const list = await listAiConversations(controller.signal);
-        if (cancelled || seq !== loadSeqRef.current) return;
-        setConversations(list.conversations);
-        setHasLoadedConversationList(true);
-        const latest = list.conversations[0];
-        if (latest) {
-          const detail = await fetchAiConversation(
-            latest.id,
-            controller.signal,
-          );
-          if (cancelled || seq !== loadSeqRef.current) return;
-          applyConversationSnapshot(detail.conversation);
-        }
-        setHistoryState("ready");
-      } catch (loadError) {
-        if (cancelled || seq !== loadSeqRef.current) return;
-        if (
-          loadError instanceof DOMException &&
-          loadError.name === "AbortError"
-        ) {
-          return;
-        }
-        setHistoryError(
-          loadError instanceof Error && loadError.message
-            ? loadError.message
-            : "AI 对话历史加载失败。",
+    void listAiConversations(controller.signal)
+      .then((list) => {
+        if (cancelled) return;
+        setConversations((previous) =>
+          conversationsRevisionRef.current === startRevision
+            ? list.conversations
+            : mergeConversationSummaries(previous, list.conversations),
         );
-        setHistoryState("error");
-      }
-    })();
+        setHasLoadedConversationList(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHasLoadedConversationList(true);
+      });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [applyConversationSnapshot]);
+  }, []);
 
   // Tool calls have no duration in the UI message stream, so time them from
   // the first render that shows the call until its output lands.
@@ -1111,6 +1114,7 @@ export function AiAssistantContent({
         if (saveDrainRef.current) await saveDrainRef.current;
       }
       await deleteAiConversation(id);
+      conversationsRevisionRef.current += 1;
       setConversations((previous) =>
         previous.filter((item) => item.id !== id),
       );
