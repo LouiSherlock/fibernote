@@ -43,7 +43,7 @@
 - 查询 key 统一来自 `src/lib/workspace-query.ts`：`workspaceKey`、`noteKey(id)`、`noteListKey(filters)`；列表 key 包含 `{ folderId, tagId, trash, query }`。
 - 写操作成功后优先原地补缓存：`patchNote(note)` 会同步详情、列表顺序（置顶优先，再按 `updatedAt` 倒序）与标签统计；只有结构性变更（删除文件夹/标签等）才调用 `invalidateWorkspace()`。
 - 组件不要直接 `fetch`：使用 `apiRequest`、`apiFormRequest`（FormData）、`apiBlobRequest`（二进制下载）、`useNotesQuery` / `useNoteDetail`、`hooks/use-workspace-mutations.ts`。
-- 跨标签页同步依赖 `BroadcastChannel` / localStorage；新增写操作时沿用 `patchNote` / `invalidateWorkspace`，不要绕开缓存层。批量删除/移动属于结构性变更，统一调用 `invalidateWorkspace()`。
+- 新增写操作时沿用 `patchNote` / `invalidateWorkspace`，不要绕开缓存层。批量删除/移动属于结构性变更，统一调用 `invalidateWorkspace()`。
 - 所有 Toast 使用 `@/hooks/use-toast`，统一 2.5 秒自动关闭（包含错误 Toast），不要直接从 Astryx 导入 `useToast`。
 - Dashboard 首屏由 `src/app/(dashboard)/layout.tsx` 在服务端预取 workspace 并 hydration，客户端不要重复请求。
 

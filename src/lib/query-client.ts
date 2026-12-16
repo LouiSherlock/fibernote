@@ -32,6 +32,4 @@ export function getBrowserQueryClient(accountId?: string) {
   return browserClient;
 }
 
-export function getBrowserAccountId() {
-  return browserAccountId;
-}
+

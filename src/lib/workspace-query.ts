@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
-import { getBrowserAccountId, getBrowserQueryClient } from "@/lib/query-client";
+import { getBrowserQueryClient } from "@/lib/query-client";
 import type {
   Note,
   NoteListItem,
@@ -15,56 +15,6 @@ export const noteListKey = (filters: {
   trash: boolean;
   query: string;
 }) => ["notes", "list", filters] as const;
-
-const CHANNEL_NAME = "fibernote-workspace-cache";
-let changeChannel: BroadcastChannel | null = null;
-
-function broadcastChange(
-  noteId?: string,
-  workspaceChanged = false,
-  note?: Note,
-) {
-  const accountId = getBrowserAccountId();
-  if (!accountId) return;
-  const message = {
-    accountId,
-    noteId,
-    workspaceChanged,
-    nonce: crypto.randomUUID(),
-  };
-  if (typeof BroadcastChannel !== "undefined") {
-    changeChannel ??= new BroadcastChannel(CHANNEL_NAME);
-    // Keep note content in the ephemeral channel only. Do not write document
-    // bodies to localStorage; it is merely the invalidation fallback.
-    changeChannel.postMessage({ ...message, ...(note ? { note } : {}) });
-  }
-  try {
-    // Storage events are a reliable fallback for older browsers and tabs where
-    // BroadcastChannel delivery is unavailable.
-    window.localStorage.setItem(CHANNEL_NAME, JSON.stringify(message));
-  } catch {
-    // Private browsing may disable storage; BroadcastChannel still works there.
-  }
-}
-
-function broadcastClearNotes() {
-  const accountId = getBrowserAccountId();
-  if (!accountId) return;
-  const message = {
-    accountId,
-    clearNotes: true,
-    nonce: crypto.randomUUID(),
-  };
-  if (typeof BroadcastChannel !== "undefined") {
-    changeChannel ??= new BroadcastChannel(CHANNEL_NAME);
-    changeChannel.postMessage(message);
-  }
-  try {
-    window.localStorage.setItem(CHANNEL_NAME, JSON.stringify(message));
-  } catch {
-    // Private browsing may disable storage; BroadcastChannel still works there.
-  }
-}
 
 export function summaryOf(note: Note): NoteSummary {
   return {
@@ -100,7 +50,6 @@ export function patchWorkspace(
   getBrowserQueryClient().setQueryData<Workspace>(workspaceKey, (current) =>
     current ? updater(current) : current,
   );
-  broadcastChange();
 }
 
 // Keeps the list summary and the cached body of a note in step with a write.
@@ -151,13 +100,11 @@ export function patchNote(note: Note) {
     previous.tagIds.length !== note.tagIds.length ||
     previous.tagIds.some((id, index) => id !== note.tagIds[index]);
   if (changedStats) void client.invalidateQueries({ queryKey: workspaceKey });
-  broadcastChange(note.id, changedStats, note);
 }
 
 // Structural changes (deleting a folder moves notes, deleting a tag edits notes)
 // touch many rows, so they refetch instead of trying to mirror the server.
 export function invalidateWorkspace() {
-  broadcastChange();
   const client = getBrowserQueryClient();
   return Promise.all([
     client.invalidateQueries({ queryKey: workspaceKey }),
@@ -168,17 +115,14 @@ export function invalidateWorkspace() {
 export function removeNoteCache(id: string) {
   const client = getBrowserQueryClient();
   client.removeQueries({ queryKey: noteKey(id) });
-  broadcastChange(id);
 }
 
 export function removeNoteCaches(ids: string[]) {
   if (ids.length === 0) return;
   const client = getBrowserQueryClient();
   for (const id of ids) client.removeQueries({ queryKey: noteKey(id) });
-  broadcastChange();
 }
 
 export function removeAllNoteCaches() {
   getBrowserQueryClient().removeQueries({ queryKey: ["note"] });
-  broadcastClearNotes();
 }
