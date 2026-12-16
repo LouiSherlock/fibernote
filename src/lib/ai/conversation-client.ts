@@ -1,6 +1,7 @@
 import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import type {
   AiAttachment,
+  AiAttachedNote,
   AiConversationImageRecord,
   AiConversationListResponse,
   AiConversationResponse,
@@ -26,6 +27,7 @@ export function buildAiConversationSaveRequest(input: {
   messages: FibernoteUIMessage[];
   messageAttachments: Record<string, AiAttachment[]>;
   messageImages: Record<string, AiImageAttachment[]>;
+  messageNotes: Record<string, AiAttachedNote[]>;
 }): SaveAiConversationRequest {
   const messageIds = new Set(input.messages.map((message) => message.id));
   const messages: SaveAiConversationRequest["messages"] = [];
@@ -57,10 +59,20 @@ export function buildAiConversationSaveRequest(input: {
     }));
   }
 
+  const messageNotes: Record<string, AiAttachedNote[]> = {};
+  for (const [id, notes] of Object.entries(input.messageNotes)) {
+    if (!messageIds.has(id) || notes.length === 0) continue;
+    messageNotes[id] = notes.map((note) => ({
+      id: note.id,
+      title: note.title,
+    }));
+  }
+
   return {
     messages,
     messageAttachments,
     messageImages,
+    messageNotes,
   };
 }
 

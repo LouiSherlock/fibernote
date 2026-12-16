@@ -50,6 +50,20 @@ describe("buildAiConversationSaveRequest", () => {
         ],
         orphan: [],
       },
+      messageNotes: {
+        u1: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            title: "参考笔记",
+          },
+        ],
+        orphan: [
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            title: "孤立笔记",
+          },
+        ],
+      },
     });
 
     expect(payload.messages).toEqual([
@@ -68,6 +82,14 @@ describe("buildAiConversationSaveRequest", () => {
         },
       ],
     });
+    expect(payload.messageNotes).toEqual({
+      u1: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          title: "参考笔记",
+        },
+      ],
+    });
   });
 
   it("drops unsupported message roles", () => {
@@ -78,6 +100,7 @@ describe("buildAiConversationSaveRequest", () => {
       ],
       messageAttachments: {},
       messageImages: {},
+      messageNotes: {},
     });
 
     expect(payload.messages.map((item) => item.id)).toEqual(["u1"]);

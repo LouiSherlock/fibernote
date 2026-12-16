@@ -1,0 +1,1 @@
+ALTER TABLE "ai_messages" ADD COLUMN "notes" jsonb DEFAULT '[]'::jsonb NOT NULL;

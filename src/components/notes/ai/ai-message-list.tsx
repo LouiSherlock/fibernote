@@ -12,15 +12,21 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
+import { Token } from "@astryxdesign/core/Token";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, FileText } from "lucide-react";
 import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
-import type { AiAttachment, AiImageAttachment } from "@/lib/ai/types";
+import type {
+  AiAttachment,
+  AiAttachedNote,
+  AiImageAttachment,
+} from "@/lib/ai/types";
 import { AttachmentReferenceCard } from "./ai-attachment-reference";
 import {
   deletedNoteIdsInMessages,
   formatToolDuration,
   messageText,
+  shortTitle,
   toolStatuses,
   type ToolTiming,
 } from "./ai-chat-utils";
@@ -34,6 +40,7 @@ interface AiMessageListProps {
   toolClock: number;
   messageImages: Record<string, AiImageAttachment[]>;
   messageAttachments: Record<string, AiAttachment[]>;
+  messageNotes: Record<string, AiAttachedNote[]>;
   copiedId: string | null;
   onCopyMessage: (message: FibernoteUIMessage) => void;
   onOpenToolNote: (noteId: string, folderId?: string) => void;
@@ -50,6 +57,7 @@ export function AiMessageList({
   toolClock,
   messageImages,
   messageAttachments,
+  messageNotes,
   copiedId,
   onCopyMessage,
   onOpenToolNote,
@@ -74,6 +82,7 @@ export function AiMessageList({
           isStreaming && message.id === lastMessage?.id;
         const sentAttachments = messageAttachments[message.id] ?? [];
         const sentImages = messageImages[message.id] ?? [];
+        const sentNotes = messageNotes[message.id] ?? [];
 
         return (
           <ChatMessage
@@ -97,13 +106,28 @@ export function AiMessageList({
               ) : undefined
             }
           >
-            {sentImages.length > 0 || sentAttachments.length > 0 ? (
+            {sentImages.length > 0 ||
+            sentAttachments.length > 0 ||
+            sentNotes.length > 0 ? (
               <ChatMessageBubble
                 variant="ghost"
                 width="100%"
                 className="ai-attachment-bubble"
               >
                 <VStack gap={1.5} width="100%" hAlign="end">
+                  {sentNotes.length > 0 ? (
+                    <HStack gap={1} wrap="wrap" hAlign="end">
+                      {sentNotes.map((note) => (
+                        <Token
+                          key={note.id}
+                          label={shortTitle(note.title)}
+                          icon={<Icon icon={FileText} size="sm" />}
+                          size="sm"
+                          onClick={() => onOpenToolNote(note.id)}
+                        />
+                      ))}
+                    </HStack>
+                  ) : null}
                   {sentImages.length > 0 ? (
                     <HStack gap={1.5} wrap="wrap" hAlign="end">
                       {sentImages.map((image) => (

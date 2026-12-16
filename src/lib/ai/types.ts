@@ -81,6 +81,7 @@ export interface SaveAiConversationRequest {
   }[];
   messageAttachments: Record<string, AiAttachment[]>;
   messageImages: Record<string, AiConversationImageRecord[]>;
+  messageNotes: Record<string, AiAttachedNote[]>;
 }
 
 export interface AiConversationSummary {
@@ -102,6 +103,7 @@ export interface AiConversationSnapshot {
   messages: FibernoteUIMessage[];
   messageAttachments: Record<string, AiAttachment[]>;
   messageImages: Record<string, AiImageAttachment[]>;
+  messageNotes: Record<string, AiAttachedNote[]>;
 }
 
 export interface AiConversationResponse {

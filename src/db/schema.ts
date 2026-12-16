@@ -23,6 +23,11 @@ export type StoredAiImage = {
 
 export type StoredAiMessagePart = Record<string, unknown>;
 
+export type StoredAiNoteReference = {
+  id: string;
+  title: string;
+};
+
 export const folders = pgTable(
   "folders",
   {
@@ -159,6 +164,10 @@ export const aiMessages = pgTable(
     parts: jsonb("parts").$type<StoredAiMessagePart[]>().notNull().default([]),
     attachments: jsonb("attachments").$type<unknown[]>().notNull().default([]),
     images: jsonb("images").$type<StoredAiImage[]>().notNull().default([]),
+    notes: jsonb("notes")
+      .$type<StoredAiNoteReference[]>()
+      .notNull()
+      .default([]),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -174,6 +174,7 @@ function messageRows(
     role: message.role,
     parts: message.parts,
     attachments: input.messageAttachments[message.id] ?? [],
+    notes: input.messageNotes[message.id] ?? [],
     images: normalizeStoredImages(
       userId,
       input.messageImages[message.id] ?? [],
@@ -231,6 +232,10 @@ export async function getAiConversation(
 
   const messageAttachments: Record<string, AiAttachment[]> = {};
   const messageImages: Record<string, AiImageAttachment[]> = {};
+  const messageNotes: Record<
+    string,
+    { id: string; title: string }[]
+  > = {};
   const messages: FibernoteUIMessage[] = [];
 
   for (const row of rows) {
@@ -245,6 +250,11 @@ export async function getAiConversation(
       : [];
     if (attachments.length > 0) {
       messageAttachments[row.messageId] = attachments;
+    }
+
+    const notes = Array.isArray(row.notes) ? row.notes : [];
+    if (notes.length > 0) {
+      messageNotes[row.messageId] = notes;
     }
 
     const images: AiImageAttachment[] = [];
@@ -273,6 +283,7 @@ export async function getAiConversation(
     messages,
     messageAttachments,
     messageImages,
+    messageNotes,
   };
 }
 

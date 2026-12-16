@@ -4,6 +4,12 @@ import {
   MAX_ATTACHMENTS,
 } from "@/lib/ai/attachment-utils";
 import { MAX_IMAGES, MAX_IMAGE_BYTES } from "@/lib/ai/image-utils";
+import { MAX_ATTACHED_NOTES } from "@/lib/ai/types";
+
+const noteReferenceSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().max(500),
+});
 
 const attachmentSchema = z.object({
   id: z.string().min(1).max(200),
@@ -36,6 +42,9 @@ export const saveAiConversationSchema = z.object({
     .default({}),
   messageImages: z
     .record(z.string(), z.array(imageSchema).max(MAX_IMAGES))
+    .default({}),
+  messageNotes: z
+    .record(z.string(), z.array(noteReferenceSchema).max(MAX_ATTACHED_NOTES))
     .default({}),
 });
 

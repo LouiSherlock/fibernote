@@ -78,6 +78,13 @@
       "when": 1797397335601,
       "tag": "0010_standalone_ai_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797422614227,
+      "tag": "0011_soft_maximus",
+      "breakpoints": true
     }
   ]
 }

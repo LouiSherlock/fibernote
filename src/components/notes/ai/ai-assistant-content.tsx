@@ -259,9 +259,13 @@ export function AiAssistantContent({
   const [messageAttachments, setMessageAttachments] = useState<
     Record<string, AiAttachment[]>
   >({});
+  const [messageNotes, setMessageNotes] = useState<
+    Record<string, AiAttachedNote[]>
+  >({});
   const [previewAttachment, setPreviewAttachment] =
     useState<AiAttachment | null>(null);
   const pendingAttachmentsRef = useRef<AiAttachment[] | null>(null);
+  const pendingNotesRef = useRef<AiAttachedNote[] | null>(null);
   // Attachments already sent stay in the conversation context but leave the
   // composer, so the drawer only shows what the next message will add.
   const sentAttachmentsRef = useRef<AiAttachment[]>([]);
@@ -302,7 +306,13 @@ export function AiAssistantContent({
     messages: FibernoteUIMessage[];
     messageAttachments: Record<string, AiAttachment[]>;
     messageImages: Record<string, AiImageAttachment[]>;
-  }>({ messages: [], messageAttachments: {}, messageImages: {} });
+    messageNotes: Record<string, AiAttachedNote[]>;
+  }>({
+    messages: [],
+    messageAttachments: {},
+    messageImages: {},
+    messageNotes: {},
+  });
   const pendingSaveRef = useRef<PendingConversationSave | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const saveDrainRef = useRef<Promise<void> | null>(null);
@@ -326,8 +336,13 @@ export function AiAssistantContent({
   }, [historyState]);
 
   useEffect(() => {
-    snapshotRef.current = { messages, messageAttachments, messageImages };
-  }, [messages, messageAttachments, messageImages]);
+    snapshotRef.current = {
+      messages,
+      messageAttachments,
+      messageImages,
+      messageNotes,
+    };
+  }, [messages, messageAttachments, messageImages, messageNotes]);
 
   const modelsQuery = useQuery({
     queryKey: ["ai", "models"],
@@ -404,6 +419,7 @@ export function AiAssistantContent({
       setChatMessagesRef.current(conversation.messages);
       setMessageAttachments(conversation.messageAttachments ?? {});
       setMessageImages(conversation.messageImages ?? {});
+      setMessageNotes(conversation.messageNotes ?? {});
       setAttachedNotes([]);
       setAttachments([]);
       setImages([]);
@@ -418,6 +434,7 @@ export function AiAssistantContent({
         [],
       );
       pendingAttachmentsRef.current = null;
+      pendingNotesRef.current = null;
       pendingImagesRef.current = null;
       runtime.reset();
       transport.setRequestBody(null);
@@ -444,11 +461,13 @@ export function AiAssistantContent({
     setMessages([]);
     setAttachments([]);
     setMessageAttachments({});
+    setMessageNotes({});
     setPreviewAttachment(null);
     setImages([]);
     setMessageImages({});
     setPreviewImage(null);
     pendingAttachmentsRef.current = null;
+    pendingNotesRef.current = null;
     sentAttachmentsRef.current = [];
     pendingImagesRef.current = null;
     runtime.reset();
@@ -541,6 +560,7 @@ export function AiAssistantContent({
         messages: snapshot.messages,
         messageAttachments: snapshot.messageAttachments,
         messageImages: snapshot.messageImages,
+        messageNotes: snapshot.messageNotes,
       }),
     };
     void drainSaveQueue();
@@ -668,6 +688,24 @@ export function AiAssistantContent({
     setImages([]);
   }, [messages]);
 
+  // Keep the notes attached for this turn on its user message so the
+  // reference survives history reloads alongside images and file attachments.
+  useEffect(() => {
+    const pending = pendingNotesRef.current;
+    if (!pending || pending.length === 0) return;
+    const lastUserMessage = [...messages].reverse().find((message) => {
+      return message.role === "user";
+    });
+    if (!lastUserMessage) return;
+
+    pendingNotesRef.current = null;
+    setMessageNotes((previous) =>
+      previous[lastUserMessage.id]
+        ? previous
+        : { ...previous, [lastUserMessage.id]: pending },
+    );
+  }, [messages]);
+
   const isStreaming = status === "submitted" || status === "streaming";
   const hasPendingTool = messages.some((message) =>
     message.parts.some((raw) => {
@@ -713,6 +751,7 @@ export function AiAssistantContent({
     isGenerating,
     messageAttachments,
     messageImages,
+    messageNotes,
     messages,
   ]);
 
@@ -812,6 +851,8 @@ export function AiAssistantContent({
     setMessages(messages.slice(0, lastUserIndex));
     setMessageImages((previous) => omitKey(previous, userMessage.id));
     setMessageAttachments((previous) => omitKey(previous, userMessage.id));
+    setMessageNotes((previous) => omitKey(previous, userMessage.id));
+    pendingNotesRef.current = null;
 
     if (text) {
       setDraft((previous) => (previous.trim() ? previous : text));
@@ -904,6 +945,13 @@ export function AiAssistantContent({
       sentAttachmentsRef.current,
       attachments,
     );
+    if (attachedNotesPayload.length > 0) {
+      pendingNotesRef.current = attachedNotesPayload.map((note) => ({
+        ...note,
+      }));
+    } else {
+      pendingNotesRef.current = null;
+    }
     turnContextRef.current = {
       turnId: crypto.randomUUID(),
       noteId: isCurrentNoteAttached ? targetNoteId : null,
@@ -946,6 +994,7 @@ export function AiAssistantContent({
       { body },
     ).catch(() => {
       pendingAttachmentsRef.current = null;
+      pendingNotesRef.current = null;
       pendingImagesRef.current = null;
       transport.setRequestBody(null);
       turnContextRef.current = null;
@@ -1384,6 +1433,7 @@ export function AiAssistantContent({
               toolClock={toolClock}
               messageImages={messageImages}
               messageAttachments={messageAttachments}
+              messageNotes={messageNotes}
               copiedId={copiedId}
               onCopyMessage={(message) => void copyMessage(message)}
               onOpenToolNote={openToolNote}
