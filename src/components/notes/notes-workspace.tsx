@@ -1447,6 +1447,7 @@ export function NotesWorkspace({
         banner={banner}
         topNav={
           <AppTopNav
+            accountId={accountId}
             accountName={accountName}
             accountEmail={accountEmail}
             isNarrow={isNarrow}
@@ -1461,6 +1462,7 @@ export function NotesWorkspace({
           <AppSideNav
             folders={folders}
             tags={tags}
+            accountId={accountId}
             accountName={accountName}
             accountEmail={accountEmail}
             selectedFolderId={

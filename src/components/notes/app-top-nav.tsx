@@ -9,9 +9,14 @@ import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { LogOut, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import {
+  UserAvatar,
+  refreshUserAvatarSeed,
+} from "@/components/common/user-avatar";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
 interface AppTopNavProps {
+  accountId: string;
   accountName: string;
   accountEmail: string;
   isNarrow: boolean;
@@ -23,6 +28,7 @@ interface AppTopNavProps {
 }
 
 export function AppTopNav({
+  accountId,
   accountName,
   accountEmail,
   isNarrow,
@@ -66,11 +72,17 @@ export function AppTopNav({
           {isDrawerNav ? null : (
             <DropdownMenu
               presentation="adaptive"
-              button={{
-                label: isNarrow ? "账户" : accountName,
-                variant: "ghost",
-                size: "sm",
-              }}
+              renderTrigger={(triggerProps) => (
+                <UserAvatar
+                  {...triggerProps}
+                  userId={accountId}
+                  name={accountName}
+                  size="sm"
+                  changeOnClick={false}
+                  alt={`${isNarrow ? "账户" : accountName}的账户菜单`}
+                  tooltip="账户菜单"
+                />
+              )}
               header={
                 <VStack gap={0.5} padding={2}>
                   <Text type="label" color="primary" weight="semibold">
@@ -82,6 +94,11 @@ export function AppTopNav({
                 </VStack>
               }
               items={[
+                {
+                  label: "更换头像",
+                  icon: RefreshCw,
+                  onClick: () => refreshUserAvatarSeed(accountId),
+                },
                 { type: "divider" },
                 {
                   label: "回收站",

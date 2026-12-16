@@ -2,7 +2,6 @@
 
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { ButtonGroup } from "@astryxdesign/core/ButtonGroup";
@@ -34,6 +33,7 @@ import {
   Tag as TagIcon,
   Trash2,
 } from "lucide-react";
+import { UserAvatar } from "@/components/common/user-avatar";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import {
   ALL_NOTES_FOLDER_ID,
@@ -44,6 +44,7 @@ import {
 interface AppSideNavProps {
   folders: Folder[];
   tags: Tag[];
+  accountId: string;
   accountName: string;
   accountEmail: string;
   selectedFolderId: string;
@@ -184,6 +185,7 @@ function ManagedTagCapsule({
 export function AppSideNav({
   folders,
   tags,
+  accountId,
   accountName,
   accountEmail,
   selectedFolderId,
@@ -307,7 +309,7 @@ export function AppSideNav({
           <VStack gap={3}>
             <HStack width="100%" gap={2} vAlign="center" hAlign="between">
               <HStack gap={2} vAlign="center" className="min-w-0">
-                <Avatar name={accountName} size="sm" />
+                <UserAvatar userId={accountId} name={accountName} size="md" />
                 <VStack gap={0} className="min-w-0">
                   <Text type="label" size="sm" weight="medium" maxLines={1}>
                     {accountName}
