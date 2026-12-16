@@ -1,5 +1,8 @@
 export type NoteRole = "owner" | "editor" | "viewer";
 
+/** Virtual sidebar view that lists notes from every folder. */
+export const ALL_NOTES_FOLDER_ID = "all";
+
 export interface Folder {
   id: string;
   name: string;

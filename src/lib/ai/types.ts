@@ -65,7 +65,6 @@ export interface AiConversationImageRecord {
 }
 
 export interface SaveAiConversationRequest {
-  conversationId: string | null;
   messages: {
     id: string;
     role: "user" | "assistant";
@@ -75,9 +74,20 @@ export interface SaveAiConversationRequest {
   messageImages: Record<string, AiConversationImageRecord[]>;
 }
 
+export interface AiConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiConversationListResponse {
+  conversations: AiConversationSummary[];
+}
+
 export interface AiConversationSnapshot {
   id: string;
-  noteId: string;
+  title: string;
   createdAt: string;
   updatedAt: string;
   messages: FibernoteUIMessage[];
@@ -86,15 +96,11 @@ export interface AiConversationSnapshot {
 }
 
 export interface AiConversationResponse {
-  conversation: AiConversationSnapshot | null;
+  conversation: AiConversationSnapshot;
 }
 
 export interface SaveAiConversationResponse {
-  conversation: {
-    id: string;
-    noteId: string;
-    updatedAt: string;
-  };
+  conversation: AiConversationSummary;
 }
 
 /** Editor hooks the AI panel uses to apply prepared note content. */

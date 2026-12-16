@@ -22,7 +22,6 @@ const imageSchema = z.object({
 });
 
 export const saveAiConversationSchema = z.object({
-  conversationId: z.string().uuid().nullable().optional(),
   messages: z
     .array(
       z.object({

@@ -2,6 +2,7 @@ import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import type {
   AiAttachment,
   AiConversationImageRecord,
+  AiConversationListResponse,
   AiConversationResponse,
   AiImageAttachment,
   SaveAiConversationRequest,
@@ -9,21 +10,19 @@ import type {
 } from "@/lib/ai/types";
 import { apiRequest } from "@/lib/api-client";
 
-function currentConversationPath(noteId: string) {
-  return `/api/notes/${noteId}/ai-conversations/current`;
+export function listAiConversations(signal?: AbortSignal) {
+  return apiRequest<AiConversationListResponse>("/api/ai/conversations", {
+    signal,
+  });
 }
 
-export function fetchCurrentAiConversation(
-  noteId: string,
-  signal?: AbortSignal,
-) {
-  return apiRequest<AiConversationResponse>(currentConversationPath(noteId), {
+export function fetchAiConversation(id: string, signal?: AbortSignal) {
+  return apiRequest<AiConversationResponse>(`/api/ai/conversations/${id}`, {
     signal,
   });
 }
 
 export function buildAiConversationSaveRequest(input: {
-  conversationId: string | null;
   messages: FibernoteUIMessage[];
   messageAttachments: Record<string, AiAttachment[]>;
   messageImages: Record<string, AiImageAttachment[]>;
@@ -59,20 +58,26 @@ export function buildAiConversationSaveRequest(input: {
   }
 
   return {
-    conversationId: input.conversationId,
     messages,
     messageAttachments,
     messageImages,
   };
 }
 
-export function saveCurrentAiConversation(
-  noteId: string,
+export function createAiConversation(body: SaveAiConversationRequest) {
+  return apiRequest<SaveAiConversationResponse>("/api/ai/conversations", {
+    method: "POST",
+    body,
+  });
+}
+
+export function saveAiConversation(
+  id: string,
   body: SaveAiConversationRequest,
   options: { keepalive?: boolean } = {},
 ) {
   return apiRequest<SaveAiConversationResponse>(
-    currentConversationPath(noteId),
+    `/api/ai/conversations/${id}`,
     {
       method: "PUT",
       body,
@@ -81,8 +86,8 @@ export function saveCurrentAiConversation(
   );
 }
 
-export function clearCurrentAiConversation(noteId: string) {
-  return apiRequest<void>(currentConversationPath(noteId), {
+export function deleteAiConversation(id: string) {
+  return apiRequest<void>(`/api/ai/conversations/${id}`, {
     method: "DELETE",
   });
 }

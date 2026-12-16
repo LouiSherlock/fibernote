@@ -8,7 +8,7 @@ import {
 import type { Folder } from "@/lib/workspace-types";
 
 const folders: Folder[] = [
-  { id: "default-id", name: "默认文件夹", isDefault: true },
+  { id: "default-id", name: "默认笔记", isDefault: true },
   { id: "work-id", name: "工作", isDefault: false },
 ];
 
@@ -45,7 +45,7 @@ describe("deriveNoteTitle", () => {
 describe("resolveCreateFolder", () => {
   it("keeps the active folder when the model fills in the default folder", () => {
     expect(
-      resolveCreateFolder(folders, "默认文件夹", "work-id", "work-id", "总结这个"),
+      resolveCreateFolder(folders, "默认笔记", "work-id", "work-id", "总结这个"),
     ).toBe(folders[1]);
   });
 
@@ -77,10 +77,10 @@ describe("resolveCreateFolder", () => {
     expect(
       resolveCreateFolder(
         folders,
-        "默认文件夹",
+        "默认笔记",
         "work-id",
         "work-id",
-        "放到默认文件夹",
+        "放到默认笔记",
       ),
     ).toBe(folders[0]);
   });

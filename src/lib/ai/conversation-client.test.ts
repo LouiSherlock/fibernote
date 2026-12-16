@@ -16,7 +16,6 @@ function message(
 describe("buildAiConversationSaveRequest", () => {
   it("keeps only maps for existing messages and strips ephemeral image URLs", () => {
     const payload = buildAiConversationSaveRequest({
-      conversationId: "conv-1",
       messages: [message("u1", "user"), message("a1", "assistant")],
       messageAttachments: {
         u1: [
@@ -53,7 +52,6 @@ describe("buildAiConversationSaveRequest", () => {
       },
     });
 
-    expect(payload.conversationId).toBe("conv-1");
     expect(payload.messages).toEqual([
       { id: "u1", role: "user", parts: [{ type: "text", text: "u1" }] },
       { id: "a1", role: "assistant", parts: [{ type: "text", text: "a1" }] },
@@ -74,7 +72,6 @@ describe("buildAiConversationSaveRequest", () => {
 
   it("drops unsupported message roles", () => {
     const payload = buildAiConversationSaveRequest({
-      conversationId: null,
       messages: [
         { id: "s1", role: "system", parts: [] } as unknown as FibernoteUIMessage,
         message("u1", "user"),

@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { aiConversations, aiMessages, type StoredAiImage } from "@/db/schema";
 import type { SaveAiConversationInput } from "@/lib/ai/conversation-schema";
 import { ownedImageKeyFromUrl } from "@/lib/ai/image-parts";
 import type {
   AiAttachment,
   AiConversationSnapshot,
+  AiConversationSummary,
   AiImageAttachment,
 } from "@/lib/ai/types";
 import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
@@ -90,6 +91,35 @@ function normalizeStoredImages(
   return result;
 }
 
+export function conversationTitleFromMessages(
+  messages: SaveAiConversationInput["messages"],
+) {
+  const firstUser = messages.find((message) => message.role === "user");
+  if (!firstUser) return "未命名会话";
+
+  const text = firstUser.parts
+    .filter(
+      (part) => part.type === "text" && typeof part.text === "string",
+    )
+    .map((part) => part.text as string)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return "未命名会话";
+  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+}
+
+function toSummary(
+  conversation: typeof aiConversations.$inferSelect,
+): AiConversationSummary {
+  return {
+    id: conversation.id,
+    title: conversation.title.trim() || "未命名会话",
+    createdAt: conversation.createdAt.toISOString(),
+    updatedAt: conversation.updatedAt.toISOString(),
+  };
+}
+
 async function signImageKeys(userId: string, keys: string[]) {
   const uniqueKeys = Array.from(new Set(keys)).filter((key) =>
     isOwnedImageKey(userId, key),
@@ -131,20 +161,52 @@ function hydrateParts(
   });
 }
 
-export async function getCurrentAiConversation(
+function messageRows(
   userId: string,
-  noteId: string,
+  conversationId: string,
+  input: SaveAiConversationInput,
+) {
+  return input.messages.map((message, seq) => ({
+    id: crypto.randomUUID(),
+    conversationId,
+    messageId: message.id,
+    seq,
+    role: message.role,
+    parts: message.parts,
+    attachments: input.messageAttachments[message.id] ?? [],
+    images: normalizeStoredImages(
+      userId,
+      input.messageImages[message.id] ?? [],
+      message.parts,
+      message.id,
+    ),
+  }));
+}
+
+export async function listAiConversations(
+  userId: string,
+): Promise<AiConversationSummary[]> {
+  const rows = await db
+    .select()
+    .from(aiConversations)
+    .where(eq(aiConversations.userId, userId))
+    .orderBy(desc(aiConversations.updatedAt), desc(aiConversations.createdAt));
+  return rows.map(toSummary);
+}
+
+export async function getAiConversation(
+  userId: string,
+  conversationId: string,
 ): Promise<AiConversationSnapshot | null> {
   const [conversation] = await db
     .select()
     .from(aiConversations)
     .where(
       and(
-        eq(aiConversations.noteId, noteId),
+        eq(aiConversations.id, conversationId),
         eq(aiConversations.userId, userId),
       ),
     )
-    .orderBy(desc(aiConversations.updatedAt), desc(aiConversations.createdAt))
     .limit(1);
   if (!conversation) return null;
 
@@ -205,127 +267,108 @@ export async function getCurrentAiConversation(
     }
   }
 
+  const summary = toSummary(conversation);
   return {
-    id: conversation.id,
-    noteId: conversation.noteId,
-    createdAt: conversation.createdAt.toISOString(),
-    updatedAt: conversation.updatedAt.toISOString(),
+    ...summary,
     messages,
     messageAttachments,
     messageImages,
   };
 }
 
-export async function saveCurrentAiConversation(
+export async function createAiConversation(
   userId: string,
-  noteId: string,
   input: SaveAiConversationInput,
 ) {
   const now = new Date();
-
-  const conversationId = await db.transaction(async (tx) => {
-    let target: { id: string } | undefined;
-
-    if (input.conversationId) {
-      [target] = await tx
-        .select({ id: aiConversations.id })
-        .from(aiConversations)
-        .where(
-          and(
-            eq(aiConversations.id, input.conversationId),
-            eq(aiConversations.noteId, noteId),
-            eq(aiConversations.userId, userId),
-          ),
-        )
-        .limit(1);
-      if (!target) {
-        throw new AiConversationError("conversation_not_found", 404);
-      }
-    } else {
-      // The current product keeps one session per note/user. Reusing the
-      // latest row also keeps the schema ready for multiple sessions later.
-      [target] = await tx
-        .select({ id: aiConversations.id })
-        .from(aiConversations)
-        .where(
-          and(
-            eq(aiConversations.noteId, noteId),
-            eq(aiConversations.userId, userId),
-          ),
-        )
-        .orderBy(desc(aiConversations.updatedAt), desc(aiConversations.createdAt))
-        .limit(1);
-    }
-
-    if (!target) {
-      target = { id: crypto.randomUUID() };
-      await tx.insert(aiConversations).values({
-        id: target.id,
-        noteId,
+  const conversation = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(aiConversations)
+      .values({
+        id: crypto.randomUUID(),
         userId,
+        title: conversationTitleFromMessages(input.messages),
         createdAt: now,
         updatedAt: now,
-      });
-    } else {
+      })
+      .returning();
+
+    if (input.messages.length > 0) {
       await tx
-        .update(aiConversations)
-        .set({ updatedAt: now })
-        .where(eq(aiConversations.id, target.id));
+        .insert(aiMessages)
+        .values(messageRows(userId, created.id, input));
     }
+    return created;
+  });
+  return toSummary(conversation);
+}
+
+export async function saveAiConversation(
+  userId: string,
+  conversationId: string,
+  input: SaveAiConversationInput,
+) {
+  const now = new Date();
+  const conversation = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(aiConversations)
+      .where(
+        and(
+          eq(aiConversations.id, conversationId),
+          eq(aiConversations.userId, userId),
+        ),
+      )
+      .limit(1);
+    if (!existing) {
+      throw new AiConversationError("conversation_not_found", 404);
+    }
+
+    const [updated] = await tx
+      .update(aiConversations)
+      .set({
+        title: conversationTitleFromMessages(input.messages),
+        updatedAt: now,
+      })
+      .where(eq(aiConversations.id, conversationId))
+      .returning();
 
     await tx
       .delete(aiMessages)
-      .where(eq(aiMessages.conversationId, target.id));
+      .where(eq(aiMessages.conversationId, conversationId));
 
     if (input.messages.length > 0) {
-      const rows = input.messages.map((message, seq) => {
-        const attachments = input.messageAttachments[message.id] ?? [];
-        const images = normalizeStoredImages(
-          userId,
-          input.messageImages[message.id] ?? [],
-          message.parts,
-          message.id,
-        );
-        return {
-          id: crypto.randomUUID(),
-          conversationId: target.id,
-          messageId: message.id,
-          seq,
-          role: message.role,
-          parts: message.parts,
-          attachments,
-          images,
-        };
-      });
-      await tx.insert(aiMessages).values(rows);
+      await tx
+        .insert(aiMessages)
+        .values(messageRows(userId, conversationId, input));
     }
-
-    return target.id;
+    return updated;
   });
-
-  return {
-    id: conversationId,
-    noteId,
-    updatedAt: now.toISOString(),
-  };
+  return toSummary(conversation);
 }
 
-async function imageKeysForConversations(
-  conversations: { id: string; userId: string }[],
+export async function deleteAiConversation(
+  userId: string,
+  conversationId: string,
 ) {
-  if (conversations.length === 0) return [];
-  const ids = conversations.map((conversation) => conversation.id);
-  const owners = new Map(
-    conversations.map((conversation) => [conversation.id, conversation.userId]),
-  );
-  const rows = await db
-    .select({ row: aiMessages, conversationId: aiMessages.conversationId })
-    .from(aiMessages)
-    .where(inArray(aiMessages.conversationId, ids));
+  const [conversation] = await db
+    .select({ id: aiConversations.id })
+    .from(aiConversations)
+    .where(
+      and(
+        eq(aiConversations.id, conversationId),
+        eq(aiConversations.userId, userId),
+      ),
+    )
+    .limit(1);
+  if (!conversation) return;
 
+  const rows = await db
+    .select()
+    .from(aiMessages)
+    .where(eq(aiMessages.conversationId, conversationId));
   const keys = new Set<string>();
-  for (const { row, conversationId } of rows) {
-    const userId = owners.get(conversationId) ?? "";
+  for (const row of rows) {
     const images = Array.isArray(row.images) ? row.images : [];
     for (const image of images) {
       if (isRecord(image) && typeof image.key === "string") keys.add(image.key);
@@ -335,42 +378,14 @@ async function imageKeysForConversations(
       if (key) keys.add(key);
     }
   }
-  return Array.from(keys);
-}
 
-export async function deleteCurrentAiConversations(
-  userId: string,
-  noteId: string,
-) {
-  const conversations = await db
-    .select({ id: aiConversations.id, userId: aiConversations.userId })
-    .from(aiConversations)
-    .where(
-      and(
-        eq(aiConversations.noteId, noteId),
-        eq(aiConversations.userId, userId),
-      ),
-    );
-  if (conversations.length === 0) return;
-
-  const keys = await imageKeysForConversations(conversations);
   await db
     .delete(aiConversations)
     .where(
       and(
-        eq(aiConversations.noteId, noteId),
+        eq(aiConversations.id, conversationId),
         eq(aiConversations.userId, userId),
       ),
     );
-  await deleteImageObjects(keys);
-}
-
-/** Collects S3 keys before notes are purged so their conversations cascade cleanly. */
-export async function collectImageKeysForNotes(noteIds: string[]) {
-  if (noteIds.length === 0) return [];
-  const conversations = await db
-    .select({ id: aiConversations.id, userId: aiConversations.userId })
-    .from(aiConversations)
-    .where(inArray(aiConversations.noteId, noteIds));
-  return imageKeysForConversations(conversations);
+  await deleteImageObjects(Array.from(keys));
 }

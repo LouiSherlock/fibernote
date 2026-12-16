@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { Button } from "@astryxdesign/core/Button";
 import {
   ChatComposer,
   ChatComposerDrawer,
@@ -23,7 +24,7 @@ import type {
   AiImageAttachment,
   AiMode,
 } from "@/lib/ai/types";
-import { MODE_OPTIONS } from "./ai-chat-utils";
+import { MODE_OPTIONS, shortTitle } from "./ai-chat-utils";
 
 function UploadAwareSendButton({
   isUploading,
@@ -58,6 +59,10 @@ interface AiComposerProps {
   onAddImageFiles: (files: File[] | null) => void;
   onAddAttachmentFiles: (files: File[] | null) => void;
   hasNote: boolean;
+  isNoteAttached: boolean;
+  displayNoteTitle: string;
+  onAttachNote: () => void;
+  onDetachNote: () => void;
   errorMessage?: string;
   models: string[];
   selectedModel: string;
@@ -84,6 +89,10 @@ export function AiComposer({
   onAddImageFiles,
   onAddAttachmentFiles,
   hasNote,
+  isNoteAttached,
+  displayNoteTitle,
+  onAttachNote,
+  onDetachNote,
   errorMessage,
   models,
   selectedModel,
@@ -142,10 +151,10 @@ export function AiComposer({
       }
       placeholder={
         mode === "edit"
-          ? hasNote
+          ? hasNote && isNoteAttached
             ? "告诉我要怎么修改当前笔记…"
             : "告诉我你想写什么…"
-          : hasNote
+          : hasNote && isNoteAttached
             ? "问我关于当前笔记的任何问题…"
             : "问我任何问题…"
       }
@@ -169,6 +178,22 @@ export function AiComposer({
               onAddAttachmentFiles(files.filter((file) => !isImage(file)));
             }}
           />
+          {hasNote && isNoteAttached ? (
+            <Token
+              label={shortTitle(displayNoteTitle)}
+              icon={<Icon icon={FileText} size="sm" />}
+              size="sm"
+              onRemove={onDetachNote}
+            />
+          ) : hasNote ? (
+            <Button
+              label="附加当前笔记"
+              variant="ghost"
+              size="sm"
+              icon={<Icon icon={FileText} size="sm" />}
+              onClick={onAttachNote}
+            />
+          ) : null}
           <IconButton
             label="添加附件"
             tooltip="添加附件"

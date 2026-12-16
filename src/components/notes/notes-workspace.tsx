@@ -57,11 +57,12 @@ import {
   patchNote,
   prefetchNote,
 } from "@/lib/workspace-query";
-import type {
-  Folder,
-  Note as FullNote,
-  NoteListItem as Note,
-  Tag,
+import {
+  ALL_NOTES_FOLDER_ID,
+  type Folder,
+  type Note as FullNote,
+  type NoteListItem as Note,
+  type Tag,
 } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
@@ -109,6 +110,10 @@ function folderPath(folderId: string, noteId?: string | null) {
     : `/file/${folderId}`;
 }
 
+function allNotesPath(noteId?: string | null) {
+  return noteId ? `/notes/note/${noteId}` : "/notes";
+}
+
 function tagPath(tagId: string, noteId?: string | null) {
   return noteId ? `/tag/${tagId}/note/${noteId}` : `/tag/${tagId}`;
 }
@@ -130,7 +135,6 @@ export function NotesWorkspace({
   const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
   const aiNoteRef = useRef<AiNoteContext | null>(null);
   const aiEditorActionsRef = useRef<NoteEditorActions | null>(null);
-  const aiPreserveSessionRef = useRef(false);
   const aiCreatedTagsRef = useRef<Map<string, Tag>>(new Map());
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isAiPanelMounted, setIsAiPanelMounted] = useState(false);
@@ -161,6 +165,7 @@ export function NotesWorkspace({
   // The layout owns the workspace fetch, so route state can be derived from
   // the URL immediately instead of waiting for a client-side request.
   const segments = pathname.split("/").filter(Boolean);
+  const routeIsAllNotes = segments[0] === "notes";
   const routeFolderId = segments[0] === "file" ? (segments[1] ?? null) : null;
   const routeTagId = segments[0] === "tag" ? (segments[1] ?? null) : null;
   const routeNoteId = segments.includes("note")
@@ -248,15 +253,20 @@ export function NotesWorkspace({
   const folders = useFolders();
   const tags = useTags();
   const defaultFolder = folders.find((folder) => folder.isDefault);
-  const activeFolderId = folders.some(
-    (folder) => folder.id === selectedFolderId,
-  )
-    ? selectedFolderId
-    : (defaultFolder?.id ?? null);
+  const activeFolderId =
+    selectedFolderId === ALL_NOTES_FOLDER_ID
+      ? null
+      : folders.some((folder) => folder.id === selectedFolderId)
+        ? selectedFolderId
+        : (defaultFolder?.id ?? null);
   const activeTagId = tags.some((tag) => tag.id === selectedTagId)
     && !isTrashView
     ? selectedTagId
     : null;
+  const isAllNotesView =
+    !isTrashView &&
+    !activeTagId &&
+    selectedFolderId === ALL_NOTES_FOLDER_ID;
   const { notes, isLoading, isSearching } = useNotesQuery(
     search,
     activeTagId ? null : activeFolderId,
@@ -275,7 +285,9 @@ export function NotesWorkspace({
     tags.find((tag) => tag.id === activeTagId)?.name ?? null;
   const activeScopeTitle =
     selectedTagName ??
-    folders.find((folder) => folder.id === activeFolderId)?.name ??
+    (isAllNotesView
+      ? "全部笔记"
+      : folders.find((folder) => folder.id === activeFolderId)?.name) ??
     "笔记";
   const batchScope = `${activeFolderId ?? ""}|${activeTagId ?? ""}|${isTrashView ? "trash" : "notes"}|${search}`;
   const activeBatchState =
@@ -318,9 +330,14 @@ export function NotesWorkspace({
       ui.select(routeNoteId);
       return;
     }
+    if (routeIsAllNotes) {
+      ui.selectFolder(ALL_NOTES_FOLDER_ID);
+      ui.select(routeNoteId);
+      return;
+    }
     ui.selectFolder(routeFolderId);
     ui.select(routeNoteId);
-  }, [routeFolderId, routeNoteId, routeTagId, routeIsTrash]);
+  }, [routeFolderId, routeIsAllNotes, routeNoteId, routeTagId, routeIsTrash]);
 
   useEffect(() => {
     // A valid URL selection is authoritative. On initial mount this effect can
@@ -331,12 +348,16 @@ export function NotesWorkspace({
       isTrashView ||
       routeTagId ||
       selectedTagId ||
+      routeIsAllNotes ||
       (routeFolderId && folders.some((folder) => folder.id === routeFolderId)) ||
       !defaultFolder
     ) {
       return;
     }
-    if (!folders.some((folder) => folder.id === selectedFolderId)) {
+    if (
+      selectedFolderId !== ALL_NOTES_FOLDER_ID &&
+      !folders.some((folder) => folder.id === selectedFolderId)
+    ) {
       selectFolder(defaultFolder.id);
     }
   }, [
@@ -344,6 +365,7 @@ export function NotesWorkspace({
     folders,
     isTrashView,
     routeFolderId,
+    routeIsAllNotes,
     routeIsTrash,
     routeTagId,
     selectFolder,
@@ -395,7 +417,7 @@ export function NotesWorkspace({
         ? tagPath(activeTagId, nextNoteId)
         : activeFolderId
           ? folderPath(activeFolderId, nextNoteId)
-          : listPath
+          : allNotesPath(nextNoteId)
       : listPath;
     if (pathname !== nextPath) router.replace(nextPath);
   }, [
@@ -514,15 +536,20 @@ export function NotesWorkspace({
     createNoteLock.current = true;
     try {
       const targetFolderId = activeFolderId ?? defaultFolder?.id;
-      if (!targetFolderId) throw new Error("正在准备默认文件夹，请稍后重试。");
+      if (!targetFolderId) throw new Error("正在准备默认笔记，请稍后重试。");
       const id = await createNoteMutation.mutateAsync(targetFolderId);
       // A new note starts empty, so clear the filters that would hide it.
       setSearch("");
-      selectFolder(targetFolderId);
+      const stayInAllNotes = selectedFolderId === ALL_NOTES_FOLDER_ID;
+      selectFolder(stayInAllNotes ? ALL_NOTES_FOLDER_ID : targetFolderId);
       pendingSelection.current = id;
       setNewNoteId(id);
       select(id);
-      navigateTo(folderPath(targetFolderId, id));
+      navigateTo(
+        stayInAllNotes
+          ? allNotesPath(id)
+          : folderPath(targetFolderId, id),
+      );
       setError(null);
       setIsMobileNavOpen(false);
     } catch (error) {
@@ -571,11 +598,12 @@ export function NotesWorkspace({
     }
 
     if (importedCount > 0) {
+      const stayInAllNotes = selectedFolderId === ALL_NOTES_FOLDER_ID;
       filterByTag(null);
-      selectFolder(targetFolderId);
+      selectFolder(stayInAllNotes ? ALL_NOTES_FOLDER_ID : targetFolderId);
       select(null);
       setSearch("");
-      navigateTo(folderPath(targetFolderId));
+      navigateTo(stayInAllNotes ? "/notes" : folderPath(targetFolderId));
       toast({ body: `已导入 ${importedCount} 篇笔记。` });
     }
     if (failedFiles.length > 0) {
@@ -596,10 +624,24 @@ export function NotesWorkspace({
     confirmLeaveEditor(() => {
       filterByTag(tagId);
       select(null);
-      const target = tagId
-        ? tagPath(tagId)
-        : (activeFolderId ?? defaultFolder?.id);
-      if (target) navigateTo(tagId ? target : folderPath(target));
+      if (tagId) {
+        navigateTo(tagPath(tagId));
+      } else if (selectedFolderId === ALL_NOTES_FOLDER_ID) {
+        navigateTo("/notes");
+      } else {
+        const target = activeFolderId ?? defaultFolder?.id;
+        if (target) navigateTo(folderPath(target));
+      }
+      setIsMobileNavOpen(false);
+    });
+  }
+
+  function handleSelectAllNotes() {
+    confirmLeaveEditor(() => {
+      selectFolder(ALL_NOTES_FOLDER_ID);
+      setSearch("");
+      select(null);
+      navigateTo("/notes");
       setIsMobileNavOpen(false);
     });
   }
@@ -619,6 +661,10 @@ export function NotesWorkspace({
     if (!isTrashView) filterByTag(null);
     if (isNarrow) select(null);
     if (!isTrashView) {
+      if (selectedFolderId === ALL_NOTES_FOLDER_ID) {
+        navigateTo("/notes");
+        return;
+      }
       const folderId = activeFolderId ?? defaultFolder?.id;
       if (folderId) navigateTo(folderPath(folderId));
     }
@@ -636,17 +682,23 @@ export function NotesWorkspace({
           ? targetNote.folderId
           : null;
       if (search.trim()) {
-        if (noteFolderId) {
+        if (isAllNotesView) {
+          navigateTo(allNotesPath(noteId));
+        } else if (noteFolderId) {
           navigateTo(folderPath(noteFolderId, noteId));
         } else if (activeTagId) {
           navigateTo(tagPath(activeTagId, noteId));
         } else if (activeFolderId) {
           navigateTo(folderPath(activeFolderId, noteId));
+        } else {
+          navigateTo(allNotesPath(noteId));
         }
       } else if (activeTagId) {
         navigateTo(tagPath(activeTagId, noteId));
       } else if (activeFolderId) {
         navigateTo(folderPath(activeFolderId, noteId));
+      } else {
+        navigateTo(allNotesPath(noteId));
       }
     };
 
@@ -665,6 +717,8 @@ export function NotesWorkspace({
         navigateTo(tagPath(activeTagId));
       } else if (activeFolderId) {
         navigateTo(folderPath(activeFolderId));
+      } else {
+        navigateTo("/notes");
       }
     });
   }
@@ -685,7 +739,7 @@ export function NotesWorkspace({
       await moveNoteMutation.mutateAsync({ noteId: note.id, folderId });
       if (selectedId === note.id) {
         select(null);
-        navigateTo(folderPath(folderId));
+        navigateTo(isAllNotesView ? "/notes" : folderPath(folderId));
       }
       const folderName =
         folders.find((folder) => folder.id === folderId)?.name ?? "目标文件夹";
@@ -846,7 +900,7 @@ export function NotesWorkspace({
       await moveNotesMutation.mutateAsync({ ids, folderId });
       if (selectedId && ids.includes(selectedId)) {
         select(null);
-        navigateTo(folderPath(folderId));
+        navigateTo(isAllNotesView ? "/notes" : folderPath(folderId));
       }
       const folderName =
         folders.find((folder) => folder.id === folderId)?.name ?? "目标文件夹";
@@ -905,7 +959,7 @@ export function NotesWorkspace({
         navigateTo(folderPath(defaultFolder.id));
       }
       toast({
-        body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认文件夹。`,
+        body: `文件夹“${folderToDelete.name}”已删除，笔记已移至默认笔记。`,
       });
       setFolderToDelete(null);
       setError(null);
@@ -954,7 +1008,6 @@ export function NotesWorkspace({
   }
 
   function closeAiPanel() {
-    aiPreserveSessionRef.current = false;
     setIsAiOpen(false);
     setIsSideNavCollapsed(false);
     if (isCompact) setIsAiPanelMounted(false);
@@ -1060,17 +1113,6 @@ export function NotesWorkspace({
           tagIds: [],
         },
       });
-      // Creating the first note in an empty desktop folder auto-selects it;
-      // keep the live AI conversation so it can attach to the new note.
-      if (
-        selectedId === null &&
-        notes.length === 0 &&
-        !isNarrow &&
-        !search.trim() &&
-        !isTrashView
-      ) {
-        aiPreserveSessionRef.current = true;
-      }
       patchNote(note);
       await invalidateWorkspace();
       return {
@@ -1199,8 +1241,6 @@ export function NotesWorkspace({
     const targetFolderId = folderId ?? activeFolderId;
     if (!targetFolderId) return;
     if (noteId !== selectedId) {
-      // Keep the AI conversation and let the note list settle on the target.
-      aiPreserveSessionRef.current = true;
       pendingSelection.current = noteId;
     }
     select(noteId);
@@ -1397,8 +1437,10 @@ export function NotesWorkspace({
             selectedTagId={activeTagId}
             folderCounts={stats.folderCounts}
             tagCounts={stats.tagCounts}
+            totalNoteCount={stats.total}
             isCollapsed={isSideNavCollapsed}
             onCollapsedChange={setIsSideNavCollapsed}
+            onSelectAllNotes={handleSelectAllNotes}
             onSelectFolder={handleSelectFolder}
             onCreateNote={() => {
               setIsMobileNavOpen(false);
@@ -1484,7 +1526,6 @@ export function NotesWorkspace({
                   onBusyChange={setIsAiGenerating}
                   onOpenNote={openNoteInWorkspace}
                   noteToolPort={aiNoteToolPort}
-                  preserveSessionRef={aiPreserveSessionRef}
                   isNarrow={false}
                 />
               ) : undefined
@@ -1508,7 +1549,6 @@ export function NotesWorkspace({
           onBusyChange={setIsAiGenerating}
           onOpenNote={openNoteInWorkspace}
           noteToolPort={aiNoteToolPort}
-          preserveSessionRef={aiPreserveSessionRef}
           isNarrow
         />
       ) : null}
@@ -1641,7 +1681,7 @@ export function NotesWorkspace({
           if (!open) setFolderToDelete(null);
         }}
         title={`删除文件夹“${folderToDelete?.name ?? ""}”？`}
-        description="其中的笔记会移动到默认文件夹。此操作无法撤销。"
+        description="其中的笔记会移动到默认笔记。此操作无法撤销。"
         actionLabel="删除文件夹"
         cancelLabel="保留文件夹"
         isActionLoading={deleteFolderMutation.isPending}

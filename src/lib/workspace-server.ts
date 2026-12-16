@@ -11,10 +11,8 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { folders, noteMembers, notes, tags } from "@/db/schema";
-import { collectImageKeysForNotes } from "@/lib/ai/conversation-server";
 import { db } from "@/lib/db";
 import type { NoteAccess } from "@/lib/note-access";
-import { deleteImageObjects } from "@/lib/storage";
 import type {
   Folder,
   Note,
@@ -27,7 +25,7 @@ import type {
   WorkspaceStats,
 } from "@/lib/workspace-types";
 
-export const DEFAULT_FOLDER_NAME = "默认文件夹";
+export const DEFAULT_FOLDER_NAME = "默认笔记";
 const PREVIEW_LENGTH = 120;
 const SEARCH_LIMIT = 200;
 
@@ -578,23 +576,13 @@ export async function restoreNote(access: NoteAccess) {
 export async function purgeNote(access: NoteAccess) {
   if (access.role !== "owner") throw new WorkspaceError("forbidden", 403);
   if (!access.note.deletedAt) throw new WorkspaceError("not_in_trash", 400);
-  const imageKeys = await collectImageKeysForNotes([access.note.id]);
   await db.delete(notes).where(eq(notes.id, access.note.id));
-  await deleteImageObjects(imageKeys);
 }
 
 export async function emptyTrash(userId: string) {
-  const trashed = await db
-    .select({ id: notes.id })
-    .from(notes)
-    .where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt)));
-  const imageKeys = await collectImageKeysForNotes(
-    trashed.map((note) => note.id),
-  );
   await db
     .delete(notes)
     .where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt)));
-  await deleteImageObjects(imageKeys);
 }
 
 export function workspaceErrorResponse(error: unknown) {

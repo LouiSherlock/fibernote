@@ -64,6 +64,20 @@
       "when": 1797389247954,
       "tag": "0008_conscious_sway",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797393908025,
+      "tag": "0009_rename_default_notebook",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797397335601,
+      "tag": "0010_standalone_ai_conversations",
+      "breakpoints": true
     }
   ]
 }

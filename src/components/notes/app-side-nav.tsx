@@ -26,6 +26,7 @@ import {
   FileInput,
   Folder as FolderIcon,
   FolderPlus,
+  LibraryBig,
   LogOut,
   NotebookPen,
   Pencil,
@@ -34,7 +35,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
-import type { Folder, Tag } from "@/lib/workspace-types";
+import {
+  ALL_NOTES_FOLDER_ID,
+  type Folder,
+  type Tag,
+} from "@/lib/workspace-types";
 
 interface AppSideNavProps {
   folders: Folder[];
@@ -46,8 +51,10 @@ interface AppSideNavProps {
   selectedTagId: string | null;
   folderCounts: Record<string, number>;
   tagCounts: Record<string, number>;
+  totalNoteCount: number;
   isCollapsed?: boolean;
   onCollapsedChange?: (isCollapsed: boolean) => void;
+  onSelectAllNotes: () => void;
   onSelectFolder: (folderId: string) => void;
   onCreateNote: () => void;
   onImport: () => void;
@@ -184,8 +191,10 @@ export function AppSideNav({
   selectedTagId,
   folderCounts,
   tagCounts,
+  totalNoteCount,
   isCollapsed,
   onCollapsedChange,
+  onSelectAllNotes,
   onSelectFolder,
   onCreateNote,
   onImport,
@@ -393,6 +402,18 @@ export function AppSideNav({
       >
       <SideNavSection title="文件夹">
         <VStack gap={2}>
+          <ManagedSideNavItem
+            label="全部笔记"
+            icon={<Icon icon={LibraryBig} size="sm" />}
+            isSelected={
+              !isTrashView &&
+              !selectedTagId &&
+              selectedFolderId === ALL_NOTES_FOLDER_ID
+            }
+            count={totalNoteCount}
+            onClick={onSelectAllNotes}
+            actions={null}
+          />
           {folders.map((folder) => (
             <ManagedSideNavItem
               key={folder.id}

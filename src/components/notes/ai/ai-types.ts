@@ -1,4 +1,3 @@
-import type { MutableRefObject } from "react";
 import type { NoteToolPort } from "@/lib/ai/note-tool-runtime";
 import type { AiNoteContext } from "@/lib/ai/types";
 
@@ -13,7 +12,6 @@ export interface AiAssistantPanelProps {
   onBusyChange?: (busy: boolean) => void;
   onOpenNote?: (noteId: string, folderId?: string) => void;
   noteToolPort: NoteToolPort;
-  preserveSessionRef?: MutableRefObject<boolean>;
   onExitComplete?: () => void;
 }
 

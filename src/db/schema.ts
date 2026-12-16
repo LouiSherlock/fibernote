@@ -120,20 +120,17 @@ export const noteMembers = pgTable(
 );
 
 /**
- * AI conversations are separate rows from the start so a note can keep
- * multiple sessions later. Today the service keeps at most one session per
- * (note, user) and replaces it when the user starts a new conversation.
+ * AI conversations are owned by a user and independent from notes. Notes are
+ * only attached to individual requests as optional context.
  */
 export const aiConversations = pgTable(
   "ai_conversations",
   {
     id: uuid("id").primaryKey(),
-    noteId: uuid("note_id")
-      .notNull()
-      .references(() => notes.id, { onDelete: "cascade" }),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -142,8 +139,7 @@ export const aiConversations = pgTable(
       .defaultNow(),
   },
   (table) => [
-    index("ai_conversations_note_user_updated_idx").on(
-      table.noteId,
+    index("ai_conversations_user_updated_idx").on(
       table.userId,
       table.updatedAt,
     ),

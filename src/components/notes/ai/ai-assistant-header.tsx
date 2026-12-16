@@ -6,23 +6,25 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { Plus, Sparkles } from "lucide-react";
+import { History, Plus, Sparkles } from "lucide-react";
 import { shortTitle } from "./ai-chat-utils";
 
 interface AiAssistantHeaderProps {
   hasNote: boolean;
+  isNoteAttached: boolean;
   noteTitle: string;
-  hasMessages: boolean;
   isBusy: boolean;
+  onOpenHistory: () => void;
   onNewConversation: () => void;
   onClose: () => void;
 }
 
 export function AiAssistantHeader({
   hasNote,
+  isNoteAttached,
   noteTitle,
-  hasMessages,
   isBusy,
+  onOpenHistory,
   onNewConversation,
   onClose,
 }: AiAssistantHeaderProps) {
@@ -45,20 +47,31 @@ export function AiAssistantHeader({
             maxLines={1}
           >
             {hasNote
-              ? `当前笔记：${shortTitle(noteTitle)}`
-              : "未选择笔记 · 会话不保存"}
+              ? isNoteAttached
+                ? `已连接当前笔记：${shortTitle(noteTitle)}`
+                : "未附加当前笔记"
+              : "未选择笔记"}
           </Text>
         </VStack>
       </HStack>
 
       <HStack gap={1} vAlign="center" className="shrink-0">
         <IconButton
+          label="会话历史"
+          tooltip="会话历史"
+          icon={<Icon icon={History} />}
+          variant="ghost"
+          size="sm"
+          isDisabled={isBusy}
+          onClick={onOpenHistory}
+        />
+        <IconButton
           label="新对话"
           tooltip="新对话"
           icon={<Icon icon={Plus} />}
           variant="ghost"
           size="sm"
-          isDisabled={!hasMessages || isBusy}
+          isDisabled={isBusy}
           onClick={onNewConversation}
         />
         <IconButton
