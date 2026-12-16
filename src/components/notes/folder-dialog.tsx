@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -35,7 +35,17 @@ export function FolderDialog({
   const isSaving = createMutation.isPending || renameMutation.isPending;
   const isSavingLoading = useDelayedLoading(isSaving);
   const savingLock = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const isEditing = Boolean(folder);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isOpen, folder?.id]);
 
   async function submit() {
     if (savingLock.current || isSaving) return;
@@ -77,6 +87,7 @@ export function FolderDialog({
           <LayoutContent padding={5} isScrollable={false}>
             <VStack gap={2}>
               <TextInput
+                ref={inputRef}
                 label="文件夹名称"
                 value={name}
                 onChange={(value) => {

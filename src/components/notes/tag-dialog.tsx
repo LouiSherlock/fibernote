@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -35,7 +35,17 @@ export function TagDialog({
   const isSaving = createMutation.isPending || saveMutation.isPending;
   const isSavingLoading = useDelayedLoading(isSaving);
   const savingLock = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const isEditing = Boolean(tag);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isOpen, tag?.id]);
 
   async function submit() {
     if (savingLock.current || isSaving) return;
@@ -86,6 +96,7 @@ export function TagDialog({
           <LayoutContent padding={5} isScrollable={false}>
             <VStack gap={2}>
               <TextInput
+                ref={inputRef}
                 label="标签名称"
                 value={name}
                 onChange={(value) => {

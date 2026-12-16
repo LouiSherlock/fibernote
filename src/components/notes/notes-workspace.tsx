@@ -133,6 +133,7 @@ export function NotesWorkspace({
   const aiPreserveSessionRef = useRef(false);
   const aiCreatedTagsRef = useRef<Map<string, Tag>>(new Map());
   const [isAiOpen, setIsAiOpen] = useState(false);
+  const [isAiPanelMounted, setIsAiPanelMounted] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const leaveEditorAlert = useImperativeAlertDialog();
@@ -956,6 +957,11 @@ export function NotesWorkspace({
     aiPreserveSessionRef.current = false;
     setIsAiOpen(false);
     setIsSideNavCollapsed(false);
+    if (isCompact) setIsAiPanelMounted(false);
+  }
+
+  function handleAiExitComplete() {
+    setIsAiPanelMounted(false);
   }
 
   function toggleAiPanel() {
@@ -964,6 +970,7 @@ export function NotesWorkspace({
       return;
     }
     setIsSideNavCollapsed(true);
+    setIsAiPanelMounted(true);
     setIsAiOpen(true);
   }
 
@@ -1450,9 +1457,10 @@ export function NotesWorkspace({
               </LayoutContent>
             }
             end={
-              isAiOpen && !isCompact ? (
+              !isCompact && (isAiOpen || isAiPanelMounted) ? (
                 <AiAssistantPanel
-                  isOpen
+                  isOpen={isAiOpen}
+                  onExitComplete={handleAiExitComplete}
                   onClose={closeAiPanel}
                   noteId={selectedId}
                   activeFolderId={activeFolderId}
