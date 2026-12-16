@@ -9,9 +9,9 @@ import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { imageExtension, type ImageMediaType } from "@/lib/ai/image-utils";
 
-/** Public-read bucket that backs AI image attachments. */
+/** Private bucket that backs AI image attachments. */
 export const IMAGE_BUCKET = "fibernote-uploads";
-export const IMAGE_URL_TTL_SECONDS = 60 * 60;
+export const IMAGE_URL_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 let cachedClient: S3Client | null = null;
 
@@ -70,7 +70,7 @@ export async function uploadImageObject(
   );
 }
 
-/** Short-lived GET link handed to the model (and the browser). */
+/** One-month GET link handed to the model (and the browser). */
 export async function signImageUrl(key: string) {
   return getSignedUrl(
     getClient(),

@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     } catch {
       throw new AiError("invalid-request", "对话内容无效。");
     }
-    // Signed image URLs expire after an hour; keep them as-is (no re-signing)
+    // Signed image URLs expire after 30 days; keep them as-is (no re-signing)
     // but drop references that are not ours.
     messages = keepOwnedImageParts(messages, user.id);
 

@@ -42,7 +42,7 @@ export function hasImageParts(messages: UIMessage[]) {
 
 /**
  * Keep image parts that belong to this user and drop foreign references.
- * Signed URLs are intentionally left as-is: they expire after an hour, and
+ * Signed URLs are intentionally left as-is: they expire after 30 days, and
  * an expired historical image simply fails instead of being re-signed.
  */
 export function keepOwnedImageParts(
