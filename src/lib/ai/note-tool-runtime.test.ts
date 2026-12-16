@@ -47,10 +47,12 @@ function makePort(overrides: Partial<NoteToolPort> = {}): NoteToolPort {
       noteId,
       title: "笔记",
     })),
-    restoreNote: vi.fn(async (noteId: string) => ({
-      noteId,
-      title: "笔记",
-    })),
+    restoreNotes: vi.fn(async (noteIds: string[]) =>
+      noteIds.map((noteId) => ({
+        noteId,
+        title: "笔记",
+      })),
+    ),
     restoreAllTrash: vi.fn(async () => []),
     addTags: vi.fn(async () => ({
       noteId: "note-1",
@@ -457,28 +459,62 @@ describe("createNoteToolRuntime", () => {
   });
 
   it("restores a single note from trash", async () => {
-    const restoreNote = vi.fn(async (noteId: string) => ({
-      noteId,
-      title: "恢复笔记",
-    }));
-    const port = makePort({ restoreNote });
+    const restoreNotes = vi.fn(async (noteIds: string[]) =>
+      noteIds.map((noteId) => ({
+        noteId,
+        title: "恢复笔记",
+      })),
+    );
+    const port = makePort({ restoreNotes });
     const runtime = createNoteToolRuntime();
 
     const result = await runtime.run(
       {
         toolCallId: "call-restore",
         toolName: "restore_note",
-        input: { noteId: NOTE_ID },
+        input: { noteIds: [NOTE_ID] },
       },
       makeContext(),
       port,
     );
 
-    expect(restoreNote).toHaveBeenCalledWith(NOTE_ID);
+    expect(restoreNotes).toHaveBeenCalledWith([NOTE_ID]);
     expect(result).toEqual({
       scope: "note",
       restored: 1,
       notes: [{ noteId: NOTE_ID, title: "恢复笔记" }],
+    });
+  });
+
+  it("restores multiple specified notes from trash", async () => {
+    const secondNoteId = "22222222-2222-4222-8222-222222222222";
+    const restoreNotes = vi.fn(async (noteIds: string[]) =>
+      noteIds.map((noteId, index) => ({
+        noteId,
+        title: `恢复笔记 ${index + 1}`,
+      })),
+    );
+    const port = makePort({ restoreNotes });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-restore-many",
+        toolName: "restore_note",
+        input: { noteIds: [NOTE_ID, secondNoteId] },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(restoreNotes).toHaveBeenCalledWith([NOTE_ID, secondNoteId]);
+    expect(result).toEqual({
+      scope: "note",
+      restored: 2,
+      notes: [
+        { noteId: NOTE_ID, title: "恢复笔记 1" },
+        { noteId: secondNoteId, title: "恢复笔记 2" },
+      ],
     });
   });
 
@@ -519,7 +555,7 @@ describe("createNoteToolRuntime", () => {
         {
           toolCallId: "call-restore-invalid",
           toolName: "restore_note",
-          input: { all: true, noteId: NOTE_ID },
+          input: { all: true, noteIds: [NOTE_ID] },
         },
         makeContext(),
         makePort(),

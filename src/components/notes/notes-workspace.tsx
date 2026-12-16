@@ -51,8 +51,8 @@ import { logout } from "@/lib/logout";
 import {
   deleteNote as deleteNoteRequest,
   parseImportFile,
-  restoreNote as restoreNoteRequest,
   restoreTrash as restoreTrashRequest,
+  restoreTrashNotes as restoreTrashNotesRequest,
   saveNote,
 } from "@/lib/note-store";
 import { createTag as createWorkspaceTag } from "@/lib/tag-store";
@@ -1258,17 +1258,12 @@ export function NotesWorkspace({
       }
       return { noteId, title };
     },
-    async restoreNote(noteId) {
-      const note = await fetchNote(noteId);
-      if (!note.deletedAt) {
-        throw new Error("笔记不在回收站中。");
-      }
-      if (note.accessRole !== "owner") {
-        throw new Error("只有笔记所有者可以恢复笔记。");
-      }
-      const title = note.title.trim() || "无标题笔记";
-      await restoreNoteRequest(noteId);
-      return { noteId, title };
+    async restoreNotes(noteIds) {
+      const result = await restoreTrashNotesRequest(noteIds);
+      return result.notes.map((note) => ({
+        noteId: note.noteId,
+        title: note.title.trim() || "无标题笔记",
+      }));
     },
     async restoreAllTrash() {
       const result = await restoreTrashRequest();

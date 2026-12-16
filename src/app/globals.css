@@ -195,6 +195,21 @@
     margin-top: var(--spacing-1-5);
   }
 
+  /* Keep the note picker description and search fixed; only the tree scrolls. */
+  .ai-note-picker-body {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .ai-note-picker-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: min(40dvh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline-end: var(--spacing-1);
+  }
+
   /*
    * Attachment cards align with the message edge on both sides: the ghost
    * bubble's inline padding would otherwise inset the card from the right.

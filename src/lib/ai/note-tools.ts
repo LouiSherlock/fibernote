@@ -43,12 +43,20 @@ export const deleteNoteInputSchema = z.object({
 
 export const restoreNoteInputSchema = z
   .object({
-    noteId: z.string().uuid().optional(),
+    noteIds: z.array(z.string().uuid()).max(50).optional(),
     all: z.boolean().optional(),
   })
-  .refine((input) => Boolean(input.noteId) !== (input.all === true), {
-    message: "请指定 noteId 或将 all 设为 true，二者只能选其一",
-  });
+  .refine(
+    (input) => {
+      if (input.noteIds !== undefined) {
+        return input.noteIds.length > 0 && input.all !== true;
+      }
+      return input.all === true;
+    },
+    {
+      message: "请指定非空的 noteIds 数组或将 all 设为 true，二者只能选其一",
+    },
+  );
 
 export const updateNoteTagsInputSchema = z.object({
   noteId: z.string().uuid(),
@@ -257,7 +265,7 @@ export const noteToolDefinitions = {
   }),
   restore_note: tool({
     description:
-      "从回收站恢复笔记。恢复指定单篇时传 noteId；恢复当前用户回收站中的全部笔记时传 all: true。noteId 与 all 必须二选一。仅在用户明确要求恢复回收站笔记时调用；只有笔记所有者可以恢复。按标题恢复但不知道 noteId 时，先调用 search_notes（传 trash: true）找到目标，不要编造 noteId。恢复后笔记回到原文件夹，原文件夹不存在时回到默认笔记。",
+      "从回收站恢复笔记。恢复指定的一篇或多篇笔记时传 noteIds 数组；恢复当前用户回收站中的全部笔记时传 all: true。noteIds 与 all 必须二选一。仅在用户明确要求恢复回收站笔记时调用；只有笔记所有者可以恢复。按标题恢复但不知道 noteId 时，先调用 search_notes（传 trash: true）找到目标，不要编造 noteId。恢复后笔记回到原文件夹，原文件夹不存在时回到默认笔记。",
     inputSchema: restoreNoteInputSchema,
     outputSchema: restoreNoteOutputSchema,
   }),
@@ -400,6 +408,7 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
       if (output?.scope === "all") {
         return count > 0 ? `已恢复 ${count} 篇笔记` : "回收站没有可恢复的笔记";
       }
+      if (count > 1) return `已恢复 ${count} 篇笔记`;
       const first = Array.isArray(output?.notes) ? output.notes[0] : null;
       if (
         first &&

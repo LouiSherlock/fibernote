@@ -192,7 +192,7 @@
 - `list_folders` / `list_tags`：列出文件夹与标签；
 - `move_note`：移动笔记到指定文件夹；
 - `delete_note`：将笔记移入回收站（仅所有者，可在回收站恢复）；
-- `restore_note`：恢复回收站中的指定笔记（`noteId`）或全部笔记（`all: true`）；
+- `restore_note`：恢复回收站中的指定一篇或多篇笔记（`noteIds`）或全部笔记（`all: true`）；
 - `add_tags` / `remove_tags`：添加或移除笔记标签；
 - `create_tag`：创建新标签；
 - `open_note`：在工作区打开指定笔记。

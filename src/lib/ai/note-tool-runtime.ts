@@ -115,7 +115,7 @@ export interface NoteToolPort {
   listTags(): Promise<TagToolResult[]>;
   moveNote(noteId: string, folder: string): Promise<MoveNoteToolResult>;
   deleteNote(noteId: string): Promise<DeleteNoteToolResult>;
-  restoreNote(noteId: string): Promise<RestoreNoteToolResult>;
+  restoreNotes(noteIds: string[]): Promise<RestoreNoteToolResult[]>;
   restoreAllTrash(): Promise<RestoreNoteToolResult[]>;
   addTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   removeTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
@@ -261,9 +261,9 @@ export function createNoteToolRuntime(): NoteToolRuntime {
           const notes = await port.restoreAllTrash();
           return { scope: "all", restored: notes.length, notes };
         }
-        if (!parsed.data.noteId) throw new Error("工具参数无效。");
-        const note = await port.restoreNote(parsed.data.noteId);
-        return { scope: "note", restored: 1, notes: [note] };
+        if (!parsed.data.noteIds?.length) throw new Error("工具参数无效。");
+        const notes = await port.restoreNotes(parsed.data.noteIds);
+        return { scope: "note", restored: notes.length, notes };
       }
 
       case "add_tags": {

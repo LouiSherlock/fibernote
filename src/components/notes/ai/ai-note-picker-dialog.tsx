@@ -24,6 +24,7 @@ import {
   Square,
   SquareCheck,
   Users,
+  X,
 } from "lucide-react";
 import { AdaptiveDialog } from "@/components/common/adaptive-dialog";
 import { useFolders } from "@/hooks/use-notes";
@@ -222,24 +223,33 @@ export function AiNotePickerDialog({
       touchPresentation="bottom-sheet"
       bottomSheetHeight="tall"
       footer={
-        <HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">
+        <HStack width="100%" gap={2} hAlign="between" vAlign="center" wrap="wrap">
           <Button
-            label="取消"
+            label="清除选择"
             variant="ghost"
-            onClick={() => onOpenChange(false)}
+            icon={<Icon icon={X} size="sm" />}
+            isDisabled={selectedIds.size === 0}
+            onClick={() => setSelectedIds(new Set())}
           />
-          <Button
-            label={
-              selectedIds.size > 0 ? `确定（${selectedIds.size}）` : "确定"
-            }
-            variant="primary"
-            isDisabled={isLoading}
-            onClick={confirmSelection}
-          />
+          <HStack gap={2} vAlign="center">
+            <Button
+              label="取消"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+            />
+            <Button
+              label={
+                selectedIds.size > 0 ? `确定（${selectedIds.size}）` : "确定"
+              }
+              variant="primary"
+              isDisabled={isLoading}
+              onClick={confirmSelection}
+            />
+          </HStack>
         </HStack>
       }
     >
-      <VStack gap={3}>
+      <VStack className="ai-note-picker-body" gap={3}>
         <Text type="supporting" size="sm" color="secondary">
           选择要作为 AI 参考资料的多篇笔记，最多 {MAX_OTHER_NOTES} 篇。已选{" "}
           {selectedIds.size} 篇。
@@ -254,29 +264,31 @@ export function AiNotePickerDialog({
           startIcon="search"
           hasClear
         />
-        {loadError ? (
-          <Text type="supporting" size="sm" color="secondary">
-            {loadError}
-          </Text>
-        ) : isLoading ? (
-          <HStack gap={2} vAlign="center" padding={2}>
-            <Spinner size="sm" aria-label="正在加载笔记" />
-            <Text type="supporting" size="sm">
-              正在加载笔记…
+        <VStack className="ai-note-picker-list" gap={2}>
+          {loadError ? (
+            <Text type="supporting" size="sm" color="secondary">
+              {loadError}
             </Text>
-          </HStack>
-        ) : groupedNotes.length === 0 ? (
-          <Text type="supporting" size="sm" color="secondary">
-            {notes.length === 0 ? "没有可附加的其它笔记。" : "没有匹配的笔记。"}
-          </Text>
-        ) : (
-          <TreeList
-            aria-label="按文件夹分组的笔记"
-            items={treeItems}
-            density="compact"
-            variant="lineGuides"
-          />
-        )}
+          ) : isLoading ? (
+            <HStack gap={2} vAlign="center" padding={2}>
+              <Spinner size="sm" aria-label="正在加载笔记" />
+              <Text type="supporting" size="sm">
+                正在加载笔记…
+              </Text>
+            </HStack>
+          ) : groupedNotes.length === 0 ? (
+            <Text type="supporting" size="sm" color="secondary">
+              {notes.length === 0 ? "没有可附加的其它笔记。" : "没有匹配的笔记。"}
+            </Text>
+          ) : (
+            <TreeList
+              aria-label="按文件夹分组的笔记"
+              items={treeItems}
+              density="compact"
+              variant="lineGuides"
+            />
+          )}
+        </VStack>
       </VStack>
     </AdaptiveDialog>
   );

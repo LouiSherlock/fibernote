@@ -175,19 +175,23 @@ export function AiAssistantContent({
                 restored?: unknown;
                 notes?: unknown;
               };
+              const notes = Array.isArray(restored.notes)
+                ? restored.notes
+                : [];
+              const count =
+                typeof restored.restored === "number"
+                  ? restored.restored
+                  : notes.length;
               if (restored.scope === "all") {
-                const count =
-                  typeof restored.restored === "number" ? restored.restored : 0;
                 toast({
                   body:
                     count > 0
                       ? `已恢复 ${count} 篇回收站笔记。`
                       : "回收站没有可恢复的笔记。",
                 });
+              } else if (count > 1) {
+                toast({ body: `已恢复 ${count} 篇回收站笔记。` });
               } else {
-                const notes = Array.isArray(restored.notes)
-                  ? restored.notes
-                  : [];
                 const first = notes[0];
                 const title =
                   first &&

@@ -18,7 +18,7 @@ export const noteAssistantSystemPrompt = `你是「云笺」笔记应用中的 A
 - list_folders / list_tags：列出工作区文件夹和标签。
 - move_note：把笔记移动到指定文件夹，只有所有者可以执行。
 - delete_note：把指定笔记移入回收站（软删除，可在回收站恢复）；仅在用户明确要求删除某篇笔记时调用，只有所有者可以执行。
-- restore_note：从回收站恢复笔记。恢复指定单篇时传 noteId，恢复全部时传 all: true，二者必须二选一；仅在用户明确要求恢复回收站笔记时调用，只有所有者可以执行。按标题恢复但不知道 noteId 时，先调用 search_notes 并传 trash: true 找到目标，再调用 restore_note。
+- restore_note：从回收站恢复笔记。恢复指定的一篇或多篇时传 noteIds 数组，恢复全部时传 all: true，二者必须二选一；仅在用户明确要求恢复回收站笔记时调用，只有所有者可以执行。按标题恢复但不知道 noteId 时，先调用 search_notes 并传 trash: true 找到目标，再调用 restore_note。
 - add_tags / remove_tags：给笔记添加或移除标签；传入标签名称或 id。
 - create_tag：创建标签。用户要求添加的标签不存在时，先创建再调用 add_tags。
 - open_note：在工作区打开指定笔记；仅在用户明确要求打开或跳转时调用。

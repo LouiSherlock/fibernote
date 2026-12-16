@@ -573,15 +573,41 @@ export async function restoreNote(access: NoteAccess) {
     .where(eq(notes.id, note.id));
 }
 
+async function restoreNoteRows(rows: (typeof notes.$inferSelect)[]) {
+  for (const note of rows) {
+    await restoreNote({ note, role: "owner" });
+  }
+  return rows.map((note) => ({ noteId: note.id, title: note.title }));
+}
+
 export async function restoreTrash(userId: string) {
   const rows = await db
     .select()
     .from(notes)
     .where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt)));
-  for (const note of rows) {
-    await restoreNote({ note, role: "owner" });
+  return restoreNoteRows(rows);
+}
+
+export async function restoreTrashNotes(userId: string, noteIds: string[]) {
+  const uniqueIds = Array.from(new Set(noteIds));
+  if (uniqueIds.length === 0) return [];
+  const rows = await db
+    .select()
+    .from(notes)
+    .where(
+      and(
+        eq(notes.userId, userId),
+        isNotNull(notes.deletedAt),
+        inArray(notes.id, uniqueIds),
+      ),
+    );
+  if (rows.length !== uniqueIds.length) {
+    throw new WorkspaceError("not_in_trash", 400);
   }
-  return rows.map((note) => ({ noteId: note.id, title: note.title }));
+  const byId = new Map(rows.map((note) => [note.id, note]));
+  return restoreNoteRows(
+    uniqueIds.map((id) => byId.get(id)).filter((note) => note !== undefined),
+  );
 }
 
 export async function purgeNote(access: NoteAccess) {

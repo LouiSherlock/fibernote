@@ -63,12 +63,21 @@ export interface RestoreTrashResult {
   notes: { noteId: string; title: string }[];
 }
 
-export async function restoreTrash() {
+async function requestRestoreTrash(noteIds?: string[]) {
   const result = await apiRequest<RestoreTrashResult>("/api/trash/restore", {
     method: "POST",
+    ...(noteIds ? { body: { noteIds } } : {}),
   });
   await invalidateWorkspace();
   return result;
+}
+
+export async function restoreTrash() {
+  return requestRestoreTrash();
+}
+
+export async function restoreTrashNotes(noteIds: string[]) {
+  return requestRestoreTrash(noteIds);
 }
 
 export async function permanentlyDeleteNote(id: string) {
