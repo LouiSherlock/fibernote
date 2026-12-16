@@ -1463,7 +1463,9 @@ export function NotesWorkspace({
             tags={tags}
             accountName={accountName}
             accountEmail={accountEmail}
-            selectedFolderId={activeFolderId ?? ""}
+            selectedFolderId={
+              isAllNotesView ? ALL_NOTES_FOLDER_ID : (activeFolderId ?? "")
+            }
             isTrashView={isTrashView}
             selectedTagId={activeTagId}
             folderCounts={stats.folderCounts}

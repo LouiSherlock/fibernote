@@ -53,5 +53,5 @@ export async function submitAuth(
     };
   }
 
-  redirect("/notes");
+  redirect("/");
 }
