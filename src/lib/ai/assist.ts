@@ -21,6 +21,7 @@ import {
   buildFolderContext,
   buildImageInstruction,
   buildModeInstruction,
+  buildNoToolsInstruction,
   buildToolAvailabilityInstruction,
   noteAssistantSystemPrompt,
 } from "@/lib/ai/prompts";
@@ -82,6 +83,7 @@ export async function streamAssistantReply(input: {
   const activeFolderContext = buildActiveFolderContext(input.activeFolder);
   const attachmentContext = buildAttachmentContext(input.attachments);
   const modeInstruction = buildModeInstruction(input.mode);
+  const noToolsInstruction = input.tools ? "" : buildNoToolsInstruction();
   const toolAvailabilityInstruction =
     input.mode !== "ask" &&
     buildToolAvailabilityInstruction(input.canEditAttachedNote ?? false);
@@ -91,6 +93,9 @@ export async function streamAssistantReply(input: {
     { role: "system", content: noteAssistantSystemPrompt },
     ...(modeInstruction
       ? [{ role: "system" as const, content: modeInstruction }]
+      : []),
+    ...(noToolsInstruction
+      ? [{ role: "system" as const, content: noToolsInstruction }]
       : []),
     ...(toolAvailabilityInstruction
       ? [{ role: "system" as const, content: toolAvailabilityInstruction }]

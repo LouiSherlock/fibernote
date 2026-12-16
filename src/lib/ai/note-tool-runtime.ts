@@ -9,6 +9,7 @@ import {
   openNoteInputSchema,
   readNoteInputSchema,
   replaceNoteInputSchema,
+  restoreNoteInputSchema,
   searchNotesInputSchema,
   updateNoteTagsInputSchema,
   type NoteToolOutput,
@@ -51,6 +52,7 @@ export interface SearchNoteToolResult {
   folderName: string;
   updatedAt: string;
   preview?: string;
+  trashed?: boolean;
 }
 
 export interface ReadNoteToolResult {
@@ -83,6 +85,11 @@ export interface DeleteNoteToolResult {
   title: string;
 }
 
+export interface RestoreNoteToolResult {
+  noteId: string;
+  title: string;
+}
+
 export interface UpdateTagsToolResult {
   noteId: string;
   title: string;
@@ -98,12 +105,18 @@ export interface NoteToolPort {
   ): Promise<CreateNoteToolResult>;
   appendDraft(noteId: string, content: string): void;
   replaceDraft(noteId: string, content: string): void;
-  searchNotes(query: string, limit: number): Promise<SearchNoteToolResult[]>;
+  searchNotes(
+    query: string,
+    limit: number,
+    trash?: boolean,
+  ): Promise<SearchNoteToolResult[]>;
   readNote(noteId: string): Promise<ReadNoteToolResult>;
   listFolders(): Promise<FolderToolResult[]>;
   listTags(): Promise<TagToolResult[]>;
   moveNote(noteId: string, folder: string): Promise<MoveNoteToolResult>;
   deleteNote(noteId: string): Promise<DeleteNoteToolResult>;
+  restoreNote(noteId: string): Promise<RestoreNoteToolResult>;
+  restoreAllTrash(): Promise<RestoreNoteToolResult[]>;
   addTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   removeTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   createTag(name: string): Promise<TagToolResult>;
@@ -193,6 +206,7 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         const notes = await port.searchNotes(
           parsed.data.query,
           parsed.data.limit ?? 8,
+          parsed.data.trash === true,
         );
         return { notes };
       }
@@ -238,6 +252,18 @@ export function createNoteToolRuntime(): NoteToolRuntime {
           title: deleted.title,
           trashed: true,
         };
+      }
+
+      case "restore_note": {
+        const parsed = restoreNoteInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        if (parsed.data.all) {
+          const notes = await port.restoreAllTrash();
+          return { scope: "all", restored: notes.length, notes };
+        }
+        if (!parsed.data.noteId) throw new Error("工具参数无效。");
+        const note = await port.restoreNote(parsed.data.noteId);
+        return { scope: "note", restored: 1, notes: [note] };
       }
 
       case "add_tags": {

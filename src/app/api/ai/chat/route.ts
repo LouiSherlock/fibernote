@@ -70,20 +70,22 @@ export async function POST(request: Request) {
       );
     }
 
-    // No attached notes means a pure Q&A turn: no tools, no folder catalog and
-    // no note context. With attachments, ask mode may only read them, while
-    // edit mode exposes the workspace tools within the checked permissions.
+    // Edit mode always exposes workspace tools so explicit requests such as
+    // searching or restoring trash work without attaching a note; append and
+    // replace stay gated on an editable attached note. Ask mode can only read
+    // attached notes and has no tools when nothing is attached.
     const isEditMode = input.mode !== "ask";
     const canEditAttachedNote = attachedAccess.some(
       (entry) => entry.role !== "viewer",
     );
-    const tools = !hasAttachedNotes
-      ? undefined
-      : isEditMode
-        ? createNoteTools({ canEditCurrentNote: canEditAttachedNote })
-        : createReadOnlyNoteTools();
-    const folders =
-      hasAttachedNotes && isEditMode ? await listFolders(user.id) : [];
+    const tools = isEditMode
+      ? createNoteTools({
+          canEditCurrentNote: hasAttachedNotes && canEditAttachedNote,
+        })
+      : hasAttachedNotes
+        ? createReadOnlyNoteTools()
+        : undefined;
+    const folders = isEditMode ? await listFolders(user.id) : [];
     // The workspace's open folder decides where a new note lands; an unknown
     // id (folder deleted meanwhile) falls back to the note's own folder.
     const activeFolderId =

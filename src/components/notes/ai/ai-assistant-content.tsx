@@ -169,6 +169,36 @@ export function AiAssistantContent({
                   ? deleted.title.trim()
                   : "无标题";
               toast({ body: `笔记《${title}》已移入回收站。` });
+            } else if (toolCall.toolName === "restore_note") {
+              const restored = output as {
+                scope?: unknown;
+                restored?: unknown;
+                notes?: unknown;
+              };
+              if (restored.scope === "all") {
+                const count =
+                  typeof restored.restored === "number" ? restored.restored : 0;
+                toast({
+                  body:
+                    count > 0
+                      ? `已恢复 ${count} 篇回收站笔记。`
+                      : "回收站没有可恢复的笔记。",
+                });
+              } else {
+                const notes = Array.isArray(restored.notes)
+                  ? restored.notes
+                  : [];
+                const first = notes[0];
+                const title =
+                  first &&
+                  typeof first === "object" &&
+                  "title" in first &&
+                  typeof first.title === "string" &&
+                  first.title.trim()
+                    ? first.title.trim()
+                    : "无标题";
+                toast({ body: `笔记《${title}》已恢复。` });
+              }
             } else if (
               toolCall.toolName === "append_to_current_note" ||
               toolCall.toolName === "replace_current_note"

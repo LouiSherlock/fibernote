@@ -51,6 +51,8 @@ import { logout } from "@/lib/logout";
 import {
   deleteNote as deleteNoteRequest,
   parseImportFile,
+  restoreNote as restoreNoteRequest,
+  restoreTrash as restoreTrashRequest,
   saveNote,
 } from "@/lib/note-store";
 import { createTag as createWorkspaceTag } from "@/lib/tag-store";
@@ -1174,9 +1176,11 @@ export function NotesWorkspace({
         throw new Error("当前笔记不可编辑，无法写入。");
       }
     },
-    async searchNotes(query, limit) {
+    async searchNotes(query, limit, trash = false) {
+      const params = new URLSearchParams({ q: query });
+      if (trash) params.set("trash", "1");
       const results = await apiRequest<Note[]>(
-        `/api/notes/search?q=${encodeURIComponent(query)}`,
+        `/api/notes/search?${params.toString()}`,
       );
       return results.slice(0, limit).map((note) => ({
         noteId: note.id,
@@ -1187,6 +1191,7 @@ export function NotesWorkspace({
           "未知文件夹",
         updatedAt: note.updatedAt,
         ...(note.preview?.trim() ? { preview: note.preview } : {}),
+        ...(trash ? { trashed: true } : {}),
       }));
     },
     async readNote(noteId) {
@@ -1252,6 +1257,25 @@ export function NotesWorkspace({
         navigateTo(isTrashView ? "/trash" : listDestinationPath());
       }
       return { noteId, title };
+    },
+    async restoreNote(noteId) {
+      const note = await fetchNote(noteId);
+      if (!note.deletedAt) {
+        throw new Error("笔记不在回收站中。");
+      }
+      if (note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以恢复笔记。");
+      }
+      const title = note.title.trim() || "无标题笔记";
+      await restoreNoteRequest(noteId);
+      return { noteId, title };
+    },
+    async restoreAllTrash() {
+      const result = await restoreTrashRequest();
+      return result.notes.map((note) => ({
+        noteId: note.noteId,
+        title: note.title.trim() || "无标题笔记",
+      }));
     },
     addTags(noteId, values) {
       return updateNoteTags(noteId, values, "add");

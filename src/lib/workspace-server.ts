@@ -573,6 +573,17 @@ export async function restoreNote(access: NoteAccess) {
     .where(eq(notes.id, note.id));
 }
 
+export async function restoreTrash(userId: string) {
+  const rows = await db
+    .select()
+    .from(notes)
+    .where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt)));
+  for (const note of rows) {
+    await restoreNote({ note, role: "owner" });
+  }
+  return rows.map((note) => ({ noteId: note.id, title: note.title }));
+}
+
 export async function purgeNote(access: NoteAccess) {
   if (access.role !== "owner") throw new WorkspaceError("forbidden", 403);
   if (!access.note.deletedAt) throw new WorkspaceError("not_in_trash", 400);

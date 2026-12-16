@@ -58,6 +58,19 @@ export async function restoreNote(id: string) {
   await invalidateWorkspace();
 }
 
+export interface RestoreTrashResult {
+  restored: number;
+  notes: { noteId: string; title: string }[];
+}
+
+export async function restoreTrash() {
+  const result = await apiRequest<RestoreTrashResult>("/api/trash/restore", {
+    method: "POST",
+  });
+  await invalidateWorkspace();
+  return result;
+}
+
 export async function permanentlyDeleteNote(id: string) {
   await apiRequest(`/api/notes/${id}/purge`, { method: "POST" });
   removeNoteCache(id);

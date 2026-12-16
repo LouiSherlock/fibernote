@@ -17,10 +17,10 @@ const folders: Folder[] = [
 ];
 
 describe("note tools", () => {
-  it("exposes delete_note in edit tools but not in ask tools", () => {
-    expect(
-      Object.keys(createNoteTools({ canEditCurrentNote: false })),
-    ).toContain("delete_note");
+  it("exposes delete_note and restore_note in edit tools but not in ask tools", () => {
+    const tools = Object.keys(createNoteTools({ canEditCurrentNote: false }));
+    expect(tools).toContain("delete_note");
+    expect(tools).toContain("restore_note");
     expect(Object.keys(createReadOnlyNoteTools())).toEqual(["read_note"]);
   });
 });

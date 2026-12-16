@@ -47,6 +47,11 @@ function makePort(overrides: Partial<NoteToolPort> = {}): NoteToolPort {
       noteId,
       title: "笔记",
     })),
+    restoreNote: vi.fn(async (noteId: string) => ({
+      noteId,
+      title: "笔记",
+    })),
+    restoreAllTrash: vi.fn(async () => []),
     addTags: vi.fn(async () => ({
       noteId: "note-1",
       title: "笔记",
@@ -270,8 +275,38 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(searchNotes).toHaveBeenCalledWith("笔记", 3);
+    expect(searchNotes).toHaveBeenCalledWith("笔记", 3, false);
     expect(result).toMatchObject({ notes: [{ noteId: "note-1" }] });
+  });
+
+  it("searches the trash when requested", async () => {
+    const searchNotes = vi.fn(async () => [
+      {
+        noteId: "note-trashed",
+        title: "回收站笔记",
+        folderId: "folder-work",
+        folderName: "工作",
+        updatedAt: "2026-12-15T08:00:00.000Z",
+        trashed: true,
+      },
+    ]);
+    const port = makePort({ searchNotes });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-search-trash",
+        toolName: "search_notes",
+        input: { query: "回收站", trash: true },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(searchNotes).toHaveBeenCalledWith("回收站", 8, true);
+    expect(result).toMatchObject({
+      notes: [{ noteId: "note-trashed", trashed: true }],
+    });
   });
 
   it("truncates long note reads and reports the real character count", async () => {
@@ -419,5 +454,76 @@ describe("createNoteToolRuntime", () => {
       title: "待删除笔记",
       trashed: true,
     });
+  });
+
+  it("restores a single note from trash", async () => {
+    const restoreNote = vi.fn(async (noteId: string) => ({
+      noteId,
+      title: "恢复笔记",
+    }));
+    const port = makePort({ restoreNote });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-restore",
+        toolName: "restore_note",
+        input: { noteId: NOTE_ID },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(restoreNote).toHaveBeenCalledWith(NOTE_ID);
+    expect(result).toEqual({
+      scope: "note",
+      restored: 1,
+      notes: [{ noteId: NOTE_ID, title: "恢复笔记" }],
+    });
+  });
+
+  it("restores all trashed notes", async () => {
+    const restoreAllTrash = vi.fn(async () => [
+      { noteId: NOTE_ID, title: "第一篇" },
+      { noteId: "note-2", title: "第二篇" },
+    ]);
+    const port = makePort({ restoreAllTrash });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-restore-all",
+        toolName: "restore_note",
+        input: { all: true },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(restoreAllTrash).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      scope: "all",
+      restored: 2,
+      notes: [
+        { noteId: NOTE_ID, title: "第一篇" },
+        { noteId: "note-2", title: "第二篇" },
+      ],
+    });
+  });
+
+  it("requires exactly one restore target", async () => {
+    const runtime = createNoteToolRuntime();
+
+    await expect(
+      runtime.run(
+        {
+          toolCallId: "call-restore-invalid",
+          toolName: "restore_note",
+          input: { all: true, noteId: NOTE_ID },
+        },
+        makeContext(),
+        makePort(),
+      ),
+    ).rejects.toThrow("工具参数无效。");
   });
 });

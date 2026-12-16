@@ -23,6 +23,7 @@ export const replaceNoteInputSchema = appendNoteInputSchema;
 export const searchNotesInputSchema = z.object({
   query: z.string().trim().min(1).max(200),
   limit: z.number().int().min(1).max(20).optional(),
+  trash: z.boolean().optional(),
 });
 
 export const readNoteInputSchema = z.object({
@@ -39,6 +40,15 @@ export const moveNoteInputSchema = z.object({
 export const deleteNoteInputSchema = z.object({
   noteId: z.string().uuid(),
 });
+
+export const restoreNoteInputSchema = z
+  .object({
+    noteId: z.string().uuid().optional(),
+    all: z.boolean().optional(),
+  })
+  .refine((input) => Boolean(input.noteId) !== (input.all === true), {
+    message: "请指定 noteId 或将 all 设为 true，二者只能选其一",
+  });
 
 export const updateNoteTagsInputSchema = z.object({
   noteId: z.string().uuid(),
@@ -73,6 +83,7 @@ export const searchNotesOutputSchema = z.object({
       folderName: z.string(),
       updatedAt: z.string(),
       preview: z.string().optional(),
+      trashed: z.boolean().optional(),
     }),
   ),
 });
@@ -118,6 +129,17 @@ export const deleteNoteOutputSchema = z.object({
   trashed: z.literal(true),
 });
 
+export const restoreNoteOutputSchema = z.object({
+  scope: z.enum(["note", "all"]),
+  restored: z.number().int(),
+  notes: z.array(
+    z.object({
+      noteId: z.string(),
+      title: z.string(),
+    }),
+  ),
+});
+
 export const updateNoteTagsOutputSchema = z.object({
   noteId: z.string(),
   title: z.string(),
@@ -142,6 +164,7 @@ export const noteToolInputSchemas = {
   list_tags: emptyNoteToolInputSchema,
   move_note: moveNoteInputSchema,
   delete_note: deleteNoteInputSchema,
+  restore_note: restoreNoteInputSchema,
   add_tags: updateNoteTagsInputSchema,
   remove_tags: updateNoteTagsInputSchema,
   create_tag: createTagInputSchema,
@@ -158,6 +181,7 @@ export const NOTE_TOOL_NAMES = [
   "list_tags",
   "move_note",
   "delete_note",
+  "restore_note",
   "add_tags",
   "remove_tags",
   "create_tag",
@@ -197,7 +221,7 @@ export const noteToolDefinitions = {
   }),
   search_notes: tool({
     description:
-      "按关键词搜索当前用户的笔记，返回可用的 noteId、标题和所在文件夹。当用户提到的笔记不在上下文里，或需要查找相关笔记时调用；不要编造 noteId。",
+      "按关键词搜索当前用户的笔记，返回可用的 noteId、标题和所在文件夹。默认搜索未删除笔记；需要查找回收站里的笔记时传 trash: true。当用户提到的笔记不在上下文里，或需要查找相关笔记、恢复回收站笔记时调用；不要编造 noteId。",
     inputSchema: searchNotesInputSchema,
     outputSchema: searchNotesOutputSchema,
   }),
@@ -230,6 +254,12 @@ export const noteToolDefinitions = {
       "把指定 noteId 的笔记移入回收站（软删除，可在回收站恢复）。仅在用户明确要求删除某篇笔记时调用；只有笔记所有者可以删除。不确定目标时先搜索确认，不要编造或猜测 noteId。",
     inputSchema: deleteNoteInputSchema,
     outputSchema: deleteNoteOutputSchema,
+  }),
+  restore_note: tool({
+    description:
+      "从回收站恢复笔记。恢复指定单篇时传 noteId；恢复当前用户回收站中的全部笔记时传 all: true。noteId 与 all 必须二选一。仅在用户明确要求恢复回收站笔记时调用；只有笔记所有者可以恢复。按标题恢复但不知道 noteId 时，先调用 search_notes（传 trash: true）找到目标，不要编造 noteId。恢复后笔记回到原文件夹，原文件夹不存在时回到默认笔记。",
+    inputSchema: restoreNoteInputSchema,
+    outputSchema: restoreNoteOutputSchema,
   }),
   add_tags: tool({
     description:
@@ -272,6 +302,7 @@ export type NoteToolOutput =
   | z.infer<typeof tagListOutputSchema>
   | z.infer<typeof moveNoteOutputSchema>
   | z.infer<typeof deleteNoteOutputSchema>
+  | z.infer<typeof restoreNoteOutputSchema>
   | z.infer<typeof updateNoteTagsOutputSchema>
   | z.infer<typeof createTagOutputSchema>
   | z.infer<typeof openNoteOutputSchema>;
@@ -360,6 +391,27 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
         ? `已移入回收站《${output.title}》`
         : "已移入回收站",
   },
+  restore_note: {
+    label: "恢复笔记",
+    pending: "正在恢复笔记…",
+    errorFallback: "恢复笔记失败",
+    successLabel: (output) => {
+      const count = typeof output?.restored === "number" ? output.restored : 0;
+      if (output?.scope === "all") {
+        return count > 0 ? `已恢复 ${count} 篇笔记` : "回收站没有可恢复的笔记";
+      }
+      const first = Array.isArray(output?.notes) ? output.notes[0] : null;
+      if (
+        first &&
+        typeof first === "object" &&
+        "title" in first &&
+        typeof first.title === "string"
+      ) {
+        return `已恢复《${first.title}》`;
+      }
+      return "已恢复笔记";
+    },
+  },
   add_tags: {
     label: "添加标签",
     pending: "正在添加标签…",
@@ -420,6 +472,7 @@ export function createNoteTools(options: {
     list_tags: noteToolDefinitions.list_tags,
     move_note: noteToolDefinitions.move_note,
     delete_note: noteToolDefinitions.delete_note,
+    restore_note: noteToolDefinitions.restore_note,
     add_tags: noteToolDefinitions.add_tags,
     remove_tags: noteToolDefinitions.remove_tags,
     create_tag: noteToolDefinitions.create_tag,

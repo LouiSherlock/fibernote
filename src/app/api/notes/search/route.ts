@@ -10,16 +10,17 @@ export async function GET(request: Request) {
   const user = await requireUser(request);
   if (!user) return unauthorized();
 
-  const query = querySchema.safeParse(
-    new URL(request.url).searchParams.get("q") ?? "",
-  );
+  const url = new URL(request.url);
+  const query = querySchema.safeParse(url.searchParams.get("q") ?? "");
   if (!query.success) {
     return Response.json({ error: "invalid_query" }, { status: 400 });
   }
+  const trashParam = url.searchParams.get("trash");
+  const trash = trashParam === "1" || trashParam === "true";
 
   try {
     const notes = await listWorkspaceNotes(user.id, {
-      trash: false,
+      trash,
       query: query.data,
     });
     return Response.json(notes, {

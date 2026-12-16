@@ -3,6 +3,7 @@ import {
   buildAttachedNotesContext,
   buildAttachmentContext,
   buildImageInstruction,
+  buildNoToolsInstruction,
   buildToolAvailabilityInstruction,
 } from "@/lib/ai/prompts";
 
@@ -49,6 +50,16 @@ describe("buildToolAvailabilityInstruction", () => {
 
   it("returns nothing when an attached note is editable", () => {
     expect(buildToolAvailabilityInstruction(true)).toBe("");
+  });
+});
+
+describe("buildNoToolsInstruction", () => {
+  it("forbids raw tool-call markup when no tools are available", () => {
+    const instruction = buildNoToolsInstruction();
+
+    expect(instruction).toContain("没有可用工具");
+    expect(instruction).toContain("DSML");
+    expect(instruction).toContain("只使用自然语言回答");
   });
 });
 
