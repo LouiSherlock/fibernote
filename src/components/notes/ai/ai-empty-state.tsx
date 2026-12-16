@@ -18,7 +18,6 @@ const SUGGESTIONS = [
 
 interface AiEmptyStateProps {
   hasNote: boolean;
-  isNoteAttached: boolean;
   isConfigured: boolean;
   isStreaming: boolean;
   isLoading?: boolean;
@@ -27,7 +26,6 @@ interface AiEmptyStateProps {
 
 export function AiEmptyState({
   hasNote,
-  isNoteAttached,
   isConfigured,
   isStreaming,
   isLoading = false,
@@ -47,14 +45,12 @@ export function AiEmptyState({
         <Text type="supporting" size="sm" color="secondary">
           {isLoading
             ? "正在加载这篇笔记的 AI 对话历史。"
-            : hasNote && isNoteAttached
-              ? "我会把当前笔记作为上下文，也可以直接问我其他问题。"
-              : hasNote
-                ? "当前笔记尚未附加；点输入框上方的「附加当前笔记」把它加入上下文。"
-                : "当前没有选中的笔记，本次对话不会保存；可以让 AI 帮你新建一篇笔记。"}
+            : hasNote
+              ? "我会自动把当前笔记的实时内容作为上下文，也可以直接问我其他问题。"
+              : "当前没有选中的笔记，本次对话不会保存；可以让 AI 帮你新建一篇笔记。"}
         </Text>
       </VStack>
-      {!isLoading && hasNote && isNoteAttached ? (
+      {!isLoading && hasNote ? (
         <HStack gap={2} wrap="wrap" hAlign="center">
           {SUGGESTIONS.map((suggestion) => (
             <Button

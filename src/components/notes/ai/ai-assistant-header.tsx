@@ -7,10 +7,11 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Plus, Sparkles } from "lucide-react";
+import { shortTitle } from "./ai-chat-utils";
 
 interface AiAssistantHeaderProps {
   hasNote: boolean;
-  isNoteAttached: boolean;
+  noteTitle: string;
   hasMessages: boolean;
   isBusy: boolean;
   onNewConversation: () => void;
@@ -19,7 +20,7 @@ interface AiAssistantHeaderProps {
 
 export function AiAssistantHeader({
   hasNote,
-  isNoteAttached,
+  noteTitle,
   hasMessages,
   isBusy,
   onNewConversation,
@@ -44,9 +45,7 @@ export function AiAssistantHeader({
             maxLines={1}
           >
             {hasNote
-              ? isNoteAttached
-                ? "已连接当前笔记"
-                : "未附加当前笔记"
+              ? `当前笔记：${shortTitle(noteTitle)}`
               : "未选择笔记 · 会话不保存"}
           </Text>
         </VStack>

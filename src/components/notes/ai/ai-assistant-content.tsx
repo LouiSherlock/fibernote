@@ -177,7 +177,6 @@ export function AiAssistantContent({
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
   const [mode, setMode] = useState<AiMode>(readStoredMode);
-  const [isNoteAttached, setIsNoteAttached] = useState(false);
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [images, setImages] = useState<AiImageAttachment[]>([]);
@@ -285,7 +284,6 @@ export function AiAssistantContent({
   const resetConversationState = useCallback(() => {
     stop();
     setMessages([]);
-    setIsNoteAttached(false);
     setAttachments([]);
     setMessageAttachments({});
     setPreviewAttachment(null);
@@ -435,7 +433,6 @@ export function AiAssistantContent({
       // Opening a note from a tool result keeps the conversation. Selecting
       // the note that an unbound conversation was just attached to should
       // also keep it instead of reloading and racing its first save.
-      setIsNoteAttached(false);
       transport.setRequestBody(null);
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
@@ -825,10 +822,13 @@ export function AiAssistantContent({
     onBusyChange?.(true);
 
     const liveContext = getNoteContext();
-    const attachedContext = isNoteAttached ? liveContext : null;
     // No selected note means the conversation is unbound and temporary until
     // a note tool creates or opens one and binds it explicitly.
     const targetNoteId = noteId ?? null;
+    // The current note's live draft is always supplied as context when a note
+    // is selected, including unsaved editor changes.
+    const attachedContext =
+      targetNoteId && liveContext?.id === targetNoteId ? liveContext : null;
     const requestAttachments = mergeAttachments(
       sentAttachmentsRef.current,
       attachments,
@@ -1111,7 +1111,7 @@ export function AiAssistantContent({
       >
         <AiAssistantHeader
           hasNote={hasNote}
-          isNoteAttached={isNoteAttached}
+          noteTitle={displayNoteTitle}
           hasMessages={messages.length > 0}
           isBusy={isAgentBusy}
           onNewConversation={() => setIsNewConversationDialogOpen(true)}
@@ -1142,10 +1142,6 @@ export function AiAssistantContent({
               onAddImageFiles={(files) => void addImageFiles(files)}
               onAddAttachmentFiles={(files) => void addAttachmentFiles(files)}
               hasNote={hasNote}
-              isNoteAttached={isNoteAttached}
-              displayNoteTitle={displayNoteTitle}
-              onAttachNote={() => setIsNoteAttached(true)}
-              onDetachNote={() => setIsNoteAttached(false)}
               errorMessage={displayError}
               models={models}
               selectedModel={selectedModel}
@@ -1157,7 +1153,6 @@ export function AiAssistantContent({
           emptyState={
             <AiEmptyState
               hasNote={hasNote}
-              isNoteAttached={isNoteAttached}
               isConfigured={isConfigured}
               isStreaming={isStreaming || isAgentBusy}
               isLoading={historyState === "loading"}
