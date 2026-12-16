@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -11,7 +12,8 @@ import { imageExtension, type ImageMediaType } from "@/lib/ai/image-utils";
 
 /** Private bucket that backs AI image attachments. */
 export const IMAGE_BUCKET = "fibernote-uploads";
-export const IMAGE_URL_TTL_SECONDS = 60 * 60 * 24 * 30;
+// SigV4 presigned URLs are capped at one week by the AWS signer.
+export const IMAGE_URL_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 let cachedClient: S3Client | null = null;
 
@@ -70,11 +72,30 @@ export async function uploadImageObject(
   );
 }
 
-/** One-month GET link handed to the model (and the browser). */
+/** Seven-day GET link handed to the model and browser; histories re-sign on load. */
 export async function signImageUrl(key: string) {
   return getSignedUrl(
     getClient(),
     new GetObjectCommand({ Bucket: IMAGE_BUCKET, Key: key }),
     { expiresIn: IMAGE_URL_TTL_SECONDS },
+  );
+}
+
+/**
+ * Best-effort removal for images that belonged to a deleted conversation or
+ * note. Database cleanup must not be rolled back by a transient S3 failure.
+ */
+export async function deleteImageObjects(keys: string[]) {
+  const uniqueKeys = Array.from(new Set(keys));
+  await Promise.allSettled(
+    uniqueKeys.map(async (key) => {
+      try {
+        await getClient().send(
+          new DeleteObjectCommand({ Bucket: IMAGE_BUCKET, Key: key }),
+        );
+      } catch (error) {
+        console.error("AI image cleanup failed:", key, error);
+      }
+    }),
   );
 }

@@ -7,7 +7,7 @@
 ## 功能
 
 - **Markdown 笔记**：CodeMirror 编辑器、编辑/预览切换、格式工具栏、KaTeX 数学公式、Mermaid 流程图。
-- **AI 助手**：顶栏入口、右侧对话面板、当前笔记作为上下文、模型可切换；支持上传 Markdown / TXT / Word（.docx）与 PNG / JPEG / WebP 图片，Word 在服务端转换为 Markdown（图片会被忽略），图片存 Neon Object Storage 并以 30 天签名链接提供给视觉模型。
+- **AI 助手**：顶栏入口、右侧对话面板、当前笔记作为上下文、模型可切换；每篇笔记自动保存一份当前 AI 会话历史（消息、附件与图片记录），开始新会话前确认并清空旧会话及附件；支持上传 Markdown / TXT / Word（.docx）与 PNG / JPEG / WebP 图片，Word 在服务端转换为 Markdown（图片会被忽略），图片存 Neon Object Storage 并以 7 天签名链接提供给视觉模型（SigV4 预签名上限），历史会话加载时按存储 key 重新签名。
 - **整理与检索**：文件夹、标签、标题/正文搜索、回收站恢复与永久删除。
 - **只读分享**：公开链接或密码保护、自定义链接后缀、有效期设置、解锁会话、分享接口限流。
 - **导出**：导出 Markdown 或 PDF，支持复制 Markdown 内容。

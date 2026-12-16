@@ -17,6 +17,9 @@ const MESSAGES: Record<string, string> = {
   default_folder: "默认文件夹不能修改或删除。",
   forbidden: "没有权限执行这个操作。",
   export_failed: "导出 Word 失败，请重试。",
+  conversation_not_found: "会话不存在或已被删除。",
+  invalid_conversation: "会话内容无效。",
+  conversation_too_large: "会话内容过大，无法保存。",
 };
 
 function messageFor(code: string) {
@@ -45,7 +48,12 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
 export async function apiRequest<T = void>(
   path: string,
-  init: { method?: string; body?: unknown } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    signal?: AbortSignal;
+    keepalive?: boolean;
+  } = {},
 ): Promise<T> {
   const response = await fetch(path, {
     method: init.method ?? "GET",
@@ -55,6 +63,8 @@ export async function apiRequest<T = void>(
         : { "Content-Type": "application/json" },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",
+    signal: init.signal,
+    keepalive: init.keepalive,
   });
   return parseResponse<T>(response);
 }

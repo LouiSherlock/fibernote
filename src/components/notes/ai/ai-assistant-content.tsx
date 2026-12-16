@@ -4,11 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { useQuery } from "@tanstack/react-query";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { ChatLayout } from "@astryxdesign/core/Chat";
 import { Divider } from "@astryxdesign/core/Divider";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/api-client";
+import { ApiError, apiRequest } from "@/lib/api-client";
+import {
+  buildAiConversationSaveRequest,
+  clearCurrentAiConversation,
+  fetchCurrentAiConversation,
+  saveCurrentAiConversation,
+} from "@/lib/ai/conversation-client";
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENT_CHARS,
@@ -33,6 +40,7 @@ import type {
   AiImageAttachment,
   AiMode,
   AiModelsResponse,
+  SaveAiConversationRequest,
 } from "@/lib/ai/types";
 import { AiAssistantHeader } from "./ai-assistant-header";
 import { AiComposer } from "./ai-composer";
@@ -60,6 +68,14 @@ import {
   uploadImageFile,
 } from "./ai-chat-utils";
 import type { AiAssistantContentProps } from "./ai-types";
+
+type ConversationHistoryState = "loading" | "ready" | "error";
+
+interface PendingConversationSave {
+  noteId: string;
+  conversationId: string | null;
+  body: SaveAiConversationRequest;
+}
 
 export function AiAssistantContent({
   onClose,
@@ -121,6 +137,9 @@ export function AiAssistantContent({
                   ? (output as { title: string }).title
                   : "无标题";
               toast({ body: `已创建笔记《${title}》。` });
+            } else if (toolCall.toolName === "open_note") {
+              // The workspace preserves the live conversation when opening a
+              // note; the binding effect attaches it if it was unbound.
             } else {
               // The automatic follow-up request reuses this body object, so
               // refresh the attached draft before it is serialized.
@@ -180,7 +199,6 @@ export function AiAssistantContent({
   const sentAttachmentsRef = useRef<AiAttachment[]>([]);
   const pendingImagesRef = useRef<AiImageAttachment[] | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const previousNoteId = useRef(noteId);
   const copyTimer = useRef<number | null>(null);
   const isBusyRef = useRef(false);
   const handledErrorRef = useRef<string | null>(null);
@@ -189,6 +207,33 @@ export function AiAssistantContent({
   const [toolTimings] = useState(() => new Map<string, ToolTiming>());
   const toolTimeoutStopRef = useRef(false);
   const [toolClock, setToolClock] = useState(() => Date.now());
+  const [historyState, setHistoryState] = useState<ConversationHistoryState>(
+    () => (noteId ? "loading" : "ready"),
+  );
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [isNewConversationDialogOpen, setIsNewConversationDialogOpen] =
+    useState(false);
+  const [isClearingConversation, setIsClearingConversation] = useState(false);
+
+  const loadedNoteRef = useRef<string | null | undefined>(undefined);
+  const loadAbortedRef = useRef(false);
+  const conversationIdRef = useRef<string | null>(null);
+  const conversationNoteIdRef = useRef<string | null>(null);
+  const historyStateRef = useRef(historyState);
+  const snapshotRef = useRef<{
+    messages: FibernoteUIMessage[];
+    messageAttachments: Record<string, AiAttachment[]>;
+    messageImages: Record<string, AiImageAttachment[]>;
+  }>({ messages: [], messageAttachments: {}, messageImages: {} });
+  const pendingSaveRef = useRef<PendingConversationSave | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveDrainRef = useRef<Promise<void> | null>(null);
+  const ignoreSavesRef = useRef(false);
+  const skipSaveRef = useRef(false);
+  const queueSaveRef = useRef<() => void>(() => {});
+  const setChatMessagesRef = useRef(setMessages);
+  const onBusyChangeRef = useRef(onBusyChange);
+  const resetConversationStateRef = useRef<() => void>(() => {});
 
   useEffect(
     () => () => {
@@ -196,6 +241,14 @@ export function AiAssistantContent({
     },
     [],
   );
+
+  useEffect(() => {
+    historyStateRef.current = historyState;
+  }, [historyState]);
+
+  useEffect(() => {
+    snapshotRef.current = { messages, messageAttachments, messageImages };
+  }, [messages, messageAttachments, messageImages]);
 
   const modelsQuery = useQuery({
     queryKey: ["ai", "models"],
@@ -229,25 +282,7 @@ export function AiAssistantContent({
     }
   }, [mode]);
 
-  // One-shot signal from the workspace when a tool opens a note.
-  // eslint-disable-next-line react-hooks/immutability
-  useEffect(() => {
-    if (previousNoteId.current === noteId) return;
-    previousNoteId.current = noteId;
-
-    if (preserveSessionRef.current) {
-      preserveSessionRef.current = false;
-      // Opening a note from a tool result keeps the conversation. Only the
-      // attached-note context is dropped, because it pointed at another note.
-      setIsNoteAttached(false);
-      transport.setRequestBody(null);
-      hasSubmittedRef.current = false;
-      hasStreamedRef.current = false;
-      isBusyRef.current = false;
-      onBusyChange?.(false);
-      return;
-    }
-
+  const resetConversationState = useCallback(() => {
     stop();
     setMessages([]);
     setIsNoteAttached(false);
@@ -267,19 +302,239 @@ export function AiAssistantContent({
     hasSubmittedRef.current = false;
     hasStreamedRef.current = false;
     isBusyRef.current = false;
+    toolTimeoutStopRef.current = false;
     onBusyChange?.(false);
+    conversationIdRef.current = null;
+    conversationNoteIdRef.current = null;
+    skipSaveRef.current = false;
   }, [
-    noteId,
-    preserveSessionRef,
+    onBusyChange,
     runtime,
     setMessages,
     stop,
-    transport,
-    onBusyChange,
-    images,
-    messageImages,
     toolTimings,
+    transport,
   ]);
+
+  const drainSaveQueue = useCallback(() => {
+    if (saveDrainRef.current) return saveDrainRef.current;
+
+    const drain = (async () => {
+      while (pendingSaveRef.current) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        if (ignoreSavesRef.current) continue;
+
+        const conversationId =
+          conversationNoteIdRef.current === pending.noteId
+            ? conversationIdRef.current
+            : pending.conversationId;
+        try {
+          const result = await saveCurrentAiConversation(pending.noteId, {
+            ...pending.body,
+            conversationId,
+          });
+          if (conversationNoteIdRef.current === pending.noteId) {
+            conversationIdRef.current = result.conversation.id;
+          }
+        } catch (saveError) {
+          if (
+            saveError instanceof ApiError &&
+            saveError.code === "conversation_not_found"
+          ) {
+            if (conversationNoteIdRef.current === pending.noteId) {
+              conversationIdRef.current = null;
+              pendingSaveRef.current = { ...pending, conversationId: null };
+              continue;
+            }
+          }
+          if (!(saveError instanceof ApiError && saveError.status === 401)) {
+            toast({ body: "AI 会话历史保存失败。", type: "error" });
+          }
+        }
+      }
+    })();
+
+    saveDrainRef.current = drain;
+    const clearDrain = () => {
+      if (saveDrainRef.current === drain) saveDrainRef.current = null;
+    };
+    void drain.then(clearDrain, clearDrain);
+    return drain;
+  }, [toast]);
+
+  const queueConversationSave = useCallback(() => {
+    if (ignoreSavesRef.current) return;
+    if (historyStateRef.current !== "ready") return;
+    const targetNoteId = conversationNoteIdRef.current;
+    if (!targetNoteId) return;
+    const snapshot = snapshotRef.current;
+    if (snapshot.messages.length === 0) return;
+
+    pendingSaveRef.current = {
+      noteId: targetNoteId,
+      conversationId: conversationIdRef.current,
+      body: buildAiConversationSaveRequest({
+        conversationId: conversationIdRef.current,
+        messages: snapshot.messages,
+        messageAttachments: snapshot.messageAttachments,
+        messageImages: snapshot.messageImages,
+      }),
+    };
+    void drainSaveQueue();
+  }, [drainSaveQueue]);
+
+  useEffect(() => {
+    queueSaveRef.current = queueConversationSave;
+  }, [queueConversationSave]);
+
+  useEffect(() => {
+    setChatMessagesRef.current = setMessages;
+    onBusyChangeRef.current = onBusyChange;
+    resetConversationStateRef.current = resetConversationState;
+  });
+
+  // Flush a pending debounce when the panel unmounts or the page is hidden.
+  useEffect(() => {
+    const flush = () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      queueSaveRef.current();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      flush();
+    };
+  }, []);
+
+  // Load the current conversation whenever the selected note changes. Opening a
+  // note through a tool keeps the live conversation bound to its original note.
+  // eslint-disable-next-line react-hooks/immutability
+  useEffect(() => {
+    const isSameNote = loadedNoteRef.current === noteId;
+    // Development StrictMode aborts and re-runs effects; restart that load
+    // instead of treating the second run as an already-loaded note.
+    if (isSameNote && !loadAbortedRef.current) return;
+    const isRestart = isSameNote;
+    const hadPrevious = !isSameNote && loadedNoteRef.current !== undefined;
+    loadedNoteRef.current = noteId;
+    loadAbortedRef.current = false;
+
+    if (
+      !isRestart &&
+      hadPrevious &&
+      (preserveSessionRef.current || conversationNoteIdRef.current === noteId)
+    ) {
+      preserveSessionRef.current = false;
+      // Opening a note from a tool result keeps the conversation. Selecting
+      // the note that an unbound conversation was just attached to should
+      // also keep it instead of reloading and racing its first save.
+      setIsNoteAttached(false);
+      transport.setRequestBody(null);
+      hasSubmittedRef.current = false;
+      hasStreamedRef.current = false;
+      isBusyRef.current = false;
+      onBusyChangeRef.current?.(false);
+      return;
+    }
+
+    if (!isRestart && hadPrevious) {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      queueSaveRef.current();
+      resetConversationStateRef.current();
+    }
+
+    setHistoryError(null);
+    if (!noteId) {
+      conversationIdRef.current = null;
+      conversationNoteIdRef.current = null;
+      const timer = window.setTimeout(() => setHistoryState("ready"), 0);
+      return () => {
+        loadAbortedRef.current = true;
+        window.clearTimeout(timer);
+      };
+    }
+
+    const loadingTimer = window.setTimeout(
+      () => setHistoryState("loading"),
+      0,
+    );
+    const controller = new AbortController();
+    let cancelled = false;
+
+    void fetchCurrentAiConversation(noteId, controller.signal)
+      .then((response) => {
+        window.clearTimeout(loadingTimer);
+        if (cancelled) return;
+        const conversation = response.conversation;
+        conversationNoteIdRef.current = noteId;
+        conversationIdRef.current = conversation?.id ?? null;
+
+        if (conversation) {
+          setChatMessagesRef.current(conversation.messages);
+          setMessageAttachments(conversation.messageAttachments ?? {});
+          setMessageImages(conversation.messageImages ?? {});
+          sentAttachmentsRef.current = conversation.messages.reduce<
+            AiAttachment[]
+          >(
+            (acc, message) =>
+              mergeAttachments(
+                acc,
+                conversation.messageAttachments?.[message.id] ?? [],
+              ),
+            [],
+          );
+          skipSaveRef.current = conversation.messages.length > 0;
+        } else {
+          sentAttachmentsRef.current = [];
+          skipSaveRef.current = false;
+        }
+
+        pendingAttachmentsRef.current = null;
+        pendingImagesRef.current = null;
+        runtime.reset();
+        transport.setRequestBody(null);
+        turnContextRef.current = null;
+        toolTimings.clear();
+        hasSubmittedRef.current = false;
+        hasStreamedRef.current = false;
+        isBusyRef.current = false;
+        onBusyChangeRef.current?.(false);
+        setHistoryState("ready");
+      })
+      .catch((loadError) => {
+        window.clearTimeout(loadingTimer);
+        if (cancelled) return;
+        if (
+          loadError instanceof DOMException &&
+          loadError.name === "AbortError"
+        ) {
+          return;
+        }
+        setHistoryError(
+          loadError instanceof Error && loadError.message
+            ? loadError.message
+            : "AI 对话历史加载失败。",
+        );
+        setHistoryState("error");
+      });
+
+    return () => {
+      cancelled = true;
+      loadAbortedRef.current = true;
+      window.clearTimeout(loadingTimer);
+      controller.abort();
+    };
+  }, [noteId, preserveSessionRef, runtime, transport, toolTimings]);
 
   // Tool calls have no duration in the UI message stream, so time them from
   // the first render that shows the call until its output lands.
@@ -359,15 +614,77 @@ export function AiAssistantContent({
       );
     }),
   );
-  const isAgentBusy = isStreaming || hasPendingTool;
+  const isGenerating = isStreaming || hasPendingTool;
+  const isAgentBusy =
+    isGenerating || historyState !== "ready" || isClearingConversation;
+
+  // A chat started without a selected note becomes bound as soon as a note
+  // tool creates or opens a note, so its history has a place to live.
+  useEffect(() => {
+    if (conversationNoteIdRef.current || historyState !== "ready") return;
+    let boundNoteId: string | null = null;
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      for (const raw of message.parts) {
+        const part = raw as unknown as ToolPartLike;
+        const name = toolNameOf(part);
+        if (
+          (name !== "create_note" && name !== "open_note") ||
+          part.state !== "output-available" ||
+          !part.output ||
+          typeof part.output !== "object"
+        ) {
+          continue;
+        }
+        const candidate = (part.output as { noteId?: unknown }).noteId;
+        if (typeof candidate === "string") boundNoteId = candidate;
+      }
+    }
+    if (!boundNoteId) return;
+    if (noteId && boundNoteId !== noteId) return;
+    conversationNoteIdRef.current = boundNoteId;
+    conversationIdRef.current = null;
+    skipSaveRef.current = false;
+  }, [historyState, messages, noteId]);
+
+  // Persist after the turn settles, debouncing the message and attachment
+  // updates that arrive together at the end of a stream/tool continuation.
+  useEffect(() => {
+    if (historyState !== "ready") return;
+    if (isGenerating || isClearingConversation) return;
+    if (!conversationNoteIdRef.current || messages.length === 0) return;
+    if (skipSaveRef.current) {
+      skipSaveRef.current = false;
+      return;
+    }
+
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      queueSaveRef.current();
+    }, 400);
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [
+    historyState,
+    isClearingConversation,
+    isGenerating,
+    messageAttachments,
+    messageImages,
+    messages,
+  ]);
 
   // Keep pending tool durations moving so a long tool call never looks frozen,
   // even if the stream ended without completing the call.
   useEffect(() => {
-    if (!isStreaming && !hasPendingTool) return;
+    if (!isGenerating) return;
     const timer = window.setInterval(() => setToolClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [hasPendingTool, isStreaming]);
+  }, [isGenerating]);
 
   const hasTimedOutTool = messages.some((message) =>
     message.parts.some((raw, index) => {
@@ -405,7 +722,7 @@ export function AiAssistantContent({
   const hasNote = Boolean(noteId && (noteContext || displayNoteTitle));
 
   useEffect(() => {
-    if (isAgentBusy) {
+    if (isGenerating) {
       hasStreamedRef.current = true;
       if (!isBusyRef.current) {
         isBusyRef.current = true;
@@ -419,7 +736,7 @@ export function AiAssistantContent({
     hasStreamedRef.current = false;
     isBusyRef.current = false;
     onBusyChange?.(false);
-  }, [isAgentBusy, error, onBusyChange]);
+  }, [error, isGenerating, onBusyChange]);
 
   const rollbackLastMessage = useCallback(() => {
     const lastUserIndex = messages
@@ -509,7 +826,9 @@ export function AiAssistantContent({
 
     const liveContext = getNoteContext();
     const attachedContext = isNoteAttached ? liveContext : null;
-    const targetNoteId = noteId ?? liveContext?.id ?? null;
+    // No selected note means the conversation is unbound and temporary until
+    // a note tool creates or opens one and binds it explicitly.
+    const targetNoteId = noteId ?? null;
     const requestAttachments = mergeAttachments(
       sentAttachmentsRef.current,
       attachments,
@@ -739,114 +1058,155 @@ export function AiAssistantContent({
     }
   }
 
-  function startNewConversation() {
+  async function confirmNewConversation() {
+    if (isClearingConversation || isGenerating) return;
+    const targetNoteId = conversationNoteIdRef.current ?? noteId ?? null;
+
+    setIsClearingConversation(true);
+    ignoreSavesRef.current = true;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveRef.current = null;
     stop();
-    setMessages([]);
-    setAttachments([]);
-    setMessageAttachments({});
-    setPreviewAttachment(null);
-    setPreviewImage(null);
-    pendingAttachmentsRef.current = null;
-    sentAttachmentsRef.current = [];
-    runtime.reset();
-    transport.setRequestBody(null);
-    turnContextRef.current = null;
-    toolTimings.clear();
-    hasSubmittedRef.current = false;
-    hasStreamedRef.current = false;
-    isBusyRef.current = false;
-    onBusyChange?.(false);
+
+    try {
+      if (saveDrainRef.current) await saveDrainRef.current;
+      if (targetNoteId) await clearCurrentAiConversation(targetNoteId);
+    } catch (clearError) {
+      ignoreSavesRef.current = false;
+      setIsClearingConversation(false);
+      toast({
+        body:
+          clearError instanceof Error && clearError.message
+            ? clearError.message
+            : "清空会话失败，请重试。",
+        type: "error",
+      });
+      return;
+    }
+
+    resetConversationState();
+    conversationNoteIdRef.current = noteId ?? null;
+    ignoreSavesRef.current = false;
+    setIsNewConversationDialogOpen(false);
+    setIsClearingConversation(false);
   }
 
   function openToolNote(targetNoteId: string, folderId?: string) {
     onOpenNote?.(targetNoteId, folderId);
   }
 
+  const displayError = error?.message ?? historyError ?? undefined;
+  const hasChatContent = messages.length > 0 || showsPendingAssistant;
+
   return (
-    <VStack
-      height="100%"
-      minHeight={0}
-      gap={0}
-      className="ai-panel-content"
-    >
-      <AiAssistantHeader
-        hasNote={hasNote}
-        isNoteAttached={isNoteAttached}
-        hasMessages={messages.length > 0}
-        isBusy={isAgentBusy}
-        onNewConversation={startNewConversation}
-        onClose={onClose}
-      />
-
-      <Divider />
-
-      <ChatLayout
-        className="ai-chat"
-        density="compact"
-        composer={
-          <AiComposer
-            draft={draft}
-            onDraftChange={setDraft}
-            onSubmit={(value) => void submit(value)}
-            onStop={stop}
-            isStreaming={isStreaming}
-            isConfigured={isConfigured}
-            isUploading={isUploading}
-            isUploadingImage={isUploadingImage}
-            isAgentBusy={isAgentBusy}
-            images={images}
-            attachments={attachments}
-            onRemoveImage={removeImage}
-            onRemoveAttachment={removeAttachment}
-            onPreviewImage={setPreviewImage}
-            onAddImageFiles={(files) => void addImageFiles(files)}
-            onAddAttachmentFiles={(files) => void addAttachmentFiles(files)}
-            hasNote={hasNote}
-            isNoteAttached={isNoteAttached}
-            displayNoteTitle={displayNoteTitle}
-            onAttachNote={() => setIsNoteAttached(true)}
-            onDetachNote={() => setIsNoteAttached(false)}
-            errorMessage={error?.message}
-            models={models}
-            selectedModel={selectedModel}
-            onModelChange={setModel}
-            mode={mode}
-            onModeChange={setMode}
-          />
-        }
-        emptyState={
-          <AiEmptyState
-            hasNote={hasNote}
-            isNoteAttached={isNoteAttached}
-            isConfigured={isConfigured}
-            isStreaming={isStreaming}
-            onSubmit={(suggestion) => void submit(suggestion)}
-          />
-        }
+    <>
+      <VStack
+        height="100%"
+        minHeight={0}
+        gap={0}
+        className="ai-panel-content"
       >
-        <AiMessageList
-          messages={messages}
-          showsPendingAssistant={showsPendingAssistant}
-          isStreaming={isStreaming}
-          lastMessage={lastMessage}
-          toolTimings={toolTimings}
-          toolClock={toolClock}
-          messageImages={messageImages}
-          messageAttachments={messageAttachments}
-          copiedId={copiedId}
-          onCopyMessage={(message) => void copyMessage(message)}
-          onOpenToolNote={openToolNote}
-          onPreviewImage={setPreviewImage}
-          onPreviewAttachment={setPreviewAttachment}
+        <AiAssistantHeader
+          hasNote={hasNote}
+          isNoteAttached={isNoteAttached}
+          hasMessages={messages.length > 0}
+          isBusy={isAgentBusy}
+          onNewConversation={() => setIsNewConversationDialogOpen(true)}
+          onClose={onClose}
         />
-      </ChatLayout>
 
-      <AiPreviewDialogs
-        previewAttachment={previewAttachment}
-        onPreviewAttachmentChange={setPreviewAttachment}
-        previewImage={previewImage}
-        onPreviewImageChange={setPreviewImage}
+        <Divider />
+
+        <ChatLayout
+          className="ai-chat"
+          density="compact"
+          composer={
+            <AiComposer
+              draft={draft}
+              onDraftChange={setDraft}
+              onSubmit={(value) => void submit(value)}
+              onStop={stop}
+              isStreaming={isStreaming}
+              isConfigured={isConfigured}
+              isUploading={isUploading}
+              isUploadingImage={isUploadingImage}
+              isAgentBusy={isAgentBusy}
+              images={images}
+              attachments={attachments}
+              onRemoveImage={removeImage}
+              onRemoveAttachment={removeAttachment}
+              onPreviewImage={setPreviewImage}
+              onAddImageFiles={(files) => void addImageFiles(files)}
+              onAddAttachmentFiles={(files) => void addAttachmentFiles(files)}
+              hasNote={hasNote}
+              isNoteAttached={isNoteAttached}
+              displayNoteTitle={displayNoteTitle}
+              onAttachNote={() => setIsNoteAttached(true)}
+              onDetachNote={() => setIsNoteAttached(false)}
+              errorMessage={displayError}
+              models={models}
+              selectedModel={selectedModel}
+              onModelChange={setModel}
+              mode={mode}
+              onModeChange={setMode}
+            />
+          }
+          emptyState={
+            <AiEmptyState
+              hasNote={hasNote}
+              isNoteAttached={isNoteAttached}
+              isConfigured={isConfigured}
+              isStreaming={isStreaming || isAgentBusy}
+              isLoading={historyState === "loading"}
+              onSubmit={(suggestion) => void submit(suggestion)}
+            />
+          }
+        >
+          {hasChatContent ? (
+            <AiMessageList
+              messages={messages}
+              showsPendingAssistant={showsPendingAssistant}
+              isStreaming={isStreaming}
+              lastMessage={lastMessage}
+              toolTimings={toolTimings}
+              toolClock={toolClock}
+              messageImages={messageImages}
+              messageAttachments={messageAttachments}
+              copiedId={copiedId}
+              onCopyMessage={(message) => void copyMessage(message)}
+              onOpenToolNote={openToolNote}
+              onPreviewImage={setPreviewImage}
+              onPreviewAttachment={setPreviewAttachment}
+            />
+          ) : null}
+        </ChatLayout>
+
+        <AiPreviewDialogs
+          previewAttachment={previewAttachment}
+          onPreviewAttachmentChange={setPreviewAttachment}
+          previewImage={previewImage}
+          onPreviewImageChange={setPreviewImage}
+        />
+      </VStack>
+
+      <AlertDialog
+        isOpen={isNewConversationDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !isClearingConversation) {
+            setIsNewConversationDialogOpen(false);
+          }
+        }}
+        title="开始新会话？"
+        description="新会话将删除当前会话的所有消息和附件，且无法恢复。"
+        actionLabel="清空并开始新会话"
+        cancelLabel="取消"
+        actionVariant="destructive"
+        isActionLoading={isClearingConversation}
+        onAction={() => void confirmNewConversation()}
       />
-    </VStack>
+    </>
   );
 }

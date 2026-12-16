@@ -4,6 +4,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Sparkles } from "lucide-react";
@@ -20,6 +21,7 @@ interface AiEmptyStateProps {
   isNoteAttached: boolean;
   isConfigured: boolean;
   isStreaming: boolean;
+  isLoading?: boolean;
   onSubmit: (suggestion: string) => void;
 }
 
@@ -28,22 +30,31 @@ export function AiEmptyState({
   isNoteAttached,
   isConfigured,
   isStreaming,
+  isLoading = false,
   onSubmit,
 }: AiEmptyStateProps) {
   return (
     <VStack gap={4} hAlign="center" vAlign="center" padding={6}>
-      <Icon icon={Sparkles} size="lg" color="accent" />
+      {isLoading ? (
+        <Spinner size="lg" aria-label="正在恢复会话" />
+      ) : (
+        <Icon icon={Sparkles} size="lg" color="accent" />
+      )}
       <VStack gap={1} hAlign="center">
-        <Heading level={3}>有什么可以帮你？</Heading>
+        <Heading level={3}>
+          {isLoading ? "正在恢复会话…" : "有什么可以帮你？"}
+        </Heading>
         <Text type="supporting" size="sm" color="secondary">
-          {hasNote && isNoteAttached
-            ? "我会把当前笔记作为上下文，也可以直接问我其他问题。"
-            : hasNote
-              ? "当前笔记尚未附加；点输入框上方的「附加当前笔记」把它加入上下文。"
-              : "选择一篇笔记后，可以把它附加为上下文。"}
+          {isLoading
+            ? "正在加载这篇笔记的 AI 对话历史。"
+            : hasNote && isNoteAttached
+              ? "我会把当前笔记作为上下文，也可以直接问我其他问题。"
+              : hasNote
+                ? "当前笔记尚未附加；点输入框上方的「附加当前笔记」把它加入上下文。"
+                : "当前没有选中的笔记，本次对话不会保存；可以让 AI 帮你新建一篇笔记。"}
         </Text>
       </VStack>
-      {hasNote && isNoteAttached ? (
+      {!isLoading && hasNote && isNoteAttached ? (
         <HStack gap={2} wrap="wrap" hAlign="center">
           {SUGGESTIONS.map((suggestion) => (
             <Button

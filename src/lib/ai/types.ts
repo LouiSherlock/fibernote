@@ -1,3 +1,5 @@
+import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
+
 /** The note snapshot the editor shares with the AI panel. */
 export interface AiNoteContext {
   id: string;
@@ -51,6 +53,48 @@ export interface AiModelsResponse {
   models: string[];
   defaultModel: string;
   isConfigured: boolean;
+}
+
+/** Image metadata persisted with a message; URLs are re-signed on load. */
+export interface AiConversationImageRecord {
+  id: string;
+  name: string;
+  key: string;
+  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  size: number;
+}
+
+export interface SaveAiConversationRequest {
+  conversationId: string | null;
+  messages: {
+    id: string;
+    role: "user" | "assistant";
+    parts: Record<string, unknown>[];
+  }[];
+  messageAttachments: Record<string, AiAttachment[]>;
+  messageImages: Record<string, AiConversationImageRecord[]>;
+}
+
+export interface AiConversationSnapshot {
+  id: string;
+  noteId: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: FibernoteUIMessage[];
+  messageAttachments: Record<string, AiAttachment[]>;
+  messageImages: Record<string, AiImageAttachment[]>;
+}
+
+export interface AiConversationResponse {
+  conversation: AiConversationSnapshot | null;
+}
+
+export interface SaveAiConversationResponse {
+  conversation: {
+    id: string;
+    noteId: string;
+    updatedAt: string;
+  };
 }
 
 /** Editor hooks the AI panel uses to apply prepared note content. */

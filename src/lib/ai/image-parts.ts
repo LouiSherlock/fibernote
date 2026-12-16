@@ -1,7 +1,8 @@
 import { isFileUIPart, type UIMessage } from "ai";
 import { IMAGE_BUCKET, isOwnedImageKey } from "@/lib/storage";
 
-function keyFromOurUrl(url: string, userId: string) {
+/** Extracts our S3 object key from a signed URL belonging to this user. */
+export function ownedImageKeyFromUrl(url: string, userId: string) {
   const endpoint = process.env.AWS_ENDPOINT_URL_S3?.trim();
   if (!endpoint) return null;
 
@@ -42,8 +43,9 @@ export function hasImageParts(messages: UIMessage[]) {
 
 /**
  * Keep image parts that belong to this user and drop foreign references.
- * Signed URLs are intentionally left as-is: they expire after 30 days, and
- * an expired historical image simply fails instead of being re-signed.
+ * Signed URLs are intentionally left as-is: they expire after 7 days, and
+ * an expired historical image simply fails instead of being re-signed here
+ * (persisted conversation history re-signs from stored keys when loaded).
  */
 export function keepOwnedImageParts(
   messages: UIMessage[],
@@ -55,7 +57,7 @@ export function keepOwnedImageParts(
     const parts = message.parts.filter((part) => {
       if (!isImageFilePart(part)) return true;
       if (part.url.startsWith("data:")) return true;
-      return keyFromOurUrl(part.url, userId) !== null;
+      return ownedImageKeyFromUrl(part.url, userId) !== null;
     });
 
     return { ...message, parts } as UIMessage;

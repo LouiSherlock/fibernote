@@ -1060,6 +1060,17 @@ export function NotesWorkspace({
           tagIds: [],
         },
       });
+      // Creating the first note in an empty desktop folder auto-selects it;
+      // keep the live AI conversation so it can attach to the new note.
+      if (
+        selectedId === null &&
+        notes.length === 0 &&
+        !isNarrow &&
+        !search.trim() &&
+        !isTrashView
+      ) {
+        aiPreserveSessionRef.current = true;
+      }
       patchNote(note);
       await invalidateWorkspace();
       return {

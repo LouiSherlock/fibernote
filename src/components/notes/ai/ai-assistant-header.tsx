@@ -47,7 +47,7 @@ export function AiAssistantHeader({
               ? isNoteAttached
                 ? "已连接当前笔记"
                 : "未附加当前笔记"
-              : "未选择笔记"}
+              : "未选择笔记 · 会话不保存"}
           </Text>
         </VStack>
       </HStack>

@@ -1,7 +1,14 @@
 import { Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import * as authSchema from "@/db/auth-schema";
-import { folders, noteMembers, notes, tags } from "@/db/schema";
+import {
+  aiConversations,
+  aiMessages,
+  folders,
+  noteMembers,
+  notes,
+  tags,
+} from "@/db/schema";
 
 const databaseUrl =
   process.env.DATABASE_URL_POOLED ?? process.env.DATABASE_URL;
@@ -19,6 +26,8 @@ const pool = new Pool({
 export const db = drizzle(pool, {
   schema: {
     ...authSchema,
+    aiConversations,
+    aiMessages,
     folders,
     noteMembers,
     notes,
