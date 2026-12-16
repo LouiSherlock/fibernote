@@ -3,10 +3,13 @@ import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { asAiError } from "@/lib/ai/client";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
 import { hasImageParts, keepOwnedImageParts } from "@/lib/ai/image-parts";
-import { createNoteTools } from "@/lib/ai/note-tools";
+import {
+  createNoteTools,
+  createReadOnlyNoteTools,
+} from "@/lib/ai/note-tools";
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
 import { readModel, isVisionModel } from "@/lib/ai/settings";
-import { requireNoteAccess, type NoteAccess } from "@/lib/note-access";
+import { requireNoteAccess, type NoteRole } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
 import { listFolders } from "@/lib/workspace-server";
 
@@ -34,14 +37,15 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const input = parseAiChatRequest(body);
 
-    // Defense in depth: the client sends the current draft, but only notes the
-    // user may read are allowed as conversation context.
-    let noteAccess: NoteAccess | null = null;
-    if (input.noteId) {
-      const access = await requireNoteAccess(request, input.noteId, "read");
+    // The client only sends attached note IDs. Verify read access for every
+    // attached note; the browser runtime fetches contents through read_note.
+    const attachedAccess: { id: string; role: NoteRole }[] = [];
+    for (const noteId of input.attachedNoteIds ?? []) {
+      const access = await requireNoteAccess(request, noteId, "read");
       if (!access.ok) return access.response;
-      noteAccess = { note: access.note, role: access.role };
+      attachedAccess.push({ id: noteId, role: access.role });
     }
+    const hasAttachedNotes = attachedAccess.length > 0;
 
     let messages;
     try {
@@ -61,10 +65,20 @@ export async function POST(request: Request) {
       );
     }
 
-    // Ask mode answers questions only: no tools, no folder catalog, nothing
-    // that could write to the workspace.
+    // No attached notes means a pure Q&A turn: no tools, no folder catalog and
+    // no note context. With attachments, ask mode may only read them, while
+    // edit mode exposes the workspace tools within the checked permissions.
     const isEditMode = input.mode !== "ask";
-    const folders = isEditMode ? await listFolders(user.id) : [];
+    const canEditAttachedNote = attachedAccess.some(
+      (entry) => entry.role !== "viewer",
+    );
+    const tools = !hasAttachedNotes
+      ? undefined
+      : isEditMode
+        ? createNoteTools({ canEditCurrentNote: canEditAttachedNote })
+        : createReadOnlyNoteTools();
+    const folders =
+      hasAttachedNotes && isEditMode ? await listFolders(user.id) : [];
     // The workspace's open folder decides where a new note lands; an unknown
     // id (folder deleted meanwhile) falls back to the note's own folder.
     const activeFolderId =
@@ -74,17 +88,10 @@ export async function POST(request: Request) {
     const activeFolder = activeFolderId
       ? (folders.find((folder) => folder.id === activeFolderId) ?? null)
       : null;
-    const canEditCurrentNote = Boolean(
-      noteAccess && noteAccess.role !== "viewer",
-    );
-    const tools = isEditMode
-      ? createNoteTools({ canEditCurrentNote })
-      : undefined;
 
     const result = await streamAssistantReply({
       messages,
-      noteId: input.noteId,
-      note: input.note,
+      attachedNoteIds: attachedAccess.map((entry) => entry.id),
       attachments: input.attachments,
       model,
       mode: input.mode,
@@ -92,7 +99,7 @@ export async function POST(request: Request) {
       tools,
       folders,
       activeFolder,
-      canEditCurrentNote,
+      canEditAttachedNote,
     });
 
     return result.toUIMessageStreamResponse({

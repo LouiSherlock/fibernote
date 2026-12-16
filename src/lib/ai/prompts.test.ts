@@ -1,66 +1,41 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_NOTE_CONTEXT_CHARS,
+  buildAttachedNotesContext,
   buildAttachmentContext,
   buildImageInstruction,
-  buildNoteContext,
+  buildToolAvailabilityInstruction,
 } from "@/lib/ai/prompts";
 
-describe("buildNoteContext", () => {
-  it("wraps the note title and body for the model", () => {
-    const context = buildNoteContext({
-      title: "周会记录",
-      content: "下周完成登录页。",
-    });
+const noteId = "11111111-1111-4111-8111-111111111111";
+const otherNoteId = "22222222-2222-4222-8222-222222222222";
 
-    expect(context).toContain("当前笔记标题：周会记录");
-    expect(context).toContain("<note>");
-    expect(context).toContain("下周完成登录页。");
-    expect(context).toContain("</note>");
+describe("buildAttachedNotesContext", () => {
+  it("returns nothing when no notes are attached", () => {
+    expect(buildAttachedNotesContext(undefined)).toBe("");
+    expect(buildAttachedNotesContext([])).toBe("");
   });
 
-  it("handles an empty title and body", () => {
-    const context = buildNoteContext({ title: "   ", content: "" });
+  it("lists attached note IDs and requires read_note for contents", () => {
+    const context = buildAttachedNotesContext([noteId, otherNoteId]);
 
-    expect(context).toContain("当前笔记标题：无标题笔记");
-    expect(context).toContain("笔记正文为空");
+    expect(context).toContain("仅提供笔记 ID");
+    expect(context).toContain(`- ${noteId}`);
+    expect(context).toContain(`- ${otherNoteId}`);
+    expect(context).toContain("read_note");
+    expect(context).toContain("不要编造未读取的内容");
+  });
+});
+
+describe("buildToolAvailabilityInstruction", () => {
+  it("warns when no attached note can be edited", () => {
+    const instruction = buildToolAvailabilityInstruction(false);
+
+    expect(instruction).toContain("append_to_current_note");
+    expect(instruction).toContain("replace_current_note");
   });
 
-  it("returns nothing when no note is attached", () => {
-    expect(buildNoteContext(null)).toBe("");
-    expect(buildNoteContext(undefined)).toBe("");
-  });
-
-  it("includes the current note id when available", () => {
-    const context = buildNoteContext(
-      { title: "周会记录", content: "下周完成登录页。" },
-      "11111111-1111-4111-8111-111111111111",
-    );
-
-    expect(context).toContain(
-      "当前笔记 ID：11111111-1111-4111-8111-111111111111",
-    );
-  });
-
-  it("provides the id even when the note body is not attached", () => {
-    const context = buildNoteContext(
-      null,
-      "11111111-1111-4111-8111-111111111111",
-    );
-
-    expect(context).toContain(
-      "当前打开的笔记 ID：11111111-1111-4111-8111-111111111111",
-    );
-  });
-
-  it("truncates long notes and marks the cut", () => {
-    const context = buildNoteContext({
-      title: "长笔记",
-      content: "a".repeat(MAX_NOTE_CONTEXT_CHARS + 100),
-    });
-
-    expect(context).toContain("以上仅为前一部分");
-    expect(context.length).toBeLessThan(MAX_NOTE_CONTEXT_CHARS + 200);
+  it("returns nothing when an attached note is editable", () => {
+    expect(buildToolAvailabilityInstruction(true)).toBe("");
   });
 });
 

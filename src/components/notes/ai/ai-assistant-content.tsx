@@ -42,12 +42,14 @@ import type {
   AiConversationSummary,
   AiImageAttachment,
   AiMode,
+  AiAttachedNote,
   AiModelsResponse,
   SaveAiConversationRequest,
 } from "@/lib/ai/types";
 import { AiAssistantHeader } from "./ai-assistant-header";
 import { AiComposer } from "./ai-composer";
 import { AiConversationListDialog } from "./ai-conversation-list-dialog";
+import { AiNotePickerDialog } from "./ai-note-picker-dialog";
 import { AiEmptyState } from "./ai-empty-state";
 import { AiMessageList } from "./ai-message-list";
 import { AiPreviewDialogs } from "./ai-preview-dialogs";
@@ -111,11 +113,7 @@ export function AiAssistantContent({
   noteToolPort,
 }: AiAssistantContentProps) {
   const toast = useToast();
-  const getNoteContextRef = useRef(getNoteContext);
   const noteToolPortRef = useRef(noteToolPort);
-  useEffect(() => {
-    getNoteContextRef.current = getNoteContext;
-  }, [getNoteContext]);
   useEffect(() => {
     noteToolPortRef.current = noteToolPort;
   }, [noteToolPort]);
@@ -156,18 +154,10 @@ export function AiAssistantContent({
                   ? (output as { title: string }).title
                   : "无标题";
               toast({ body: `已创建笔记《${title}》。` });
-            } else if (toolCall.toolName === "open_note") {
-              // Opening a note is independent from the current conversation.
-            } else {
-              // The automatic follow-up request reuses this body object, so
-              // refresh the attached draft before it is serialized.
-              const live = getNoteContextRef.current();
-              if (live) {
-                transport.updateAttachedNote({
-                  title: live.title,
-                  content: live.content,
-                });
-              }
+            } else if (
+              toolCall.toolName === "append_to_current_note" ||
+              toolCall.toolName === "replace_current_note"
+            ) {
               toast({ body: "已写入笔记草稿，记得保存。" });
             }
           }
@@ -195,8 +185,15 @@ export function AiAssistantContent({
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
   const [mode, setMode] = useState<AiMode>(readStoredMode);
-  const [attachedNoteId, setAttachedNoteId] = useState<string | null>(null);
-  const isNoteAttached = Boolean(noteId && attachedNoteId === noteId);
+  const [attachedNotes, setAttachedNotes] = useState<AiAttachedNote[]>([]);
+  const isNoteAttached = Boolean(
+    noteId && attachedNotes.some((note) => note.id === noteId),
+  );
+  const otherNotes = useMemo(
+    () => attachedNotes.filter((note) => note.id !== noteId),
+    [attachedNotes, noteId],
+  );
+  const [isNotePickerOpen, setIsNotePickerOpen] = useState(false);
   const [attachments, setAttachments] = useState<AiAttachment[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [images, setImages] = useState<AiImageAttachment[]>([]);
@@ -308,13 +305,22 @@ export function AiAssistantContent({
     }
   }, [mode]);
 
-  // Switching notes detaches the previous note; returning to it later stays
-  // detached until the user attaches it again manually.
+  // Switching notes detaches the previous current note while keeping other
+  // attached notes; returning to it later stays detached until reattached.
+  const previousNoteIdRef = useRef<string | null>(noteId ?? null);
   useEffect(() => {
-    if (attachedNoteId === null || attachedNoteId === noteId) return;
-    const timer = window.setTimeout(() => setAttachedNoteId(null), 0);
+    const nextNoteId = noteId ?? null;
+    const previousNoteId = previousNoteIdRef.current;
+    if (previousNoteId === nextNoteId) return;
+    previousNoteIdRef.current = nextNoteId;
+    if (!previousNoteId) return;
+    const timer = window.setTimeout(() => {
+      setAttachedNotes((previous) =>
+        previous.filter((note) => note.id !== previousNoteId),
+      );
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [attachedNoteId, noteId]);
+  }, [noteId]);
 
   const applyConversationSummary = useCallback(
     (summary: AiConversationSummary) => {
@@ -342,6 +348,7 @@ export function AiAssistantContent({
       setChatMessagesRef.current(conversation.messages);
       setMessageAttachments(conversation.messageAttachments ?? {});
       setMessageImages(conversation.messageImages ?? {});
+      setAttachedNotes([]);
       setAttachments([]);
       setImages([]);
       setPreviewAttachment(null);
@@ -376,7 +383,8 @@ export function AiAssistantContent({
     loadSeqRef.current += 1;
     conversationIdRef.current = null;
     setActiveConversationId(null);
-    setAttachedNoteId(null);
+    setAttachedNotes([]);
+    setIsNotePickerOpen(false);
     setMessages([]);
     setAttachments([]);
     setMessageAttachments({});
@@ -798,29 +806,32 @@ export function AiAssistantContent({
     const liveContext = getNoteContext();
     // Notes are optional request context; conversations are saved independently.
     const targetNoteId = noteId ?? null;
-    // Only a manually attached current note is supplied as context, including
-    // unsaved editor changes.
-    const attachedContext =
-      isNoteAttached && targetNoteId && liveContext?.id === targetNoteId
-        ? liveContext
-        : null;
+    const isCurrentNoteAttached = Boolean(
+      targetNoteId && attachedNotes.some((note) => note.id === targetNoteId),
+    );
+    // Normalize the current note and extra notes into one ID-only list. The
+    // model fetches contents through read_note instead of receiving them here.
+    const attachedNoteIds = Array.from(
+      new Set(attachedNotes.map((note) => note.id)),
+    );
     const requestAttachments = mergeAttachments(
       sentAttachmentsRef.current,
       attachments,
     );
     turnContextRef.current = {
       turnId: crypto.randomUUID(),
-      noteId: targetNoteId,
+      noteId: isCurrentNoteAttached ? targetNoteId : null,
       noteFolderId: liveContext?.folderId ?? null,
       activeFolderId: activeFolderId ?? null,
       userText: text,
     };
     const body: TurnRequestBody = {
-      noteId: targetNoteId ?? undefined,
-      folderId: activeFolderId ?? undefined,
-      note: attachedContext
-        ? { title: attachedContext.title, content: attachedContext.content }
-        : undefined,
+      attachedNoteIds:
+        attachedNoteIds.length > 0 ? attachedNoteIds : undefined,
+      folderId:
+        mode !== "ask" && attachedNoteIds.length > 0
+          ? (activeFolderId ?? undefined)
+          : undefined,
       attachments: requestAttachments.length
         ? requestAttachments.map((attachment) => ({
             name: attachment.name,
@@ -1194,9 +1205,25 @@ export function AiAssistantContent({
               isNoteAttached={isNoteAttached}
               displayNoteTitle={displayNoteTitle}
               onAttachNote={() => {
-                if (noteId) setAttachedNoteId(noteId);
+                if (!noteId) return;
+                setAttachedNotes((previous) =>
+                  previous.some((note) => note.id === noteId)
+                    ? previous
+                    : [...previous, { id: noteId, title: displayNoteTitle }],
+                );
               }}
-              onDetachNote={() => setAttachedNoteId(null)}
+              onDetachNote={() =>
+                setAttachedNotes((previous) =>
+                  previous.filter((note) => note.id !== noteId),
+                )
+              }
+              otherNotes={otherNotes}
+              onOpenOtherNotes={() => setIsNotePickerOpen(true)}
+              onRemoveOtherNote={(noteIdToRemove) =>
+                setAttachedNotes((previous) =>
+                  previous.filter((note) => note.id !== noteIdToRemove),
+                )
+              }
               errorMessage={displayError}
               models={models}
               selectedModel={selectedModel}
@@ -1254,6 +1281,26 @@ export function AiAssistantContent({
         onSelectConversation={(id) => void selectConversation(id)}
         onDeleteConversation={deleteConversation}
       />
+
+      {isNotePickerOpen ? (
+        <AiNotePickerDialog
+          isOpen={isNotePickerOpen}
+          onOpenChange={(open) => {
+            if (!open) setIsNotePickerOpen(false);
+          }}
+          currentNoteId={noteId}
+          initialSelectedIds={otherNotes.map((note) => note.id)}
+          onConfirm={(notes) => {
+            setAttachedNotes((previous) => {
+              const currentNote = noteId
+                ? previous.find((note) => note.id === noteId)
+                : undefined;
+              return currentNote ? [currentNote, ...notes] : notes;
+            });
+            setIsNotePickerOpen(false);
+          }}
+        />
+      ) : null}
     </>
   );
 }

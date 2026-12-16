@@ -3,9 +3,9 @@ import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import type { AiMode } from "@/lib/ai/types";
 
 export interface TurnRequestBody {
-  noteId?: string;
+  /** Unified list of attached note IDs (current note + other notes). */
+  attachedNoteIds?: string[];
   folderId?: string;
-  note?: { title: string; content: string };
   attachments?: { name: string; content: string }[];
   model?: string;
   mode: AiMode;
@@ -27,7 +27,7 @@ async function aiFetch(input: RequestInfo | URL, init?: RequestInit) {
 
 /**
  * Automatic tool continuation does not reuse sendMessage's body, so every
- * request reads the current turn config (note, model, mode, attachments).
+ * request reads the current turn config (attached notes, model, mode, attachments).
  */
 export class FibernoteChatTransport extends DefaultChatTransport<FibernoteUIMessage> {
   private requestBody: TurnRequestBody | null = null;
@@ -47,14 +47,5 @@ export class FibernoteChatTransport extends DefaultChatTransport<FibernoteUIMess
 
   setRequestBody(body: TurnRequestBody | null) {
     this.requestBody = body;
-  }
-
-  updateAttachedNote(note: { title: string; content: string }) {
-    if (this.requestBody?.note) {
-      this.requestBody.note = {
-        title: note.title,
-        content: note.content,
-      };
-    }
   }
 }

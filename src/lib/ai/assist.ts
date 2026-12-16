@@ -13,21 +13,17 @@ import {
 import { AiError } from "@/lib/ai/errors";
 import { lastUserImageCount } from "@/lib/ai/image-parts";
 import { streamChatCompletion } from "@/lib/ai/client";
+import { MAX_ATTACHED_NOTES } from "@/lib/ai/types";
 import {
   buildActiveFolderContext,
+  buildAttachedNotesContext,
   buildAttachmentContext,
   buildFolderContext,
   buildImageInstruction,
   buildModeInstruction,
-  buildNoteContext,
   buildToolAvailabilityInstruction,
   noteAssistantSystemPrompt,
 } from "@/lib/ai/prompts";
-
-const noteSchema = z.object({
-  title: z.string().max(500),
-  content: z.string().max(1_000_000),
-});
 
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -35,9 +31,12 @@ const attachmentSchema = z.object({
 });
 
 const chatRequestSchema = z.object({
-  noteId: z.string().uuid().optional(),
+  attachedNoteIds: z
+    .array(z.string().uuid())
+    .max(MAX_ATTACHED_NOTES)
+    .transform((ids) => Array.from(new Set(ids)))
+    .optional(),
   folderId: z.string().uuid().optional(),
-  note: noteSchema.optional(),
   attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).optional(),
   model: z.string().max(200).optional(),
   mode: z.enum(["ask", "edit"]).optional(),
@@ -56,7 +55,7 @@ export function parseAiChatRequest(body: unknown): AiChatRequest {
 
 export async function streamAssistantReply(input: {
   messages: UIMessage[];
-  note?: AiChatRequest["note"];
+  attachedNoteIds?: string[];
   attachments?: AiChatRequest["attachments"];
   model: string;
   mode?: AiChatRequest["mode"];
@@ -64,17 +63,16 @@ export async function streamAssistantReply(input: {
   tools?: ToolSet;
   folders?: { name: string; isDefault: boolean }[];
   activeFolder?: { name: string; isDefault: boolean } | null;
-  canEditCurrentNote?: boolean;
-  noteId?: string;
+  canEditAttachedNote?: boolean;
 }) {
-  const noteContext = buildNoteContext(input.note, input.noteId);
+  const attachedNotesContext = buildAttachedNotesContext(input.attachedNoteIds);
   const folderContext = buildFolderContext(input.folders ?? []);
   const activeFolderContext = buildActiveFolderContext(input.activeFolder);
   const attachmentContext = buildAttachmentContext(input.attachments);
   const modeInstruction = buildModeInstruction(input.mode);
   const toolAvailabilityInstruction =
     input.mode !== "ask" &&
-    buildToolAvailabilityInstruction(input.canEditCurrentNote ?? true);
+    buildToolAvailabilityInstruction(input.canEditAttachedNote ?? false);
   const imageContext = buildImageInstruction(lastUserImageCount(input.messages));
   const history = await convertToModelMessages(input.messages);
   const messages: ModelMessage[] = [
@@ -97,7 +95,9 @@ export async function streamAssistantReply(input: {
     ...(activeFolderContext
       ? [{ role: "system" as const, content: activeFolderContext }]
       : []),
-    ...(noteContext ? [{ role: "system" as const, content: noteContext }] : []),
+    ...(attachedNotesContext
+      ? [{ role: "system" as const, content: attachedNotesContext }]
+      : []),
     ...history,
   ];
 

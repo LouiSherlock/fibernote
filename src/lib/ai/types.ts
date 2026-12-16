@@ -8,6 +8,15 @@ export interface AiNoteContext {
   folderId?: string;
 }
 
+export const MAX_OTHER_NOTES = 8;
+export const MAX_ATTACHED_NOTES = MAX_OTHER_NOTES + 1;
+
+/** Lightweight metadata for an attached note token in the composer. */
+export interface AiAttachedNote {
+  id: string;
+  title: string;
+}
+
 /**
  * `ask` answers questions only and never touches the note; `edit` lets the
  * assistant prepare append/replace/create actions, as before.

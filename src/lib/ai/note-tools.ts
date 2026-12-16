@@ -370,6 +370,13 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
   },
 };
 
+/** Ask mode with attached notes can only read them to answer questions. */
+export function createReadOnlyNoteTools(): ToolSet {
+  return {
+    read_note: noteToolDefinitions.read_note,
+  };
+}
+
 /**
  * The model only sees tools the current note allows: append/replace need an
  * editable note, while create works with no note open and on read-only notes.

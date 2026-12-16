@@ -16,11 +16,12 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { Token } from "@astryxdesign/core/Token";
-import { FileText, LoaderCircle, Paperclip } from "lucide-react";
+import { FileText, Files, LoaderCircle, Paperclip } from "lucide-react";
 import { MAX_ATTACHMENTS } from "@/lib/ai/attachment-utils";
 import { MAX_IMAGES } from "@/lib/ai/image-utils";
 import type {
   AiAttachment,
+  AiAttachedNote,
   AiImageAttachment,
   AiMode,
 } from "@/lib/ai/types";
@@ -63,6 +64,9 @@ interface AiComposerProps {
   displayNoteTitle: string;
   onAttachNote: () => void;
   onDetachNote: () => void;
+  otherNotes: AiAttachedNote[];
+  onOpenOtherNotes: () => void;
+  onRemoveOtherNote: (id: string) => void;
   errorMessage?: string;
   models: string[];
   selectedModel: string;
@@ -93,6 +97,9 @@ export function AiComposer({
   displayNoteTitle,
   onAttachNote,
   onDetachNote,
+  otherNotes,
+  onOpenOtherNotes,
+  onRemoveOtherNote,
   errorMessage,
   models,
   selectedModel,
@@ -118,8 +125,19 @@ export function AiComposer({
       }
       input={<ChatComposerInput className="ai-composer-input" />}
       drawer={
-        images.length > 0 || attachments.length > 0 ? (
+        images.length > 0 ||
+        attachments.length > 0 ||
+        otherNotes.length > 0 ? (
           <ChatComposerDrawer>
+            {otherNotes.map((note) => (
+              <Token
+                key={note.id}
+                label={shortTitle(note.title)}
+                icon={<Icon icon={Files} size="sm" />}
+                size="sm"
+                onRemove={() => onRemoveOtherNote(note.id)}
+              />
+            ))}
             {images.map((image) => (
               <Thumbnail
                 key={image.id}
@@ -194,6 +212,18 @@ export function AiComposer({
               onClick={onAttachNote}
             />
           ) : null}
+          <Button
+            label={
+              otherNotes.length > 0
+                ? `附加其它笔记（${otherNotes.length}）`
+                : "附加其它笔记"
+            }
+            variant="ghost"
+            size="sm"
+            icon={<Icon icon={Files} size="sm" />}
+            isDisabled={isStreaming}
+            onClick={onOpenOtherNotes}
+          />
           <IconButton
             label="添加附件"
             tooltip="添加附件"
