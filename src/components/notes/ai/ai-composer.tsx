@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import { Button } from "@astryxdesign/core/Button";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import {
   ChatComposer,
   ChatComposerDrawer,
@@ -11,7 +12,6 @@ import {
 } from "@astryxdesign/core/Chat";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { Thumbnail } from "@astryxdesign/core/Thumbnail";
@@ -212,34 +212,46 @@ export function AiComposer({
               onClick={onAttachNote}
             />
           ) : null}
-          <Button
-            label={
-              otherNotes.length > 0
-                ? `附加其它笔记（${otherNotes.length}）`
-                : "附加其它笔记"
-            }
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={Files} size="sm" />}
-            isDisabled={isStreaming}
-            onClick={onOpenOtherNotes}
-          />
-          <IconButton
-            label="添加附件"
-            tooltip="添加附件"
-            icon={
-              <Icon icon={isUploading ? LoaderCircle : Paperclip} />
-            }
-            variant="ghost"
-            size="sm"
-            isDisabled={
-              isStreaming ||
-              isUploading ||
-              isUploadingImage ||
-              (attachments.length >= MAX_ATTACHMENTS &&
-                images.length >= MAX_IMAGES)
-            }
-            onClick={() => fileInputRef.current?.click()}
+          <DropdownMenu
+            button={{
+              label: "附加笔记或附件",
+              tooltip: "附加",
+              variant: "ghost",
+              size: "sm",
+              isIconOnly: true,
+              icon: (
+                <Icon
+                  icon={
+                    isUploading || isUploadingImage
+                      ? LoaderCircle
+                      : Paperclip
+                  }
+                />
+              ),
+            }}
+            presentation="adaptive"
+            items={[
+              {
+                label:
+                  otherNotes.length > 0
+                    ? `附加其它笔记（${otherNotes.length}）`
+                    : "附加其它笔记",
+                icon: Files,
+                isDisabled: isStreaming,
+                onClick: onOpenOtherNotes,
+              },
+              {
+                label: "添加附件",
+                icon: Paperclip,
+                isDisabled:
+                  isStreaming ||
+                  isUploading ||
+                  isUploadingImage ||
+                  (attachments.length >= MAX_ATTACHMENTS &&
+                    images.length >= MAX_IMAGES),
+                onClick: () => fileInputRef.current?.click(),
+              },
+            ]}
           />
         </>
       }
