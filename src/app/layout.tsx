@@ -46,7 +46,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         >
           <AppTheme initialMode={mode} initialTheme={theme}>
             <NavigationProgress />
-            <ToastViewport position="bottomEnd" maxVisible={3}>
+            <ToastViewport position="topEnd" maxVisible={3}>
               {children}
             </ToastViewport>
           </AppTheme>

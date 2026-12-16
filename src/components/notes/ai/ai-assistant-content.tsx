@@ -218,7 +218,7 @@ export function AiAssistantContent({
     string | null
   >(null);
   const [isConversationListOpen, setIsConversationListOpen] = useState(false);
-  const [isConversationListLoading, setIsConversationListLoading] =
+  const [hasLoadedConversationList, setHasLoadedConversationList] =
     useState(false);
   const [deletingConversationId, setDeletingConversationId] = useState<
     string | null
@@ -499,6 +499,7 @@ export function AiAssistantContent({
         const list = await listAiConversations(controller.signal);
         if (cancelled || seq !== loadSeqRef.current) return;
         setConversations(list.conversations);
+        setHasLoadedConversationList(true);
         const latest = list.conversations[0];
         if (latest) {
           const detail = await fetchAiConversation(
@@ -1030,16 +1031,14 @@ export function AiAssistantContent({
   }
 
   async function refreshConversationList() {
-    setIsConversationListLoading(true);
     try {
       const list = await listAiConversations();
       setConversations(list.conversations);
-    } catch (listError) {
-      if (!(listError instanceof ApiError && listError.status === 401)) {
-        toast({ body: "会话列表加载失败，请重试。", type: "error" });
-      }
+    } catch {
+      // Silent refresh keeps the current list visible when a background
+      // request fails; unauthorized responses are handled by apiRequest.
     } finally {
-      setIsConversationListLoading(false);
+      setHasLoadedConversationList(true);
     }
   }
 
@@ -1245,7 +1244,7 @@ export function AiAssistantContent({
         onOpenChange={setIsConversationListOpen}
         conversations={conversations}
         activeConversationId={activeConversationId}
-        isLoading={isConversationListLoading}
+        isLoading={!hasLoadedConversationList}
         isBusy={isGenerating || deletingConversationId !== null}
         deletingConversationId={deletingConversationId}
         onSelectConversation={(id) => void selectConversation(id)}
