@@ -48,7 +48,11 @@ import {
 } from "@/lib/export-note";
 import { moveNoteToFolder } from "@/lib/folder-store";
 import { logout } from "@/lib/logout";
-import { deleteNote, parseImportFile, saveNote } from "@/lib/note-store";
+import {
+  deleteNote as deleteNoteRequest,
+  parseImportFile,
+  saveNote,
+} from "@/lib/note-store";
 import { createTag as createWorkspaceTag } from "@/lib/tag-store";
 import { useUi } from "@/lib/ui-store";
 import {
@@ -617,7 +621,7 @@ export function NotesWorkspace({
         failedFiles.push(file.name);
         if (noteId) {
           try {
-            await deleteNote(noteId);
+            await deleteNoteRequest(noteId);
           } catch {
             // Keep processing the remaining files if cleanup also fails.
           }
@@ -1233,6 +1237,22 @@ export function NotesWorkspace({
         folderName: targetFolder.name,
       };
     },
+    async deleteNote(noteId) {
+      const note = await fetchNote(noteId);
+      if (note.deletedAt) {
+        throw new Error("笔记已在回收站中。");
+      }
+      if (note.accessRole !== "owner") {
+        throw new Error("只有笔记所有者可以删除笔记。");
+      }
+      const title = note.title.trim() || "无标题笔记";
+      await deleteNoteRequest(noteId);
+      if (noteId === selectedId) {
+        select(null);
+        navigateTo(isTrashView ? "/trash" : listDestinationPath());
+      }
+      return { noteId, title };
+    },
     addTags(noteId, values) {
       return updateNoteTags(noteId, values, "add");
     },
@@ -1259,7 +1279,7 @@ export function NotesWorkspace({
     async openNote(noteId) {
       const note = await fetchNote(noteId);
       if (note.deletedAt) throw new Error("笔记在回收站中，无法打开。");
-      openNoteInWorkspace(note.id, note.folderId);
+      applyOpenNoteInWorkspace(note.id, note.folderId);
       return {
         noteId: note.id,
         folderId: note.folderId,
@@ -1268,7 +1288,7 @@ export function NotesWorkspace({
     },
   };
 
-  function openNoteInWorkspace(noteId: string, folderId?: string) {
+  function applyOpenNoteInWorkspace(noteId: string, folderId?: string) {
     const targetFolderId = folderId ?? activeFolderId;
     if (!targetFolderId) return;
     if (noteId !== selectedId) {
@@ -1277,6 +1297,21 @@ export function NotesWorkspace({
     select(noteId);
     selectFolder(targetFolderId);
     navigateTo(folderPath(targetFolderId, noteId));
+  }
+
+  function openNoteInWorkspace(noteId: string, folderId?: string) {
+    void (async () => {
+      try {
+        const note = await fetchNote(noteId);
+        if (note.deletedAt) {
+          toast({ body: "笔记已在回收站中，无法打开。", type: "error" });
+          return;
+        }
+        applyOpenNoteInWorkspace(note.id, folderId ?? note.folderId);
+      } catch (error) {
+        toast({ body: messageFromError(error), type: "error" });
+      }
+    })();
   }
 
   function signOutNow() {

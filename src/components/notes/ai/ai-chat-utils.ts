@@ -151,10 +151,28 @@ export function formatToolDuration(durationMs: number) {
     : `${(durationMs / 1000).toFixed(1)}s`;
 }
 
+export function deletedNoteIdsInMessages(messages: FibernoteUIMessage[]) {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    for (const raw of message.parts) {
+      const part = raw as unknown as ToolPartLike;
+      if (toolNameOf(part) !== "delete_note") continue;
+      if (part.state !== "output-available") continue;
+      const output =
+        part.output && typeof part.output === "object"
+          ? (part.output as Record<string, unknown>)
+          : null;
+      if (typeof output?.noteId === "string") ids.add(output.noteId);
+    }
+  }
+  return ids;
+}
+
 export function toolStatuses(
   message: FibernoteUIMessage,
   timings: Map<string, ToolTiming>,
   now: number,
+  deletedNoteIds?: ReadonlySet<string>,
 ): ToolStatusRow[] {
   const rows: ToolStatusRow[] = [];
 
@@ -217,12 +235,20 @@ export function toolStatuses(
       part.output && typeof part.output === "object"
         ? (part.output as Record<string, unknown>)
         : null;
+    const canOpenTool = name !== "delete_note" && name !== "read_note";
+    const noteId =
+      canOpenTool &&
+      typeof output?.noteId === "string" &&
+      !deletedNoteIds?.has(output.noteId)
+        ? output.noteId
+        : undefined;
     push({
       label: presentation.successLabel(output),
-      noteId:
-        typeof output?.noteId === "string" ? output.noteId : undefined,
+      noteId,
       folderId:
-        typeof output?.folderId === "string" ? output.folderId : undefined,
+        noteId && typeof output?.folderId === "string"
+          ? output.folderId
+          : undefined,
     });
   });
 

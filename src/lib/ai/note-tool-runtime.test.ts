@@ -43,6 +43,10 @@ function makePort(overrides: Partial<NoteToolPort> = {}): NoteToolPort {
       folderId: "folder-work",
       folderName: "工作",
     })),
+    deleteNote: vi.fn(async (noteId: string) => ({
+      noteId,
+      title: "笔记",
+    })),
     addTags: vi.fn(async () => ({
       noteId: "note-1",
       title: "笔记",
@@ -315,6 +319,10 @@ describe("createNoteToolRuntime", () => {
       tagIds: ["tag-1"],
       tagNames: ["重要"],
     }));
+    const deleteNote = vi.fn(async (noteId: string) => ({
+      noteId,
+      title: "待删除笔记",
+    }));
     const createTag = vi.fn(async (name: string) => ({
       tagId: "tag-1",
       name,
@@ -324,7 +332,13 @@ describe("createNoteToolRuntime", () => {
       folderId: "folder-work",
       title: "笔记",
     }));
-    const port = makePort({ moveNote, addTags, createTag, openNote });
+    const port = makePort({
+      moveNote,
+      deleteNote,
+      addTags,
+      createTag,
+      openNote,
+    });
     const runtime = createNoteToolRuntime();
     const context = makeContext();
 
@@ -333,6 +347,15 @@ describe("createNoteToolRuntime", () => {
         toolCallId: "call-move",
         toolName: "move_note",
         input: { noteId: NOTE_ID, folder: "工作" },
+      },
+      context,
+      port,
+    );
+    await runtime.run(
+      {
+        toolCallId: "call-delete",
+        toolName: "delete_note",
+        input: { noteId: NOTE_ID },
       },
       context,
       port,
@@ -366,8 +389,35 @@ describe("createNoteToolRuntime", () => {
     );
 
     expect(moveNote).toHaveBeenCalledWith(NOTE_ID, "工作");
+    expect(deleteNote).toHaveBeenCalledWith(NOTE_ID);
     expect(addTags).toHaveBeenCalledWith(NOTE_ID, ["重要"]);
     expect(createTag).toHaveBeenCalledWith("闲聊");
     expect(openNote).toHaveBeenCalledWith(NOTE_ID);
+  });
+
+  it("returns a trash result when deleting a note", async () => {
+    const deleteNote = vi.fn(async (noteId: string) => ({
+      noteId,
+      title: "待删除笔记",
+    }));
+    const port = makePort({ deleteNote });
+    const runtime = createNoteToolRuntime();
+
+    const result = await runtime.run(
+      {
+        toolCallId: "call-delete",
+        toolName: "delete_note",
+        input: { noteId: NOTE_ID },
+      },
+      makeContext(),
+      port,
+    );
+
+    expect(deleteNote).toHaveBeenCalledWith(NOTE_ID);
+    expect(result).toEqual({
+      noteId: NOTE_ID,
+      title: "待删除笔记",
+      trashed: true,
+    });
   });
 });

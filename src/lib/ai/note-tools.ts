@@ -36,6 +36,10 @@ export const moveNoteInputSchema = z.object({
   folder: z.string().trim().min(1).max(100),
 });
 
+export const deleteNoteInputSchema = z.object({
+  noteId: z.string().uuid(),
+});
+
 export const updateNoteTagsInputSchema = z.object({
   noteId: z.string().uuid(),
   tags: z.array(z.string().trim().min(1).max(100)).min(1).max(10),
@@ -108,6 +112,12 @@ export const moveNoteOutputSchema = z.object({
   folderName: z.string(),
 });
 
+export const deleteNoteOutputSchema = z.object({
+  noteId: z.string(),
+  title: z.string(),
+  trashed: z.literal(true),
+});
+
 export const updateNoteTagsOutputSchema = z.object({
   noteId: z.string(),
   title: z.string(),
@@ -131,6 +141,7 @@ export const noteToolInputSchemas = {
   list_folders: emptyNoteToolInputSchema,
   list_tags: emptyNoteToolInputSchema,
   move_note: moveNoteInputSchema,
+  delete_note: deleteNoteInputSchema,
   add_tags: updateNoteTagsInputSchema,
   remove_tags: updateNoteTagsInputSchema,
   create_tag: createTagInputSchema,
@@ -146,6 +157,7 @@ export const NOTE_TOOL_NAMES = [
   "list_folders",
   "list_tags",
   "move_note",
+  "delete_note",
   "add_tags",
   "remove_tags",
   "create_tag",
@@ -213,6 +225,12 @@ export const noteToolDefinitions = {
     inputSchema: moveNoteInputSchema,
     outputSchema: moveNoteOutputSchema,
   }),
+  delete_note: tool({
+    description:
+      "把指定 noteId 的笔记移入回收站（软删除，可在回收站恢复）。仅在用户明确要求删除某篇笔记时调用；只有笔记所有者可以删除。不确定目标时先搜索确认，不要编造或猜测 noteId。",
+    inputSchema: deleteNoteInputSchema,
+    outputSchema: deleteNoteOutputSchema,
+  }),
   add_tags: tool({
     description:
       "给指定笔记添加标签。tags 传入已有标签名称或 list_tags 返回的 id；只有笔记所有者可以修改标签。",
@@ -253,6 +271,7 @@ export type NoteToolOutput =
   | z.infer<typeof folderListOutputSchema>
   | z.infer<typeof tagListOutputSchema>
   | z.infer<typeof moveNoteOutputSchema>
+  | z.infer<typeof deleteNoteOutputSchema>
   | z.infer<typeof updateNoteTagsOutputSchema>
   | z.infer<typeof createTagOutputSchema>
   | z.infer<typeof openNoteOutputSchema>;
@@ -332,6 +351,15 @@ export const noteToolPresentation: Record<NoteToolName, NoteToolPresentation> = 
         ? `已移动到《${output.folderName}》`
         : "已移动笔记",
   },
+  delete_note: {
+    label: "删除笔记",
+    pending: "正在移入回收站…",
+    errorFallback: "删除笔记失败",
+    successLabel: (output) =>
+      typeof output?.title === "string"
+        ? `已移入回收站《${output.title}》`
+        : "已移入回收站",
+  },
   add_tags: {
     label: "添加标签",
     pending: "正在添加标签…",
@@ -391,6 +419,7 @@ export function createNoteTools(options: {
     list_folders: noteToolDefinitions.list_folders,
     list_tags: noteToolDefinitions.list_tags,
     move_note: noteToolDefinitions.move_note,
+    delete_note: noteToolDefinitions.delete_note,
     add_tags: noteToolDefinitions.add_tags,
     remove_tags: noteToolDefinitions.remove_tags,
     create_tag: noteToolDefinitions.create_tag,

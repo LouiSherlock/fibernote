@@ -154,6 +154,21 @@ export function AiAssistantContent({
                   ? (output as { title: string }).title
                   : "无标题";
               toast({ body: `已创建笔记《${title}》。` });
+            } else if (toolCall.toolName === "delete_note") {
+              const deleted = output as {
+                noteId?: unknown;
+                title?: unknown;
+              };
+              if (typeof deleted.noteId === "string") {
+                setAttachedNotes((previous) =>
+                  previous.filter((note) => note.id !== deleted.noteId),
+                );
+              }
+              const title =
+                typeof deleted.title === "string" && deleted.title.trim()
+                  ? deleted.title.trim()
+                  : "无标题";
+              toast({ body: `笔记《${title}》已移入回收站。` });
             } else if (
               toolCall.toolName === "append_to_current_note" ||
               toolCall.toolName === "replace_current_note"
@@ -748,7 +763,7 @@ export function AiAssistantContent({
     if (failedAttachments.length > 0) {
       setAttachments((previous) => [...failedAttachments, ...previous]);
     }
-  }, [messages, messageImages, messageAttachments, setMessages]);
+  }, [messages, messageImages, messageAttachments, setMessages, setDraft]);
 
   // A failed request leaves the user turn (and any partial reply) in the
   // transcript; put the text and attachments back into the composer instead.

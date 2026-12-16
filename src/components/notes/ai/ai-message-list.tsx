@@ -18,6 +18,7 @@ import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import type { AiAttachment, AiImageAttachment } from "@/lib/ai/types";
 import { AttachmentReferenceCard } from "./ai-attachment-reference";
 import {
+  deletedNoteIdsInMessages,
   formatToolDuration,
   messageText,
   toolStatuses,
@@ -57,11 +58,18 @@ export function AiMessageList({
 }: AiMessageListProps) {
   if (messages.length === 0 && !showsPendingAssistant) return null;
 
+  const deletedNoteIds = deletedNoteIdsInMessages(messages);
+
   return (
     <ChatMessageList>
       {messages.map((message) => {
         const text = messageText(message);
-        const tools = toolStatuses(message, toolTimings, toolClock);
+        const tools = toolStatuses(
+          message,
+          toolTimings,
+          toolClock,
+          deletedNoteIds,
+        );
         const isStreamingMessage =
           isStreaming && message.id === lastMessage?.id;
         const sentAttachments = messageAttachments[message.id] ?? [];
@@ -76,6 +84,7 @@ export function AiMessageList({
               text &&
               !isStreamingMessage ? (
                 <IconButton
+                  className="ai-answer-copy"
                   label="复制回答"
                   tooltip={copiedId === message.id ? "已复制" : "复制回答"}
                   icon={

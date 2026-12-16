@@ -191,6 +191,10 @@
     padding-inline: 0;
   }
 
+  .ai-answer-copy {
+    margin-top: var(--spacing-1-5);
+  }
+
   /*
    * Attachment cards align with the message edge on both sides: the ghost
    * bubble's inline padding would otherwise inset the card from the right.

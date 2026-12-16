@@ -2,6 +2,7 @@ import {
   appendNoteInputSchema,
   createNoteInputSchema,
   createTagInputSchema,
+  deleteNoteInputSchema,
   emptyNoteToolInputSchema,
   isNoteToolName,
   moveNoteInputSchema,
@@ -77,6 +78,11 @@ export interface MoveNoteToolResult {
   folderName: string;
 }
 
+export interface DeleteNoteToolResult {
+  noteId: string;
+  title: string;
+}
+
 export interface UpdateTagsToolResult {
   noteId: string;
   title: string;
@@ -97,6 +103,7 @@ export interface NoteToolPort {
   listFolders(): Promise<FolderToolResult[]>;
   listTags(): Promise<TagToolResult[]>;
   moveNote(noteId: string, folder: string): Promise<MoveNoteToolResult>;
+  deleteNote(noteId: string): Promise<DeleteNoteToolResult>;
   addTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   removeTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
   createTag(name: string): Promise<TagToolResult>;
@@ -220,6 +227,17 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         const parsed = moveNoteInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
         return port.moveNote(parsed.data.noteId, parsed.data.folder);
+      }
+
+      case "delete_note": {
+        const parsed = deleteNoteInputSchema.safeParse(toolCall.input);
+        if (!parsed.success) throw new Error("工具参数无效。");
+        const deleted = await port.deleteNote(parsed.data.noteId);
+        return {
+          noteId: deleted.noteId,
+          title: deleted.title,
+          trashed: true,
+        };
       }
 
       case "add_tags": {

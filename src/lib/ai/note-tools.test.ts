@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  createNoteTools,
+  createReadOnlyNoteTools,
+} from "@/lib/ai/note-tools";
+import {
   appendNoteContent,
   deriveNoteTitle,
   resolveCreateFolder,
@@ -11,6 +15,15 @@ const folders: Folder[] = [
   { id: "default-id", name: "默认笔记", isDefault: true },
   { id: "work-id", name: "工作", isDefault: false },
 ];
+
+describe("note tools", () => {
+  it("exposes delete_note in edit tools but not in ask tools", () => {
+    expect(
+      Object.keys(createNoteTools({ canEditCurrentNote: false })),
+    ).toContain("delete_note");
+    expect(Object.keys(createReadOnlyNoteTools())).toEqual(["read_note"]);
+  });
+});
 
 describe("appendNoteContent", () => {
   it("adds a blank line between existing and new content", () => {
