@@ -824,11 +824,23 @@ export function AiAssistantContent({
     const isCurrentNoteAttached = Boolean(
       targetNoteId && attachedNotes.some((note) => note.id === targetNoteId),
     );
-    // Normalize the current note and extra notes into one ID-only list. The
+    // Normalize the current note and extra notes into one metadata list. The
     // model fetches contents through read_note instead of receiving them here.
-    const attachedNoteIds = Array.from(
-      new Set(attachedNotes.map((note) => note.id)),
+    const attachedNotesPayload = Array.from(
+      new Map<string, AiAttachedNote>(
+        attachedNotes.map((note) => [
+          note.id,
+          {
+            id: note.id,
+            title:
+              note.id === targetNoteId
+                ? displayNoteTitle.trim() || note.title
+                : note.title,
+          },
+        ]),
+      ).values(),
     );
+    const hasAttachedNotes = attachedNotesPayload.length > 0;
     const requestAttachments = mergeAttachments(
       sentAttachmentsRef.current,
       attachments,
@@ -841,10 +853,9 @@ export function AiAssistantContent({
       userText: text,
     };
     const body: TurnRequestBody = {
-      attachedNoteIds:
-        attachedNoteIds.length > 0 ? attachedNoteIds : undefined,
+      attachedNotes: hasAttachedNotes ? attachedNotesPayload : undefined,
       folderId:
-        mode !== "ask" && attachedNoteIds.length > 0
+        mode !== "ask" && hasAttachedNotes
           ? (activeFolderId ?? undefined)
           : undefined,
       attachments: requestAttachments.length

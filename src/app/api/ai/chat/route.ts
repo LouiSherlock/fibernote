@@ -37,13 +37,18 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const input = parseAiChatRequest(body);
 
-    // The client only sends attached note IDs. Verify read access for every
-    // attached note; the browser runtime fetches contents through read_note.
-    const attachedAccess: { id: string; role: NoteRole }[] = [];
-    for (const noteId of input.attachedNoteIds ?? []) {
-      const access = await requireNoteAccess(request, noteId, "read");
+    // The client sends attached note metadata only. Verify read access for
+    // every attached note and keep a safe title fallback; the browser runtime
+    // still fetches contents through read_note.
+    const attachedAccess: { id: string; title: string; role: NoteRole }[] = [];
+    for (const attachedNote of input.attachedNotes ?? []) {
+      const access = await requireNoteAccess(request, attachedNote.id, "read");
       if (!access.ok) return access.response;
-      attachedAccess.push({ id: noteId, role: access.role });
+      attachedAccess.push({
+        id: attachedNote.id,
+        title: attachedNote.title || access.note.title,
+        role: access.role,
+      });
     }
     const hasAttachedNotes = attachedAccess.length > 0;
 
@@ -91,7 +96,7 @@ export async function POST(request: Request) {
 
     const result = await streamAssistantReply({
       messages,
-      attachedNoteIds: attachedAccess.map((entry) => entry.id),
+      attachedNotes: attachedAccess.map(({ id, title }) => ({ id, title })),
       attachments: input.attachments,
       model,
       mode: input.mode,

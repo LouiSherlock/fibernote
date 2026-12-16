@@ -30,11 +30,23 @@ const attachmentSchema = z.object({
   content: z.string().min(1).max(MAX_ATTACHMENT_CHARS + 200),
 });
 
+const attachedNoteSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().trim().max(500),
+});
+
 const chatRequestSchema = z.object({
-  attachedNoteIds: z
-    .array(z.string().uuid())
+  attachedNotes: z
+    .array(attachedNoteSchema)
     .max(MAX_ATTACHED_NOTES)
-    .transform((ids) => Array.from(new Set(ids)))
+    .transform((notes) => {
+      const seen = new Set<string>();
+      return notes.filter((note) => {
+        if (seen.has(note.id)) return false;
+        seen.add(note.id);
+        return true;
+      });
+    })
     .optional(),
   folderId: z.string().uuid().optional(),
   attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).optional(),
@@ -55,7 +67,7 @@ export function parseAiChatRequest(body: unknown): AiChatRequest {
 
 export async function streamAssistantReply(input: {
   messages: UIMessage[];
-  attachedNoteIds?: string[];
+  attachedNotes?: { id: string; title: string }[];
   attachments?: AiChatRequest["attachments"];
   model: string;
   mode?: AiChatRequest["mode"];
@@ -65,7 +77,7 @@ export async function streamAssistantReply(input: {
   activeFolder?: { name: string; isDefault: boolean } | null;
   canEditAttachedNote?: boolean;
 }) {
-  const attachedNotesContext = buildAttachedNotesContext(input.attachedNoteIds);
+  const attachedNotesContext = buildAttachedNotesContext(input.attachedNotes);
   const folderContext = buildFolderContext(input.folders ?? []);
   const activeFolderContext = buildActiveFolderContext(input.activeFolder);
   const attachmentContext = buildAttachmentContext(input.attachments);

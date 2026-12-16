@@ -15,14 +15,27 @@ describe("buildAttachedNotesContext", () => {
     expect(buildAttachedNotesContext([])).toBe("");
   });
 
-  it("lists attached note IDs and requires read_note for contents", () => {
-    const context = buildAttachedNotesContext([noteId, otherNoteId]);
+  it("lists attached note titles and IDs and requires read_note for contents", () => {
+    const context = buildAttachedNotesContext([
+      { id: noteId, title: "需求文档" },
+      { id: otherNoteId, title: "会议纪要" },
+    ]);
 
-    expect(context).toContain("仅提供笔记 ID");
-    expect(context).toContain(`- ${noteId}`);
-    expect(context).toContain(`- ${otherNoteId}`);
+    expect(context).toContain("明确附加了 2 篇笔记");
+    expect(context).toContain(`- 《需求文档》 id: ${noteId}`);
+    expect(context).toContain(`- 《会议纪要》 id: ${otherNoteId}`);
+    expect(context).toContain("不要因单复数或篇数差异反问");
+    expect(context).toContain("不要重复确认已经提供的对象");
     expect(context).toContain("read_note");
     expect(context).toContain("不要编造未读取的内容");
+  });
+
+  it("sanitizes attached note titles", () => {
+    const context = buildAttachedNotesContext([
+      { id: noteId, title: "  第一行\n第二行  " },
+    ]);
+
+    expect(context).toContain(`- 《第一行 第二行》 id: ${noteId}`);
   });
 });
 

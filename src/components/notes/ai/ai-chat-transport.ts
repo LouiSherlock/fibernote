@@ -3,8 +3,8 @@ import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import type { AiMode } from "@/lib/ai/types";
 
 export interface TurnRequestBody {
-  /** Unified list of attached note IDs (current note + other notes). */
-  attachedNoteIds?: string[];
+  /** Unified attached notes (current note + other notes); contents via tools. */
+  attachedNotes?: { id: string; title: string }[];
   folderId?: string;
   attachments?: { name: string; content: string }[];
   model?: string;
