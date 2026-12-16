@@ -255,6 +255,26 @@ export function toolStatuses(
   return rows;
 }
 
+const CURRENT_NOTE_WRITE_TOOLS = new Set<string>([
+  "append_to_current_note",
+  "replace_current_note",
+]);
+
+/** True while the assistant is preparing an append/replace on the open note. */
+export function hasPendingCurrentNoteWrite(
+  messages: FibernoteUIMessage[],
+) {
+  return messages.some((message) =>
+    message.parts.some((raw) => {
+      const part = raw as unknown as ToolPartLike;
+      if (!CURRENT_NOTE_WRITE_TOOLS.has(toolNameOf(part))) return false;
+      return (
+        part.state !== "output-available" && part.state !== "output-error"
+      );
+    }),
+  );
+}
+
 export function hasCompletedNoteToolInLastTurn(
   messages: FibernoteUIMessage[],
 ) {

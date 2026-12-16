@@ -231,6 +231,7 @@ interface NoteEditorProps {
   aiNoteRef?: MutableRefObject<AiNoteContext | null>;
   editorActionsRef?: MutableRefObject<NoteEditorActions | null>;
   isLocked?: boolean;
+  isAiWriting?: boolean;
   onNewNoteInitialized: (id: string) => void;
   isExpanded: boolean;
   canExpand: boolean;
@@ -248,6 +249,7 @@ export function NoteEditor({
   aiNoteRef,
   editorActionsRef,
   isLocked = false,
+  isAiWriting = false,
   onNewNoteInitialized,
   isExpanded,
   canExpand,
@@ -591,13 +593,14 @@ export function NoteEditor({
     if (view) applyMarkdownSnippet(view, snippet);
   }
 
-  const saveStatus = isLocked
-    ? { label: "AI 正在写入…", variant: "accent" as const }
-    : saveMutation.isPending
-      ? { label: "正在保存…", variant: "accent" as const }
-      : isDirty
-        ? { label: "有未保存的更改", variant: "neutral" as const }
-        : { label: "已保存", variant: "success" as const };
+  const saveStatus =
+    isLocked && isAiWriting
+      ? { label: "AI 正在写入…", variant: "accent" as const }
+      : saveMutation.isPending
+        ? { label: "正在保存…", variant: "accent" as const }
+        : isDirty
+          ? { label: "有未保存的更改", variant: "neutral" as const }
+          : { label: "已保存", variant: "success" as const };
 
   const lastUpdated =
     savedAt && savedAt > note.updatedAt ? savedAt : note.updatedAt;

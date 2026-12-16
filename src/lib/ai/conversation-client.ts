@@ -91,3 +91,9 @@ export function deleteAiConversation(id: string) {
     method: "DELETE",
   });
 }
+
+export function clearAiConversations() {
+  return apiRequest<void>("/api/ai/conversations", {
+    method: "DELETE",
+  });
+}

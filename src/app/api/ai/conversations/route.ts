@@ -1,6 +1,7 @@
 import { parseSaveAiConversationRequest } from "@/lib/ai/conversation-request";
 import {
   AiConversationError,
+  clearAiConversations,
   createAiConversation,
   listAiConversations,
 } from "@/lib/ai/conversation-server";
@@ -39,6 +40,18 @@ export async function POST(request: Request) {
   try {
     const conversation = await createAiConversation(user.id, parsed.data);
     return Response.json({ conversation }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  const user = await requireUser(request);
+  if (!user) return unauthorized();
+
+  try {
+    await clearAiConversations(user.id);
+    return new Response(null, { status: 204 });
   } catch (error) {
     return errorResponse(error);
   }

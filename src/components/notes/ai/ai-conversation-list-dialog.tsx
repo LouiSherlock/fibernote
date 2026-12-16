@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -24,6 +25,7 @@ interface AiConversationListDialogProps {
   deletingConversationId: string | null;
   onSelectConversation: (id: string) => void;
   onDeleteConversation: (id: string) => Promise<boolean>;
+  onClearConversations: () => Promise<boolean>;
 }
 
 export function AiConversationListDialog({
@@ -36,9 +38,12 @@ export function AiConversationListDialog({
   deletingConversationId,
   onSelectConversation,
   onDeleteConversation,
+  onClearConversations,
 }: AiConversationListDialogProps) {
   const [conversationToDelete, setConversationToDelete] =
     useState<AiConversationSummary | null>(null);
+  const [isClearAllOpen, setIsClearAllOpen] = useState(false);
+  const [isClearingAll, setIsClearingAll] = useState(false);
 
   const deletingCurrent =
     conversationToDelete !== null &&
@@ -55,6 +60,23 @@ export function AiConversationListDialog({
         padding={5}
         touchPresentation="bottom-sheet"
         bottomSheetHeight="capped"
+        footer={
+          conversations.length > 0 ? (
+            <HStack hAlign="end">
+              <Button
+                label="清空全部"
+                variant="destructive"
+                size="sm"
+                isDisabled={
+                  isBusy ||
+                  deletingConversationId !== null ||
+                  isClearingAll
+                }
+                onClick={() => setIsClearAllOpen(true)}
+              />
+            </HStack>
+          ) : undefined
+        }
       >
         <VStack gap={2}>
           {isLoading ? (
@@ -133,6 +155,27 @@ export function AiConversationListDialog({
           void onDeleteConversation(conversationToDelete.id).then((deleted) => {
             if (deleted) setConversationToDelete(null);
           });
+        }}
+      />
+
+      <AlertDialog
+        isOpen={isClearAllOpen}
+        onOpenChange={(open) => {
+          if (!open && !isClearingAll) setIsClearAllOpen(false);
+        }}
+        title="清空全部会话？"
+        description="所有历史会话、消息和附件都会被删除，且无法恢复。当前对话也会被重置。"
+        actionLabel="清空全部"
+        cancelLabel="取消"
+        actionVariant="destructive"
+        isActionLoading={isClearingAll}
+        onAction={() => {
+          setIsClearingAll(true);
+          void onClearConversations()
+            .then((cleared) => {
+              if (cleared) setIsClearAllOpen(false);
+            })
+            .finally(() => setIsClearingAll(false));
         }}
       />
     </>

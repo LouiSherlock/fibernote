@@ -146,6 +146,7 @@ export function NotesWorkspace({
   const [isAiPanelMounted, setIsAiPanelMounted] = useState(false);
   const [aiPanelSession, setAiPanelSession] = useState(0);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [isAiWriting, setIsAiWriting] = useState(false);
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const leaveEditorAlert = useImperativeAlertDialog();
   const isNarrow = useMediaQuery("(max-width: 767px)");
@@ -1435,6 +1436,7 @@ export function NotesWorkspace({
           aiNoteRef={aiNoteRef}
           editorActionsRef={aiEditorActionsRef}
           isLocked={isAiGenerating}
+          isAiWriting={isAiWriting}
           isNew={newNoteId === selectedId}
           onNewNoteInitialized={handleNewNoteInitialized}
           isExpanded={isEditorFrameExpanded}
@@ -1625,6 +1627,7 @@ export function NotesWorkspace({
                     }
                     getNoteContext={() => aiNoteRef.current}
                     onBusyChange={setIsAiGenerating}
+                    onWritingChange={setIsAiWriting}
                     onOpenNote={openNoteInWorkspace}
                     noteToolPort={aiNoteToolPort}
                     resizable={aiPanel}
@@ -1652,6 +1655,7 @@ export function NotesWorkspace({
           }
           getNoteContext={() => aiNoteRef.current}
           onBusyChange={setIsAiGenerating}
+          onWritingChange={setIsAiWriting}
           onOpenNote={openNoteInWorkspace}
           noteToolPort={aiNoteToolPort}
           isNarrow

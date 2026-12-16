@@ -11,6 +11,8 @@ export interface AiAssistantPanelProps {
   noteTitle?: string;
   getNoteContext: () => AiNoteContext | null;
   onBusyChange?: (busy: boolean) => void;
+  /** True only while a tool is preparing content for the open note draft. */
+  onWritingChange?: (writing: boolean) => void;
   onOpenNote?: (noteId: string, folderId?: string) => void;
   noteToolPort: NoteToolPort;
   resizable?: ResizableRegion;

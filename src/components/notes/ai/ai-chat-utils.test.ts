@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import {
   deletedNoteIdsInMessages,
+  hasPendingCurrentNoteWrite,
   toolStatuses,
 } from "@/components/notes/ai/ai-chat-utils";
 
@@ -24,6 +25,55 @@ function toolPart(toolName: string, output: Record<string, unknown>) {
     output,
   };
 }
+
+describe("hasPendingCurrentNoteWrite", () => {
+  function pendingToolPart(toolName: string, state = "input-streaming") {
+    return {
+      type: `tool-${toolName}`,
+      toolCallId: `call-${toolName}`,
+      state,
+      input: {},
+    };
+  }
+
+  function hasWrite(parts: unknown[]) {
+    return hasPendingCurrentNoteWrite([makeMessage(parts)]);
+  }
+
+  it("is true while append or replace is streaming", () => {
+    expect(hasWrite([pendingToolPart("append_to_current_note")])).toBe(true);
+    expect(
+      hasWrite([pendingToolPart("replace_current_note", "input-available")]),
+    ).toBe(true);
+  });
+
+  it("is false for question-only and non-write tool activity", () => {
+    expect(hasWrite([{ type: "text", text: "回答" }])).toBe(false);
+    expect(
+      hasWrite([
+        pendingToolPart("read_note"),
+        pendingToolPart("search_notes"),
+      ]),
+    ).toBe(false);
+    expect(hasWrite([pendingToolPart("create_note")])).toBe(false);
+  });
+
+  it("is false once the write tool has finished", () => {
+    expect(
+      hasWrite([
+        toolPart("append_to_current_note", { noteId: NOTE_ID, saved: false }),
+      ]),
+    ).toBe(false);
+    expect(
+      hasWrite([
+        {
+          ...pendingToolPart("replace_current_note"),
+          state: "output-error",
+        },
+      ]),
+    ).toBe(false);
+  });
+});
 
 describe("toolStatuses", () => {
   it("does not expose an open action for read_note results", () => {

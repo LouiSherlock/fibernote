@@ -347,6 +347,36 @@ export async function saveAiConversation(
   return toSummary(conversation);
 }
 
+export async function clearAiConversations(userId: string) {
+  const rows = await db
+    .select({ parts: aiMessages.parts, images: aiMessages.images })
+    .from(aiMessages)
+    .innerJoin(
+      aiConversations,
+      eq(aiConversations.id, aiMessages.conversationId),
+    )
+    .where(eq(aiConversations.userId, userId));
+
+  const keys = new Set<string>();
+  for (const row of rows) {
+    const images = Array.isArray(row.images) ? row.images : [];
+    for (const image of images) {
+      if (isRecord(image) && typeof image.key === "string") {
+        keys.add(image.key);
+      }
+    }
+    for (const part of row.parts) {
+      const key = imageKeyFromPart(part, userId);
+      if (key) keys.add(key);
+    }
+  }
+
+  await db
+    .delete(aiConversations)
+    .where(eq(aiConversations.userId, userId));
+  await deleteImageObjects(Array.from(keys));
+}
+
 export async function deleteAiConversation(
   userId: string,
   conversationId: string,

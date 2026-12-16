@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import {
   buildAiConversationSaveRequest,
+  clearAiConversations,
   createAiConversation,
   deleteAiConversation,
   fetchAiConversation,
@@ -62,6 +63,7 @@ import {
   MODEL_STORAGE_KEY,
   TOOL_CALL_TIMEOUT_MS,
   hasCompletedNoteToolInLastTurn,
+  hasPendingCurrentNoteWrite,
   mergeAttachments,
   messageText,
   omitKey,
@@ -109,6 +111,7 @@ export function AiAssistantContent({
   noteTitle,
   getNoteContext,
   onBusyChange,
+  onWritingChange,
   onOpenNote,
   noteToolPort,
 }: AiAssistantContentProps) {
@@ -287,6 +290,8 @@ export function AiAssistantContent({
   const [deletingConversationId, setDeletingConversationId] = useState<
     string | null
   >(null);
+  const [isClearingConversations, setIsClearingConversations] =
+    useState(false);
 
   const loadSeqRef = useRef(0);
   const conversationsRevisionRef = useRef(0);
@@ -306,6 +311,8 @@ export function AiAssistantContent({
   const queueSaveRef = useRef<() => void>(() => {});
   const setChatMessagesRef = useRef(setMessages);
   const onBusyChangeRef = useRef(onBusyChange);
+  const onWritingChangeRef = useRef(onWritingChange);
+  const isWritingRef = useRef(false);
 
   useEffect(
     () => () => {
@@ -546,6 +553,7 @@ export function AiAssistantContent({
   useEffect(() => {
     setChatMessagesRef.current = setMessages;
     onBusyChangeRef.current = onBusyChange;
+    onWritingChangeRef.current = onWritingChange;
   });
 
   // Flush a pending debounce when the panel unmounts or the page is hidden.
@@ -672,6 +680,8 @@ export function AiAssistantContent({
     }),
   );
   const isGenerating = isStreaming || hasPendingTool;
+  const isWritingCurrentNote =
+    isGenerating && hasPendingCurrentNoteWrite(messages);
   const isAgentBusy =
     isGenerating || historyState !== "ready" || deletingConversationId !== null;
 
@@ -765,6 +775,21 @@ export function AiAssistantContent({
     isBusyRef.current = false;
     onBusyChange?.(false);
   }, [error, isGenerating, onBusyChange]);
+
+  useEffect(() => {
+    if (isWritingCurrentNote === isWritingRef.current) return;
+    isWritingRef.current = isWritingCurrentNote;
+    onWritingChangeRef.current?.(isWritingCurrentNote);
+  }, [isWritingCurrentNote]);
+
+  useEffect(
+    () => () => {
+      if (!isWritingRef.current) return;
+      isWritingRef.current = false;
+      onWritingChangeRef.current?.(false);
+    },
+    [],
+  );
 
   const rollbackLastMessage = useCallback(() => {
     const lastUserIndex = messages
@@ -1213,6 +1238,52 @@ export function AiAssistantContent({
     }
   }
 
+  async function clearConversations() {
+    if (
+      isGenerating ||
+      deletingConversationId !== null ||
+      isClearingConversations
+    ) {
+      return false;
+    }
+    const isActive = conversationIdRef.current !== null;
+    setIsClearingConversations(true);
+    try {
+      if (isActive) {
+        ignoreSavesRef.current = true;
+        cancelSaveTimer();
+        pendingSaveRef.current = null;
+        stop();
+        if (saveDrainRef.current) await saveDrainRef.current;
+      }
+      await clearAiConversations();
+      conversationsRevisionRef.current += 1;
+      setConversations([]);
+      if (isActive) {
+        resetConversationState();
+        ignoreSavesRef.current = false;
+        setHistoryState("ready");
+        setHistoryError(null);
+      }
+      toast({ body: "已清空全部会话历史。" });
+      return true;
+    } catch (clearError) {
+      if (isActive) ignoreSavesRef.current = false;
+      if (!(clearError instanceof ApiError && clearError.status === 401)) {
+        toast({
+          body:
+            clearError instanceof Error && clearError.message
+              ? clearError.message
+              : "清空会话历史失败，请重试。",
+          type: "error",
+        });
+      }
+      return false;
+    } finally {
+      setIsClearingConversations(false);
+    }
+  }
+
   function openToolNote(targetNoteId: string, folderId?: string) {
     onOpenNote?.(targetNoteId, folderId);
   }
@@ -1336,10 +1407,15 @@ export function AiAssistantContent({
         conversations={conversations}
         activeConversationId={activeConversationId}
         isLoading={!hasLoadedConversationList}
-        isBusy={isGenerating || deletingConversationId !== null}
+        isBusy={
+          isGenerating ||
+          deletingConversationId !== null ||
+          isClearingConversations
+        }
         deletingConversationId={deletingConversationId}
         onSelectConversation={(id) => void selectConversation(id)}
         onDeleteConversation={deleteConversation}
+        onClearConversations={clearConversations}
       />
 
       {isNotePickerOpen ? (
