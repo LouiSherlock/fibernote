@@ -14,6 +14,16 @@
     height: 100%;
   }
 
+  /* Keep text selection legible in both modes and aligned with the theme. */
+  ::selection {
+    background-color: color-mix(
+      in srgb,
+      var(--color-accent) 32%,
+      transparent
+    );
+    color: inherit;
+  }
+
   /*
    * App-wide scrollbars. Firefox gets the thin track and theme color; WebKit
    * gets an 8px rail with a slim, rounded thumb inset by a transparent border.
@@ -420,7 +430,11 @@
   }
 
   .note-editor .cm-selectionBackground {
-    background: var(--color-background-muted) !important;
+    background: color-mix(
+      in srgb,
+      var(--color-accent) 32%,
+      transparent
+    ) !important;
   }
 
   .note-editor .cm-placeholder {
