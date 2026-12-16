@@ -150,6 +150,33 @@ export function NotesWorkspace({
     collapsible: true,
     autoSaveId: "fibernote-notelist-width",
   });
+  const [isAiPanelResizing, setIsAiPanelResizing] = useState(false);
+  const aiPanelResizeTimer = useRef<number | null>(null);
+  const handleAiPanelSizeChange = useCallback(() => {
+    setIsAiPanelResizing(true);
+    if (aiPanelResizeTimer.current !== null) {
+      window.clearTimeout(aiPanelResizeTimer.current);
+    }
+    aiPanelResizeTimer.current = window.setTimeout(() => {
+      aiPanelResizeTimer.current = null;
+      setIsAiPanelResizing(false);
+    }, 140);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (aiPanelResizeTimer.current !== null) {
+        window.clearTimeout(aiPanelResizeTimer.current);
+      }
+    };
+  }, []);
+  const aiPanel = useResizable({
+    defaultSize: 520,
+    minSize: 360,
+    maxSize: 760,
+    collapsible: false,
+    autoSaveId: "fibernote-ai-panel-width",
+    onSizeChange: handleAiPanelSizeChange,
+  });
   const createNoteMutation = useCreateNoteMutation();
   const isCreateNoteLoading = useDelayedLoading(createNoteMutation.isPending);
   const restoreNoteMutation = useRestoreNoteMutation();
@@ -1511,23 +1538,37 @@ export function NotesWorkspace({
             }
             end={
               !isCompact && (isAiOpen || isAiPanelMounted) ? (
-                <AiAssistantPanel
-                  isOpen={isAiOpen}
-                  onExitComplete={handleAiExitComplete}
-                  onClose={closeAiPanel}
-                  noteId={selectedId}
-                  activeFolderId={activeFolderId}
-                  noteTitle={
-                    selectedNote?.title ??
-                    notes.find((note) => note.id === selectedId)?.title ??
-                    ""
-                  }
-                  getNoteContext={() => aiNoteRef.current}
-                  onBusyChange={setIsAiGenerating}
-                  onOpenNote={openNoteInWorkspace}
-                  noteToolPort={aiNoteToolPort}
-                  isNarrow={false}
-                />
+                <>
+                  {isAiOpen ? (
+                    <ResizeHandle
+                      direction="horizontal"
+                      isReversed
+                      hasDivider
+                      isAlwaysVisible={false}
+                      resizable={aiPanel}
+                      label="调整 AI 面板宽度"
+                    />
+                  ) : null}
+                  <AiAssistantPanel
+                    isOpen={isAiOpen}
+                    onExitComplete={handleAiExitComplete}
+                    onClose={closeAiPanel}
+                    noteId={selectedId}
+                    activeFolderId={activeFolderId}
+                    noteTitle={
+                      selectedNote?.title ??
+                      notes.find((note) => note.id === selectedId)?.title ??
+                      ""
+                    }
+                    getNoteContext={() => aiNoteRef.current}
+                    onBusyChange={setIsAiGenerating}
+                    onOpenNote={openNoteInWorkspace}
+                    noteToolPort={aiNoteToolPort}
+                    resizable={aiPanel}
+                    isResizing={isAiPanelResizing}
+                    isNarrow={false}
+                  />
+                </>
               ) : undefined
             }
           />

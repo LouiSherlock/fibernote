@@ -24,11 +24,14 @@ function useDesktopPanelWidth() {
 export function AiAssistantPanel({
   isOpen,
   isNarrow = false,
+  resizable,
+  isResizing = false,
   onExitComplete,
   ...contentProps
 }: AiAssistantPanelProps) {
   const prefersReducedMotion = useReducedMotion();
-  const panelWidth = useDesktopPanelWidth();
+  const fallbackWidth = useDesktopPanelWidth();
+  const panelWidth = resizable?.size ?? fallbackWidth;
 
   if (isNarrow) {
     return (
@@ -47,12 +50,13 @@ export function AiAssistantPanel({
     );
   }
 
-  const transition = prefersReducedMotion
-    ? { duration: 0 }
-    : {
-        duration: 0.24,
-        ease: [0.22, 1, 0.36, 1] as const,
-      };
+  const transition =
+    prefersReducedMotion || isResizing
+      ? { duration: 0 }
+      : {
+          duration: 0.24,
+          ease: [0.22, 1, 0.36, 1] as const,
+        };
 
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
@@ -73,9 +77,10 @@ export function AiAssistantPanel({
             transition={transition}
           >
             <LayoutPanel
-              width={panelWidth}
+              width={resizable ? undefined : panelWidth}
+              resizable={resizable}
               padding={0}
-              hasDivider
+              hasDivider={!resizable}
               label="AI 助手"
               role="complementary"
               isScrollable={false}

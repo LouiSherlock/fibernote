@@ -49,7 +49,7 @@
 
 ## AI 助手
 
-- 入口：顶栏 `AI 助手` 按钮。打开时左侧导航折叠为图标栏，AI 面板作为 `Layout end` 出现在顶栏下方；移动端使用 BottomSheet。
+- 入口：顶栏 `AI 助手` 按钮。打开时左侧导航折叠为图标栏，AI 面板作为 `Layout end` 出现在顶栏下方；移动端使用 BottomSheet。桌面端 AI 面板宽度可拖拽调整（`useResizable`，默认 520、最小 360、最大 760，`autoSaveId: fibernote-ai-panel-width`），使用 `ResizeHandle`（`isReversed`）并持久化宽度。
 - UI 位于 `src/components/notes/ai-assistant-panel.tsx`，使用 Astryx Chat 组件（`ChatLayout` / `ChatComposer` / `ChatMessage`）。笔记上下文由 `NoteEditor` 写入 `aiNoteRef` 的实时草稿，包含未保存内容。
 - 服务端逻辑在 `src/lib/ai/`：`/api/ai/models` 返回模型白名单，`/api/ai/chat` 返回流式回复。请求必须 `requireUser`，按 `noteId` 校验读取权限，并按用户限流。
 - AI 工具由客户端运行时真正执行：`create_note` 通过现有 `/api/notes` 立即创建并刷新缓存；`append_to_current_note` / `replace_current_note` 只写入编辑器草稿，由用户手动保存。服务端只负责工具定义与权限收敛（只读笔记不暴露写工具），不执行工具。生成与工具执行期间锁定编辑器，完成后解锁。
