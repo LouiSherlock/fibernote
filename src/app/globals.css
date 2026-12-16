@@ -201,8 +201,12 @@
 
   .ai-image-preview {
     display: block;
+    width: 100%;
     max-width: 100%;
-    height: auto;
+    height: min(60dvh, 600px);
+    max-height: 60dvh;
+    object-fit: contain;
+    object-position: center;
     border-radius: var(--radius-container);
   }
 
