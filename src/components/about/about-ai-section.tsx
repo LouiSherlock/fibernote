@@ -65,21 +65,21 @@ const SCENARIOS: AiScenario[] = [
     icon: "pen",
     mode: "edit",
     attached: ["复利：时间的朋友"],
-    prompt: "把「复利」这段续写成一个可执行的小节，直接追加到当前笔记。",
+    prompt: "把「复利」这段续写成一个能照着做的小节，直接追加到当前笔记。",
     steps: [
       {
         tool: "read_note",
         label: "读取当前笔记",
-        detail: "实时草稿 · 1,248 字符",
+        detail: "已读到最新草稿",
       },
       {
         tool: "append_to_current_note",
-        label: "追加到当前草稿",
-        detail: "写入 1 个小节 · 不自动保存",
+        label: "追加到当前笔记",
+        detail: "新增 1 个小节 · 暂不保存",
       },
     ],
     answer:
-      "已把「把复利变成日常系统」追加到当前笔记末尾。改动只写进了编辑器草稿，还没有保存——确认无误后按 Ctrl / Cmd + S。",
+      "已把「把复利变成日常系统」追加到当前笔记末尾。改动只在草稿里，还没有保存——确认无误后按 Ctrl / Cmd + S。",
     resultLabel: "草稿已追加，等待你保存",
     editor: {
       beforeLabel: "当前笔记",
@@ -119,8 +119,8 @@ const SCENARIOS: AiScenario[] = [
       },
       {
         tool: "read_notes",
-        label: "批量读取正文",
-        detail: "3 篇 · 共 4,820 字符",
+        label: "翻阅相关笔记",
+        detail: "读完 3 篇正文",
       },
       {
         tool: "create_note",
@@ -173,12 +173,12 @@ const SCENARIOS: AiScenario[] = [
     steps: [
       {
         tool: "search_notes",
-        label: "全库搜索「心流」",
-        detail: "命中 3 篇笔记",
+        label: "搜索所有笔记",
+        detail: "找到 3 篇和「心流」有关的笔记",
       },
       {
         tool: "read_note",
-        label: "读取最相关的一篇",
+        label: "细读最相关的一篇",
         detail: "《深度工作手记》",
       },
     ],
@@ -232,14 +232,14 @@ const SCENARIOS: AiScenario[] = [
       },
     ],
     answer:
-      "白板照片已整理成 4 个主题、13 个要点，并保存为《产品白板复盘》。图片附件支持 PNG / JPEG / WebP，需要选择支持视觉的模型。",
+      "白板照片已整理成 4 个主题、13 个要点，并保存为《产品白板复盘》。能读图的模型都可以这样帮你整理图片。",
     resultLabel: "已新建《产品白板复盘》",
     editor: {
       beforeLabel: "空白页",
       afterLabel: "新建笔记",
       beforeTitle: "还没有附加笔记",
       beforeLines: [
-        { text: "这张图片会随消息一起交给视觉模型。", tone: "muted" },
+        { text: "这张图片会随消息一起发给 AI 助手。", tone: "muted" },
         { text: "AI 可以直接从图片里提取信息并新建笔记。", tone: "muted" },
       ],
       afterTitle: "产品白板复盘",
@@ -276,18 +276,18 @@ const SCENARIO_ICONS = {
 const TOOL_GROUPS = [
   {
     label: "读",
-    caption: "把上下文找出来",
-    tools: ["read_note", "read_notes", "search_notes", "list_notes"],
+    caption: "把相关的内容找出来",
+    tools: ["读取当前笔记", "翻阅多篇笔记", "搜索笔记", "浏览笔记列表"],
   },
   {
     label: "写",
-    caption: "把内容落到笔记里",
-    tools: ["create_note", "append_to_current_note", "replace_current_note"],
+    caption: "把内容写进笔记里",
+    tools: ["新建笔记", "追加到当前笔记", "改写当前笔记"],
   },
   {
     label: "理",
     caption: "整理、移动与恢复",
-    tools: ["move_note", "add_tags", "set_note_pinned", "restore_note", "open_note"],
+    tools: ["移动笔记", "添加标签", "置顶笔记", "恢复笔记", "打开笔记"],
   },
 ] as const;
 
@@ -295,17 +295,17 @@ const AI_PILLARS = [
   {
     icon: Paperclip,
     title: "你决定它看到什么",
-    body: "当前笔记不会自动进入上下文。手动附加后，AI 通过 read_note 读取实时草稿，还能再选最多 8 篇其它笔记作为参考资料。",
+    body: "当前笔记不会自动发给 AI。手动附上之后，它才能看到最新草稿，还可以再选最多 8 篇其它笔记作参考。",
   },
   {
     icon: ToggleLeft,
     title: "询问 / 编辑，边界清楚",
-    body: "询问模式只回答、不修改；编辑模式才按权限调用工具。只读笔记不暴露写工具，生成与执行期间编辑器会锁定。",
+    body: "询问模式只回答、不动笔记；编辑模式才会按你的权限动手修改。只读笔记不能被改写，AI 生成和动手期间也会暂时锁定编辑器。",
   },
   {
     icon: History,
     title: "对话和附件都会留下",
-    body: "会话独立于笔记并按账号保存，可随时切回历史。支持 Markdown / TXT / Word 文档，以及 PNG / JPEG / WebP 图片附件。",
+    body: "每次对话都独立保存，随时可以切回历史。可以附上文档或图片，让 AI 一起看。",
   },
 ] as const;
 
@@ -497,12 +497,12 @@ export function AboutAiSection() {
           </h2>
           <div className="about-ai-head-side" data-reveal>
             <p>
-              云笺的 AI 助手住在独立的对话面板里。你决定它看到哪几篇笔记，再选择「询问」或「编辑」。在编辑模式下，它会调用真实工具——读草稿、建笔记、打标签、移文件夹——再把结果回传，继续把话说完。
+              云笺的 AI 助手住在独立的对话面板里。你决定它看到哪几篇笔记，再选择「询问」或「编辑」。在编辑模式下，它会真的动手——读草稿、建笔记、打标签、移文件夹——做完之后，再接着把话说完。
             </p>
             <ul className="about-ai-facts" aria-label="AI 助手关键能力">
-              <li>22 个笔记工具</li>
+              <li>22 项笔记操作</li>
               <li>询问 / 编辑双模式</li>
-              <li>流式回复</li>
+              <li>回复逐字呈现</li>
             </ul>
           </div>
         </div>
@@ -581,7 +581,7 @@ export function AboutAiSection() {
               </div>
               <p className="about-ai-rail-note">
                 <ShieldCheck size={15} aria-hidden="true" />
-                只读笔记不会暴露写工具；追加或替换只改草稿，保存仍由你决定。
+                只读笔记不会被改写；追加或改写只动草稿，保存仍由你决定。
               </p>
             </div>
 
@@ -645,14 +645,11 @@ export function AboutAiSection() {
                                   )}
                                 </span>
                                 <span className="about-ai-tool-text">
-                                  <code>{step.tool}</code>
-                                  <span>
-                                    {step.label}
-                                    <em> · {step.detail}</em>
-                                  </span>
+                                  <strong>{step.label}</strong>
+                                  <span>{step.detail}</span>
                                 </span>
                                 <span className="about-ai-tool-state">
-                                  {isRunning ? "运行中" : "完成"}
+                                  {isRunning ? "进行中" : "已完成"}
                                 </span>
                               </motion.div>
                             );
@@ -672,7 +669,7 @@ export function AboutAiSection() {
                             <span />
                             <span />
                             <span className="about-ai-sr">
-                              {visibleSteps === 0 ? "正在准备回复" : "正在调用笔记工具"}
+                              {visibleSteps === 0 ? "正在准备回复" : "正在帮你处理笔记"}
                             </span>
                           </p>
                         )}
@@ -792,10 +789,10 @@ export function AboutAiSection() {
                 </span>
                 <span>
                   {beforeResult
-                    ? "工具执行后，这里会同步结果"
+                    ? "处理完成后，这里会同步显示结果"
                     : scenario.id === "continue"
                       ? "改动只在草稿中，等待你手动保存"
-                      : "工具结果已写入工作区"}
+                      : "处理结果已写入工作区"}
                 </span>
               </div>
             </div>
@@ -807,9 +804,9 @@ export function AboutAiSection() {
             <h3>
               它会真的
               <br />
-              调用工具。
+              动手改笔记。
             </h3>
-            <p>不是口头答应「已帮你写好」，而是执行后把真实结果回传给模型。</p>
+            <p>不是口头答应「已帮你写好」，而是每一步都真实留在你的笔记里。</p>
           </div>
           <div className="about-ai-toolbelt-groups">
             {TOOL_GROUPS.map((group) => (
@@ -828,7 +825,7 @@ export function AboutAiSection() {
               </div>
             ))}
             <p className="about-ai-toolbelt-foot">
-              以上为 22 个笔记工具中的一部分。工具由浏览器端运行时校验并执行，结果经 AI SDK 回传；生成与工具执行期间编辑器保持锁定。
+              以上是 22 项笔记操作中的一部分。每一步都在你的权限内执行，做完之后会把结果带回来；AI 生成和动手期间，编辑器会暂时锁定。
             </p>
           </div>
         </div>

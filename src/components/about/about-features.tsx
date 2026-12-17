@@ -29,7 +29,7 @@ import {
 const WRITING_TABS = [
   { id: "markdown", label: "Markdown" },
   { id: "formula", label: "数学公式" },
-  { id: "diagram", label: "Mermaid 图表" },
+  { id: "diagram", label: "流程图" },
 ] as const;
 
 type WritingTabId = (typeof WRITING_TABS)[number]["id"];
@@ -94,7 +94,7 @@ const THEMES = [
   {
     slug: "midnight",
     label: "夜航",
-    description: "深蓝冷调，圆角矩形控件",
+    description: "深蓝冷调，圆角更饱满",
     modes: "浅色 / 深色",
     bg: "#edf1f8",
     surface: "#ffffff",
@@ -124,7 +124,7 @@ const THEMES = [
   {
     slug: "butter",
     label: "黄油",
-    description: "奶油黄与柔和控件",
+    description: "奶油黄与柔和圆角",
     modes: "浅色 / 深色",
     bg: "#fdfbe4",
     surface: "#ffffff",
@@ -255,11 +255,11 @@ function WritingTabsDemo() {
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
             >
-              <div className="ft-code" aria-label="Markdown 源码示意">
+              <div className="ft-code" aria-label="Markdown 编辑示意">
                 <div className="ft-pane-head">
                   <span>
                     <Code2 size={13} aria-hidden="true" />
-                    源码
+                    编辑
                   </span>
                   <em>把想法织成网络.md</em>
                 </div>
@@ -333,7 +333,7 @@ function WritingTabsDemo() {
               </div>
               <div className="ft-formula-caption">
                 <Sigma size={15} aria-hidden="true" />
-                块级公式由 KaTeX 实时渲染，行内公式也能直接写在正文里。
+                独立成行的公式和正文里的行内公式，都能在预览里即时呈现。
               </div>
             </motion.div>
           ) : null}
@@ -350,9 +350,9 @@ function WritingTabsDemo() {
               <div className="ft-diagram-head">
                 <span>
                   <Workflow size={13} aria-hidden="true" />
-                  Mermaid 流程图
+                  流程图
                 </span>
-                <em>graph LR</em>
+                <em>自动排版</em>
               </div>
               <svg viewBox="0 0 540 248" role="img" aria-label="灵感流向笔记，再流向分享；AI 助手参与笔记整理">
                 <defs>
@@ -428,7 +428,7 @@ function WritingTabsDemo() {
               </svg>
               <div className="ft-formula-caption">
                 <Workflow size={15} aria-hidden="true" />
-                代码块写图表，预览里自动渲染成流程图、时序图或甘特图。
+                写几行文字描述步骤，预览里就能自动生成流程图、时序图或甘特图。
               </div>
             </motion.div>
           ) : null}
@@ -459,7 +459,7 @@ export function AboutFeatures() {
             </span>
           </h2>
           <p className="about-section-side" data-reveal>
-            从 CodeMirror 写作台到只读分享链接，常用动作都放在该在的位置。桌面三栏、移动单栏，侧边栏、笔记列表与 AI 面板的宽度都可以拖拽调整。
+            从 Markdown 写作台到只读分享链接，常用动作都放在顺手的位置。桌面三栏、移动单栏，侧边栏、笔记列表与 AI 面板的宽度都可以拖拽调整。
           </p>
         </div>
 
@@ -478,7 +478,7 @@ export function AboutFeatures() {
             <ul className="ft-chips" aria-label="写作台特性">
               <li>Ctrl / Cmd + S 保存</li>
               <li>编辑 / 预览切换</li>
-              <li>AI 可读实时草稿</li>
+              <li>AI 能读实时草稿</li>
             </ul>
           </article>
 
@@ -560,7 +560,7 @@ export function AboutFeatures() {
                 </span>
                 <h3>只读分享</h3>
               </div>
-              <p>公开、密码保护，或干脆关闭分享。有效期、自定义后缀和三种快捷复制，都在同一个弹窗里。</p>
+              <p>公开、密码保护，或干脆关闭分享。有效期、自定义后缀和访问密码，都在同一个弹窗里设置。</p>
             </header>
             <div className="ft-share" aria-label="分享设置界面示意">
               <div className="ft-share-top">
@@ -606,22 +606,22 @@ export function AboutFeatures() {
               <div className="ft-share-foot">
                 <span>
                   <Check size={13} aria-hidden="true" />
-                  密码链接
+                  只读访问
                 </span>
                 <span>
                   <Check size={13} aria-hidden="true" />
-                  明文密码
+                  密码保护
                 </span>
                 <span>
                   <Check size={13} aria-hidden="true" />
-                  scrypt 哈希保存
+                  加密保存
                 </span>
               </div>
             </div>
             <ul className="ft-chips ft-chips--dark" aria-label="分享特性">
               <li>只读页面</li>
-              <li>读取与解锁限流</li>
-              <li>密码链接 ?q=</li>
+              <li>访问频率保护</li>
+              <li>链接与密码可复制</li>
             </ul>
           </article>
 
@@ -642,13 +642,13 @@ export function AboutFeatures() {
                   导入
                 </span>
                 <div className="ft-format-stack">
-                  {[".md", ".markdown", ".txt", ".docx"].map((format) => (
+                  {["Markdown", "TXT", "Word"].map((format) => (
                     <span key={format} className="ft-format">
                       {format}
                     </span>
                   ))}
                 </div>
-                <p>批量导入，单文件 ≤ 10MB。Word 在服务端转成 Markdown。</p>
+                <p>批量导入，单个文件不超过 10 MB；Word 文档会自动转成 Markdown。</p>
               </div>
               <div className="ft-export-flow" aria-hidden="true">
                 <span className="ft-export-line" />
@@ -661,13 +661,13 @@ export function AboutFeatures() {
                   导出
                 </span>
                 <div className="ft-format-stack">
-                  {["Markdown", "Word · .docx", "PDF"].map((format) => (
+                  {["Markdown", "Word", "PDF"].map((format) => (
                     <span key={format} className="ft-format ft-format--out">
                       {format}
                     </span>
                   ))}
                 </div>
-                <p>公式导出为图片嵌入 Word；PDF 固定黑白输出，适合打印归档。</p>
+                <p>导出 Word 时会保留公式；PDF 采用黑白排版，适合打印归档。</p>
               </div>
             </div>
             <div className="ft-export-strip">
@@ -677,11 +677,11 @@ export function AboutFeatures() {
               </span>
               <span>
                 <ArrowRight size={13} aria-hidden="true" />
-                支持 GFM 表格
+                支持表格
               </span>
               <span>
                 <ArrowRight size={13} aria-hidden="true" />
-                数学公式保留
+                保留数学公式
               </span>
             </div>
           </article>
@@ -727,7 +727,7 @@ export function AboutThemes() {
             </span>
           </h2>
           <p className="about-section-side" data-reveal>
-            颜色之外，圆角、字体、动效和控件形状也会一起变化。除了哥特只提供深色模式，其余七套都支持浅色、深色与跟随系统。点一下，看看同一页笔记能有多少种气质。
+            颜色之外，圆角、字体、动效和按钮形状也会一起变化。除了哥特只提供深色模式，其余七套都支持浅色、深色与跟随系统。点一下，看看同一页笔记能有多少种气质。
           </p>
         </div>
 
@@ -823,7 +823,7 @@ export function AboutThemes() {
             </motion.div>
             <p className="tp-stage-foot">
               <Sparkles size={14} aria-hidden="true" />
-              主题同时作用于颜色、圆角、字体、动效与控件形状；当前默认主题为「中性」。
+              换主题时，颜色、圆角、字体和动效会一起变化；当前默认主题为「中性」。
             </p>
           </div>
         </div>

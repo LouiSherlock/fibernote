@@ -44,31 +44,31 @@ const NAV_LINKS = [
 
 const TICKER_ITEMS = [
   "Markdown 写作",
-  "KaTeX 公式",
-  "Mermaid 图表",
+  "数学公式",
+  "流程图",
   "文件夹与标签",
   "全文搜索",
   "只读分享",
   "Word / PDF 导出",
   "8 套主题",
-  "22 个 AI 笔记工具",
+  "22 项笔记操作",
 ] as const;
 
 const MANIFESTO_ITEMS = [
   {
     glyph: "写",
     title: "写下来，不打断思路",
-    body: "Markdown 编辑器、格式工具栏、公式与图表预览。想到哪写到哪，格式随后跟上。",
+    body: "Markdown 写作、格式工具栏、公式与图表预览。想到哪写到哪，格式随后跟上。",
   },
   {
     glyph: "懂",
-    title: "让它懂上下文，而不是猜",
-    body: "附加笔记与实时草稿之后，AI 才读取内容；询问模式只回答，编辑模式才调用工具。",
+    title: "让它读懂你在写什么",
+    body: "只有你附上笔记或草稿，AI 才会读取；询问模式只回答，编辑模式才会动手修改。",
   },
   {
     glyph: "做",
     title: "把「帮你做」变成真的做完",
-    body: "22 个笔记工具在权限内真实执行：新建、追加、移动、打标签、恢复，结果回传后再续写。",
+    body: "22 项笔记操作真实生效：新建、续写、移动、打标签、找回笔记，做完之后再接着把话说完。",
   },
 ] as const;
 
@@ -90,7 +90,7 @@ function HeroDiagram() {
       viewBox="0 0 400 248"
       className="about-hero-diagram"
       role="img"
-      aria-label="Mermaid 示意图：灵感经过笔记与 AI 助手，最终被分享出去"
+      aria-label="流程示意图：灵感经过笔记与 AI 助手，最终被分享出去"
     >
       <defs>
         <marker
@@ -304,7 +304,7 @@ function HeroNoteSheet() {
               <div className="about-hero-formula-render">
                 <BlockMath math={"A = P\\left(1 + \\frac{r}{n}\\right)^{nt}"} />
               </div>
-              <p>复利公式 · 由 KaTeX 在预览中实时渲染</p>
+              <p>复利公式 · 预览中实时呈现</p>
             </motion.div>
           ) : null}
 
@@ -318,7 +318,7 @@ function HeroNoteSheet() {
               transition={{ duration: 0.22, ease: "easeOut" }}
             >
               <HeroDiagram />
-              <p>Mermaid 流程图 · 灵感如何流向分享</p>
+              <p>流程图 · 灵感如何流向分享</p>
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -331,7 +331,7 @@ function AboutTicker() {
   return (
     <div className="about-ticker" aria-label="云笺能力一览">
       <span className="about-sr-only">
-        云笺能力一览：Markdown 写作、KaTeX 公式、Mermaid 图表、文件夹与标签、全文搜索、只读分享、Word / PDF 导出、8 套主题、22 个 AI 笔记工具。
+        云笺能力一览：Markdown 写作、数学公式、流程图、文件夹与标签、全文搜索、只读分享、Word / PDF 导出、8 套主题、22 项笔记操作。
       </span>
       <div className="about-ticker-track" aria-hidden="true">
         {[0, 1].map((group) => (
@@ -402,7 +402,7 @@ function AboutCta({ reducedMotion }: { reducedMotion: boolean }) {
             </span>
           </h2>
           <p data-reveal>
-            记录灵感，让想法有迹可循。登录后即可进入你的个人工作区，笔记、AI 会话与附件都按账号保存。
+            记录灵感，让想法有迹可循。登录后即可进入你的个人工作区，笔记、AI 对话与附件都会安稳地留在你的账号里。
           </p>
           <div className="about-cta-actions" data-reveal>
             <motion.a
@@ -434,7 +434,7 @@ function AboutCta({ reducedMotion }: { reducedMotion: boolean }) {
           <ul>
             <li>
               <Check size={15} aria-hidden="true" />
-              22 个 AI 笔记工具
+              22 项 AI 笔记操作
             </li>
             <li>
               <Check size={15} aria-hidden="true" />
@@ -827,7 +827,7 @@ export function AboutPage() {
               </h1>
 
               <p className="about-hero-copy">
-                云笺是一个会和你一起写的云端 Markdown 笔记空间。随手记录、清晰整理、安全分享，再让 AI 读懂上下文，直接帮你把下一步写完。
+                云笺是一个会和你一起写的云端 Markdown 笔记空间。随手记录、清晰整理、安全分享，再让 AI 读懂你在写什么，直接帮你把下一步写完。
               </p>
 
               <div className="about-hero-actions">
@@ -856,7 +856,7 @@ export function AboutPage() {
               </div>
 
               <ul className="about-hero-facts" aria-label="产品要点">
-                <li>22 个 AI 笔记工具</li>
+                <li>22 项笔记操作</li>
                 <li>8 套主题</li>
                 <li>Markdown · 公式 · 图表</li>
               </ul>
@@ -880,8 +880,8 @@ export function AboutPage() {
                     <CheckCircle2 size={16} />
                   </span>
                   <span>
-                    <code>append_to_current_note</code>
-                    <em>草稿已追加 · 待保存</em>
+                    <strong>已追加到当前笔记</strong>
+                    <em>草稿已更新 · 待保存</em>
                   </span>
                 </div>
 
@@ -891,7 +891,7 @@ export function AboutPage() {
                   </span>
                   <span>
                     <strong>已附加当前笔记</strong>
-                    <em>AI 可读实时草稿</em>
+                    <em>AI 能读到最新草稿</em>
                   </span>
                 </div>
 
@@ -909,7 +909,7 @@ export function AboutPage() {
                         textLength="250"
                         lengthAdjust="spacing"
                       >
-                        AI 助手 · 22 个笔记工具 · 真实执行 ·
+                        AI 助手 · 22 项笔记操作 · 真的动手 ·
                       </textPath>
                     </text>
                   </svg>

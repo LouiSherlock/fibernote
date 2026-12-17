@@ -73,8 +73,8 @@ function CollaborateSheet() {
           <Check size={13} />
         </span>
         <span>
-          <code>append_to_current_note</code>
-          <em>草稿已追加 · 等你保存</em>
+          <strong>已追加到当前笔记</strong>
+          <em>草稿已更新 · 等你保存</em>
         </span>
       </div>
     </div>
@@ -186,16 +186,16 @@ const FLOW_STEPS = [
   {
     word: "写",
     title: "打开一张白纸",
-    copy: "从一句话、一条公式，或一张流程图开始。Markdown 编辑器即时预览，灵感不用等格式，格式会跟上你。",
-    points: ["CodeMirror Markdown 编辑器", "KaTeX 公式与 Mermaid 图表", "Ctrl / Cmd + S 保存，未保存有提醒"],
+    copy: "从一句话、一条公式，或一张流程图开始。Markdown 即时预览，灵感不用等格式，格式会跟上你。",
+    points: ["Markdown 即时预览", "数学公式与流程图", "随时保存，未保存会提醒"],
     visual: <WriteSheet />,
     accent: "lime",
   },
   {
     word: "协",
     title: "让 AI 读懂，再动手",
-    copy: "手动附加当前笔记，切到编辑模式。它先读实时草稿，再调用工具续写、改写或新建；改动写回编辑器，保存仍由你决定。",
-    points: ["当前笔记默认不进入上下文", "工具在浏览器端真实执行", "生成期间锁定编辑器，避免并发改动"],
+    copy: "附上当前笔记，切到编辑模式。它会先读最新草稿，再帮你续写、改写或新建；改动只留在草稿里，保存仍由你决定。",
+    points: ["不附上笔记，AI 就不会读取", "每一步都真实写进笔记", "生成期间暂时锁定，避免误改"],
     visual: <CollaborateSheet />,
     accent: "coral",
   },
@@ -203,7 +203,7 @@ const FLOW_STEPS = [
     word: "藏",
     title: "把散落的想法收好",
     copy: "移进文件夹、贴上标签、置顶重点。搜索会跨文件夹找到标题与正文里的那句话，删掉的笔记也能从回收站找回来。",
-    points: ["全部笔记 + 自定义文件夹", "标签胶囊与置顶", "回收站恢复与永久删除"],
+    points: ["全部笔记与自定义文件夹", "文件夹、标签与置顶", "误删可以从回收站找回"],
     visual: <ArchiveSheet />,
     accent: "lime",
   },
@@ -211,7 +211,7 @@ const FLOW_STEPS = [
     word: "享",
     title: "让一页纸走出去",
     copy: "生成只读链接，设密码、有效期和自定义后缀；也可以导出 Markdown、Word 或 PDF，把想法交给别人，也留给未来的自己。",
-    points: ["公开 / 密码保护 / 关闭", "6 位密码 + scrypt 哈希", "Markdown · Word · PDF 导出"],
+    points: ["公开、密码保护或关闭", "6 位访问密码，加密保存", "导出 Markdown、Word 或 PDF"],
     visual: <ShareSheet />,
     accent: "coral",
   },
@@ -242,7 +242,6 @@ export function AboutFlow() {
         const tabs = gsap.utils.toArray<HTMLElement>(
           pinWrap.querySelectorAll(".about-flow-tab"),
         );
-
         pinWrap.classList.remove("is-pinned");
         const resetTargets = [...steps, ...tabs, ...(fill ? [fill] : [])];
         gsap.set(resetTargets, { clearProps: "all" });
