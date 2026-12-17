@@ -31,20 +31,20 @@ function BrandMark() {
 
 function VisualPanel() {
   return (
-    <VStack padding={4} height="100%">
+    <VStack padding={3} height="100%">
       <VStack
         className="login-visual-panel"
         height="100%"
-        minHeight={560}
+        minHeight={480}
         hAlign="center"
         vAlign="center"
-        gap={8}
-        padding={8}
+        gap={6}
+        padding={6}
       >
-        <VStack width="100%" maxWidth={420}>
+        <VStack width="100%" maxWidth={320}>
           <BrandIllustration />
         </VStack>
-        <VStack gap={2} hAlign="center" maxWidth={360}>
+        <VStack gap={2} hAlign="center" maxWidth={320}>
           <Text
             type="large"
             weight="semibold"
@@ -66,8 +66,8 @@ export function LoginView() {
   const isNarrow = useMediaQuery("(max-width: 767px)");
 
   return (
-    <Center axis="both" padding={isNarrow ? 4 : 6} minHeight="100dvh">
-      <VStack gap={4} width="100%" maxWidth={1180} hAlign="stretch">
+    <Center axis="both" padding={isNarrow ? 4 : 5} minHeight="100dvh">
+      <VStack gap={3} width="100%" maxWidth={960} hAlign="stretch">
         <HStack hAlign="end">
           <ThemeToggle />
         </HStack>
@@ -75,9 +75,9 @@ export function LoginView() {
         <Card padding={0} elevation="low">
           <Grid columns={isNarrow ? 1 : 2} gap={0}>
             <VStack
-              padding={isNarrow ? 6 : 10}
-              minHeight={isNarrow ? undefined : 700}
-              gap={8}
+              padding={isNarrow ? 5 : 8}
+              minHeight={isNarrow ? undefined : 600}
+              gap={6}
               hAlign="stretch"
             >
               <BrandMark />
