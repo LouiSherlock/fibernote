@@ -3,6 +3,7 @@ import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { isShareExpired } from "@/lib/share-expiry";
+import { rateLimitUnavailableResponse } from "@/lib/rate-limit";
 import {
   createUnlockToken,
   isValidShareToken,
@@ -27,8 +28,17 @@ export async function POST(request: Request, { params }: RouteParams) {
   }
 
   const clientKey = `${token}:${resolveClientIp(request)}`;
-  if (unlockClientLimiter.hit(clientKey) || unlockTokenLimiter.hit(token)) {
-    return Response.json({ error: "too_many_attempts" }, { status: 429 });
+  try {
+    if (
+      (await unlockClientLimiter.hit(clientKey)) ||
+      (await unlockTokenLimiter.hit(token))
+    ) {
+      return Response.json({ error: "too_many_attempts" }, { status: 429 });
+    }
+  } catch (error) {
+    const unavailable = rateLimitUnavailableResponse(error);
+    if (unavailable) return unavailable;
+    throw error;
   }
 
   const body: unknown = await request.json().catch(() => null);
@@ -65,8 +75,14 @@ export async function POST(request: Request, { params }: RouteParams) {
     return Response.json({ error: "invalid_password" }, { status: 401 });
   }
 
-  unlockClientLimiter.reset(clientKey);
-  unlockTokenLimiter.reset(token);
+  try {
+    await unlockClientLimiter.reset(clientKey);
+    await unlockTokenLimiter.reset(token);
+  } catch (error) {
+    const unavailable = rateLimitUnavailableResponse(error);
+    if (unavailable) return unavailable;
+    throw error;
+  }
   return Response.json(
     createUnlockToken({ noteId: note.id, shareToken: token }),
     { headers: { "Cache-Control": "no-store" } },

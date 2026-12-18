@@ -8,6 +8,7 @@ import {
   createReadOnlyNoteTools,
 } from "@/lib/ai/note-tools";
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
+import { rateLimitUnavailableResponse } from "@/lib/rate-limit";
 import { readModel, isVisionModel } from "@/lib/ai/settings";
 import { requireOwnedNote } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
@@ -19,7 +20,14 @@ export async function POST(request: Request) {
   const user = await requireUser(request);
   if (!user) return unauthorized();
 
-  const limit = checkAiRateLimit(user.id);
+  let limit: Awaited<ReturnType<typeof checkAiRateLimit>>;
+  try {
+    limit = await checkAiRateLimit(user.id);
+  } catch (error) {
+    const unavailable = rateLimitUnavailableResponse(error);
+    if (unavailable) return unavailable;
+    throw error;
+  }
   if (limit.limited) {
     return Response.json(
       {

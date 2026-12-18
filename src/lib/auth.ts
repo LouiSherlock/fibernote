@@ -5,6 +5,7 @@ import { bearer } from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import * as authSchema from "@/db/auth-schema";
 import { db } from "@/lib/db";
+import { RateLimitStoreUnavailableError } from "@/lib/rate-limit";
 import { checkRegisterIp } from "@/lib/register-ip-limit";
 
 const baseURL =
@@ -39,7 +40,16 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/sign-up/email") return;
 
-      const decision = checkRegisterIp(ctx.headers ?? new Headers());
+      let decision: Awaited<ReturnType<typeof checkRegisterIp>>;
+      try {
+        decision = await checkRegisterIp(ctx.headers ?? new Headers());
+      } catch (error) {
+        if (!(error instanceof RateLimitStoreUnavailableError)) throw error;
+        throw new APIError("SERVICE_UNAVAILABLE", {
+          code: "RATE_LIMIT_UNAVAILABLE",
+          message: "Registration is temporarily unavailable.",
+        });
+      }
       if (decision.allowed) return;
 
       if (decision.reason === "not_allowed") {

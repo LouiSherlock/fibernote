@@ -13,6 +13,7 @@ export type RegisterIpDecision =
 type HeaderSource = { get: (name: string) => string | null };
 
 export const registerIpLimiter = createRateLimiter({
+  namespace: "register-ip",
   windowMs: REGISTER_IP_WINDOW_MS,
   maxAttempts: REGISTER_IP_MAX_ATTEMPTS,
 });
@@ -33,13 +34,13 @@ export function getRegisterIpAllowlist(): string[] {
   return parseRegisterIpAllowlist(process.env.REGISTER_IP_ALLOWLIST);
 }
 
-export function checkRegisterIp(
+export async function checkRegisterIp(
   headers: HeaderSource,
   options: {
     allowlist?: string[];
     limiter?: Pick<typeof registerIpLimiter, "hit">;
   } = {},
-): RegisterIpDecision {
+): Promise<RegisterIpDecision> {
   const ip = resolveClientIpFromHeaders(headers);
   const allowlist = options.allowlist ?? getRegisterIpAllowlist();
 
@@ -48,7 +49,7 @@ export function checkRegisterIp(
   }
 
   const limiter = options.limiter ?? registerIpLimiter;
-  if (limiter.hit(ip)) {
+  if (await limiter.hit(ip)) {
     return { allowed: false, reason: "rate_limited" };
   }
 

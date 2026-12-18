@@ -1,30 +1,26 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import {
-  checkAiRateLimit,
-  resetAiRateLimit,
-} from "@/lib/ai/rate-limit";
+import { describe, expect, it } from "vitest";
+import { createMemoryRateLimitStore } from "@/lib/rate-limit";
+import { createAiRateLimiter } from "@/lib/ai/rate-limit";
 
 describe("checkAiRateLimit", () => {
-  beforeEach(() => {
-    resetAiRateLimit();
-  });
-
-  it("allows the configured number of requests per window", () => {
+  it("allows the configured number of requests per window", async () => {
+    const limiter = createAiRateLimiter(createMemoryRateLimitStore());
     for (let index = 0; index < 40; index += 1) {
-      expect(checkAiRateLimit("user-1").limited).toBe(false);
+      expect((await limiter.check("user-1")).limited).toBe(false);
     }
 
-    const blocked = checkAiRateLimit("user-1");
+    const blocked = await limiter.check("user-1");
     expect(blocked.limited).toBe(true);
     expect(blocked.retryAfter).toBeGreaterThan(0);
   });
 
-  it("tracks users independently", () => {
+  it("tracks users independently", async () => {
+    const limiter = createAiRateLimiter(createMemoryRateLimitStore());
     for (let index = 0; index < 40; index += 1) {
-      checkAiRateLimit("user-1");
+      await limiter.check("user-1");
     }
 
-    expect(checkAiRateLimit("user-1").limited).toBe(true);
-    expect(checkAiRateLimit("user-2").limited).toBe(false);
+    expect((await limiter.check("user-1")).limited).toBe(true);
+    expect((await limiter.check("user-2")).limited).toBe(false);
   });
 });

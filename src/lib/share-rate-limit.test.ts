@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRateLimiter, resolveClientIp } from "@/lib/share-rate-limit";
+import { createMemoryRateLimitStore } from "@/lib/rate-limit";
 
 describe("share rate limit", () => {
   it("prefers platform-injected client IP headers", () => {
@@ -21,18 +22,25 @@ describe("share rate limit", () => {
     expect(resolveClientIp(request)).toBe("198.51.100.2");
   });
 
-  it("enforces maxAttempts within window and resets properly", () => {
-    const limiter = createRateLimiter({ windowMs: 1000, maxAttempts: 2 });
-    expect(limiter.hit("key", 100)).toBe(false);
-    expect(limiter.hit("key", 200)).toBe(false);
-    expect(limiter.hit("key", 300)).toBe(true);
+  it("enforces maxAttempts within a window and resets properly", async () => {
+    let now = 100;
+    const limiter = createRateLimiter({
+      namespace: "test",
+      windowMs: 1000,
+      maxAttempts: 2,
+      store: createMemoryRateLimitStore(() => now),
+    });
+    expect(await limiter.hit("key")).toBe(false);
+    expect(await limiter.hit("key")).toBe(false);
+    expect(await limiter.hit("key")).toBe(true);
 
-    limiter.reset("key");
-    expect(limiter.hit("key", 400)).toBe(false);
+    await limiter.reset("key");
+    expect(await limiter.hit("key")).toBe(false);
 
-    expect(limiter.hit("key2", 100)).toBe(false);
-    expect(limiter.hit("key2", 200)).toBe(false);
-    expect(limiter.hit("key2", 300)).toBe(true);
-    expect(limiter.hit("key2", 1101)).toBe(false);
+    expect(await limiter.hit("key2")).toBe(false);
+    expect(await limiter.hit("key2")).toBe(false);
+    expect(await limiter.hit("key2")).toBe(true);
+    now = 1101;
+    expect(await limiter.hit("key2")).toBe(false);
   });
 });

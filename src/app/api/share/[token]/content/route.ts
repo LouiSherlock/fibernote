@@ -4,6 +4,7 @@ import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { isShareExpired } from "@/lib/share-expiry";
 import { isValidShareToken, verifyUnlockToken } from "@/lib/share-link";
+import { rateLimitUnavailableResponse } from "@/lib/rate-limit";
 import { resolveClientIp, shareReadLimiter } from "@/lib/share-rate-limit";
 
 type RouteParams = { params: Promise<{ token: string }> };
@@ -20,8 +21,14 @@ export async function GET(request: Request, { params }: RouteParams) {
     return Response.json({ error: "share_not_found" }, { status: 404 });
   }
 
-  if (shareReadLimiter.hit(resolveClientIp(request))) {
-    return Response.json({ error: "too_many_requests" }, { status: 429 });
+  try {
+    if (await shareReadLimiter.hit(resolveClientIp(request))) {
+      return Response.json({ error: "too_many_requests" }, { status: 429 });
+    }
+  } catch (error) {
+    const unavailable = rateLimitUnavailableResponse(error);
+    if (unavailable) return unavailable;
+    throw error;
   }
 
   const [note] = await db
