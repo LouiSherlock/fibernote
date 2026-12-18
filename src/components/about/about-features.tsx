@@ -21,7 +21,6 @@ import {
   Pin,
   Search,
   Share2,
-  Sigma,
   Sparkles,
   Workflow,
 } from "lucide-react";
@@ -331,10 +330,6 @@ function WritingTabsDemo() {
               <div className="ft-formula-render">
                 <BlockMath math={"A = P\\left(1 + \\frac{r}{n}\\right)^{nt}"} />
               </div>
-              <div className="ft-formula-caption">
-                <Sigma size={15} aria-hidden="true" />
-                独立成行的公式和正文里的行内公式，都能在预览里即时呈现。
-              </div>
             </motion.div>
           ) : null}
 
@@ -426,10 +421,6 @@ function WritingTabsDemo() {
                   续写 · 整理
                 </text>
               </svg>
-              <div className="ft-formula-caption">
-                <Workflow size={15} aria-hidden="true" />
-                写几行文字描述步骤，预览里就能自动生成流程图、时序图或甘特图。
-              </div>
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -458,9 +449,6 @@ export function AboutFeatures() {
               </span>
             </span>
           </h2>
-          <p className="about-section-side" data-reveal>
-            从 Markdown 写作台到只读分享链接，常用动作都放在顺手的位置。桌面三栏、移动单栏，侧边栏、笔记列表与 AI 面板的宽度都可以拖拽调整。
-          </p>
         </div>
 
         <div className="ft-bento">
@@ -472,7 +460,6 @@ export function AboutFeatures() {
                 </span>
                 <h3>Markdown 写作台</h3>
               </div>
-              <p>编辑、预览、公式、图表，还有格式工具栏和快捷保存。</p>
             </header>
             <WritingTabsDemo />
             <ul className="ft-chips" aria-label="写作台特性">
@@ -490,7 +477,6 @@ export function AboutFeatures() {
                 </span>
                 <h3>整理与检索</h3>
               </div>
-              <p>文件夹分组、标签筛选、置顶重点；搜索会跨文件夹找到标题与正文里的那句话。</p>
             </header>
             <div className="ft-organize" aria-label="整理与搜索界面示意">
               <div className="ft-search">
@@ -560,7 +546,6 @@ export function AboutFeatures() {
                 </span>
                 <h3>只读分享</h3>
               </div>
-              <p>公开、密码保护，或干脆关闭分享。有效期、自定义后缀和访问密码，都在同一个弹窗里设置。</p>
             </header>
             <div className="ft-share" aria-label="分享设置界面示意">
               <div className="ft-share-top">
@@ -633,7 +618,6 @@ export function AboutFeatures() {
                 </span>
                 <h3>导入与导出</h3>
               </div>
-              <p>把旧笔记搬进来，也可以把云笺里的内容带去任何地方。</p>
             </header>
             <div className="ft-export" aria-label="导入导出格式示意">
               <div className="ft-export-col">
@@ -648,7 +632,6 @@ export function AboutFeatures() {
                     </span>
                   ))}
                 </div>
-                <p>批量导入，单个文件不超过 10 MB；Word 文档会自动转成 Markdown。</p>
               </div>
               <div className="ft-export-flow" aria-hidden="true">
                 <span className="ft-export-line" />
@@ -667,7 +650,6 @@ export function AboutFeatures() {
                     </span>
                   ))}
                 </div>
-                <p>导出 Word 时会保留公式；PDF 采用黑白排版，适合打印归档。</p>
               </div>
             </div>
             <div className="ft-export-strip">
@@ -726,9 +708,6 @@ export function AboutThemes() {
               </span>
             </span>
           </h2>
-          <p className="about-section-side" data-reveal>
-            颜色之外，圆角、字体、动效和按钮形状也会一起变化。除了哥特只提供深色模式，其余七套都支持浅色、深色与跟随系统。点一下，看看同一页笔记能有多少种气质。
-          </p>
         </div>
 
         <div className="tp-layout" data-reveal>
@@ -800,7 +779,7 @@ export function AboutThemes() {
               <div className="tp-preview-card">
                 <span className="tp-preview-tag">灵感笔记</span>
                 <h3>把想法织成网络</h3>
-                <p>记录灵感，让想法有迹可循。颜色、圆角与字体一起换一种心情，内容始终是主角。</p>
+                <p>记录灵感，让想法有迹可循。</p>
                 <div className="tp-preview-actions">
                   <span className="tp-preview-btn">开始书写</span>
                   <span className="tp-preview-link">AI 助手</span>
@@ -821,10 +800,6 @@ export function AboutThemes() {
                 </div>
               </div>
             </motion.div>
-            <p className="tp-stage-foot">
-              <Sparkles size={14} aria-hidden="true" />
-              换主题时，颜色、圆角、字体和动效会一起变化；当前默认主题为「中性」。
-            </p>
           </div>
         </div>
       </div>

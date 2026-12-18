@@ -20,7 +20,6 @@ import {
   RotateCcw,
   Search,
   Send,
-  ShieldCheck,
   Sparkles,
   ToggleLeft,
 } from "lucide-react";
@@ -79,7 +78,7 @@ const SCENARIOS: AiScenario[] = [
       },
     ],
     answer:
-      "已把「把复利变成日常系统」追加到当前笔记末尾。改动只在草稿里，还没有保存——确认无误后按 Ctrl / Cmd + S。",
+      "已把「把复利变成日常系统」追加到当前笔记末尾。改动只在草稿里，按 Ctrl / Cmd + S 保存。",
     resultLabel: "草稿已追加，等待你保存",
     editor: {
       beforeLabel: "当前笔记",
@@ -129,7 +128,7 @@ const SCENARIOS: AiScenario[] = [
       },
     ],
     answer:
-      "整理好了：已新建并保存《本周行动清单》到「工作」文件夹，按负责人和截止时间列出了 6 项待办，原始会议记录没有被改动。",
+      "已新建并保存《本周行动清单》到「工作」，按负责人和截止时间列出 6 项待办。",
     resultLabel: "已新建 1 篇笔记并保存",
     editor: {
       beforeLabel: "笔记列表",
@@ -232,7 +231,7 @@ const SCENARIOS: AiScenario[] = [
       },
     ],
     answer:
-      "白板照片已整理成 4 个主题、13 个要点，并保存为《产品白板复盘》。能读图的模型都可以这样帮你整理图片。",
+      "白板照片已整理为 4 个主题、13 个要点，并保存为《产品白板复盘》。",
     resultLabel: "已新建《产品白板复盘》",
     editor: {
       beforeLabel: "空白页",
@@ -276,12 +275,12 @@ const SCENARIO_ICONS = {
 const TOOL_GROUPS = [
   {
     label: "读",
-    caption: "把相关的内容找出来",
+    caption: "检索与阅读",
     tools: ["读取当前笔记", "翻阅多篇笔记", "搜索笔记", "浏览笔记列表"],
   },
   {
     label: "写",
-    caption: "把内容写进笔记里",
+    caption: "新建与改写",
     tools: ["新建笔记", "追加到当前笔记", "改写当前笔记"],
   },
   {
@@ -292,21 +291,9 @@ const TOOL_GROUPS = [
 ] as const;
 
 const AI_PILLARS = [
-  {
-    icon: Paperclip,
-    title: "你决定它看到什么",
-    body: "当前笔记不会自动发给 AI。手动附上之后，它才能看到最新草稿，还可以再选最多 8 篇其它笔记作参考。",
-  },
-  {
-    icon: ToggleLeft,
-    title: "询问 / 编辑，边界清楚",
-    body: "询问模式只回答、不动笔记；编辑模式才会按你的权限动手修改。只读笔记不能被改写，AI 生成和动手期间也会暂时锁定编辑器。",
-  },
-  {
-    icon: History,
-    title: "对话和附件都会留下",
-    body: "每次对话都独立保存，随时可以切回历史。可以附上文档或图片，让 AI 一起看。",
-  },
+  { icon: Paperclip, title: "你决定它看到什么" },
+  { icon: ToggleLeft, title: "询问 / 编辑，边界清楚" },
+  { icon: History, title: "对话和附件都会留下" },
 ] as const;
 
 interface PlaybackState {
@@ -496,9 +483,6 @@ export function AboutAiSection() {
             </span>
           </h2>
           <div className="about-ai-head-side" data-reveal>
-            <p>
-              云笺的 AI 助手住在独立的对话面板里。你决定它看到哪几篇笔记，再选择「询问」或「编辑」。在编辑模式下，它会真的动手——读草稿、建笔记、打标签、移文件夹——做完之后，再接着把话说完。
-            </p>
             <ul className="about-ai-facts" aria-label="AI 助手关键能力">
               <li>22 项笔记操作</li>
               <li>询问 / 编辑双模式</li>
@@ -579,10 +563,6 @@ export function AboutAiSection() {
                   );
                 })}
               </div>
-              <p className="about-ai-rail-note">
-                <ShieldCheck size={15} aria-hidden="true" />
-                只读笔记不会被改写；追加或改写只动草稿，保存仍由你决定。
-              </p>
             </div>
 
             <div
@@ -789,9 +769,9 @@ export function AboutAiSection() {
                 </span>
                 <span>
                   {beforeResult
-                    ? "处理完成后，这里会同步显示结果"
+                    ? "处理完成后在此显示结果"
                     : scenario.id === "continue"
-                      ? "改动只在草稿中，等待你手动保存"
+                      ? "改动只在草稿中，等待你保存"
                       : "处理结果已写入工作区"}
                 </span>
               </div>
@@ -806,7 +786,6 @@ export function AboutAiSection() {
               <br />
               动手改笔记。
             </h3>
-            <p>不是口头答应「已帮你写好」，而是每一步都真实留在你的笔记里。</p>
           </div>
           <div className="about-ai-toolbelt-groups">
             {TOOL_GROUPS.map((group) => (
@@ -824,20 +803,16 @@ export function AboutAiSection() {
                 </div>
               </div>
             ))}
-            <p className="about-ai-toolbelt-foot">
-              以上是 22 项笔记操作中的一部分。每一步都在你的权限内执行，做完之后会把结果带回来；AI 生成和动手期间，编辑器会暂时锁定。
-            </p>
           </div>
         </div>
 
         <div className="about-ai-pillars">
-          {AI_PILLARS.map(({ icon: Icon, title, body }) => (
+          {AI_PILLARS.map(({ icon: Icon, title }) => (
             <article key={title} className="about-ai-pillar" data-reveal>
               <span className="about-ai-pillar-icon" aria-hidden="true">
                 <Icon size={19} />
               </span>
               <h3>{title}</h3>
-              <p>{body}</p>
             </article>
           ))}
         </div>

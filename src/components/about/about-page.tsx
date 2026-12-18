@@ -55,21 +55,9 @@ const TICKER_ITEMS = [
 ] as const;
 
 const MANIFESTO_ITEMS = [
-  {
-    glyph: "写",
-    title: "写下来，不打断思路",
-    body: "Markdown 写作、格式工具栏、公式与图表预览。想到哪写到哪，格式随后跟上。",
-  },
-  {
-    glyph: "懂",
-    title: "让它读懂你在写什么",
-    body: "只有你附上笔记或草稿，AI 才会读取；询问模式只回答，编辑模式才会动手修改。",
-  },
-  {
-    glyph: "做",
-    title: "把「帮你做」变成真的做完",
-    body: "22 项笔记操作真实生效：新建、续写、移动、打标签、找回笔记，做完之后再接着把话说完。",
-  },
+  { glyph: "写", title: "写下来，不打断思路" },
+  { glyph: "懂", title: "让它读懂你在写什么" },
+  { glyph: "做", title: "把「帮你做」变成真的做完" },
 ] as const;
 
 function BrandMark({ light = false }: { light?: boolean }) {
@@ -262,9 +250,7 @@ function HeroNoteSheet() {
               transition={{ duration: 0.22, ease: "easeOut" }}
             >
               <h3>一、为什么写下来</h3>
-              <p>
-                想法在脑子里只是念头，写下来才会变成可以整理、连接和分享的东西。
-              </p>
+              <p>想法写下来，才能被整理、连接和分享。</p>
               <ul>
                 <li>
                   <Check size={13} aria-hidden="true" />
@@ -281,7 +267,7 @@ function HeroNoteSheet() {
                   AI 草稿 · 待保存
                 </span>
                 <p>
-                  把每次读到的好句子，放回它所属的主题里；每周回顾一次，让旧想法慢慢长成网络。
+                  把读到的好句子放回主题里，定期回顾，让旧想法连成网络。
                 </p>
               </div>
             </motion.div>
@@ -304,7 +290,7 @@ function HeroNoteSheet() {
               <div className="about-hero-formula-render">
                 <BlockMath math={"A = P\\left(1 + \\frac{r}{n}\\right)^{nt}"} />
               </div>
-              <p>复利公式 · 预览中实时呈现</p>
+              <p>复利公式 · 实时预览</p>
             </motion.div>
           ) : null}
 
@@ -318,7 +304,7 @@ function HeroNoteSheet() {
               transition={{ duration: 0.22, ease: "easeOut" }}
             >
               <HeroDiagram />
-              <p>流程图 · 灵感如何流向分享</p>
+              <p>流程图 · 从灵感流向分享</p>
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -362,9 +348,6 @@ function AboutManifesto() {
               <span className="about-line-inner">不该就沉底。</span>
             </span>
           </h2>
-          <p data-reveal>
-            云笺把写作、整理、分享和 AI 放进同一个空间，让每一页纸都有下一步。
-          </p>
         </div>
         <ul className="about-manifesto-list">
           {MANIFESTO_ITEMS.map((item) => (
@@ -374,7 +357,6 @@ function AboutManifesto() {
               </span>
               <div>
                 <h3>{item.title}</h3>
-                <p>{item.body}</p>
               </div>
               <Asterisk className="about-manifesto-mark" size={22} strokeWidth={2.2} aria-hidden="true" />
             </li>
@@ -401,9 +383,6 @@ function AboutCta({ reducedMotion }: { reducedMotion: boolean }) {
               <span className="about-line-inner">写进云笺。</span>
             </span>
           </h2>
-          <p data-reveal>
-            记录灵感，让想法有迹可循。登录后即可进入你的个人工作区，笔记、AI 对话与附件都会安稳地留在你的账号里。
-          </p>
           <div className="about-cta-actions" data-reveal>
             <motion.a
               href="/login"
@@ -421,7 +400,7 @@ function AboutCta({ reducedMotion }: { reducedMotion: boolean }) {
             </a>
           </div>
           <p className="about-cta-note" data-reveal>
-            使用邮箱注册 · 登录后进入你的个人工作区
+            邮箱注册 · 进入个人工作区
           </p>
         </div>
         <aside className="about-cta-card" data-reveal data-reveal-rotate="2">
@@ -461,14 +440,13 @@ function AboutFooter() {
         <div className="about-footer-brand">
           <BrandMark light />
           <p>记录灵感，让想法有迹可循。</p>
-          <span>云端 Markdown 笔记空间，也是会动手的 AI 助手。</span>
         </div>
         <nav className="about-footer-nav" aria-label="页脚导航">
           <div>
             <h3>了解云笺</h3>
             <a href="#features">核心功能</a>
             <a href="#ai">AI 助手</a>
-            <a href="#flow">一张纸的旅程</a>
+            <a href="#flow">工作流</a>
             <a href="#themes">主题</a>
           </div>
           <div>
@@ -825,10 +803,6 @@ export function AboutPage() {
                   </span>
                 </span>
               </h1>
-
-              <p className="about-hero-copy">
-                云笺是一个会和你一起写的云端 Markdown 笔记空间。随手记录、清晰整理、安全分享，再让 AI 读懂你在写什么，直接帮你把下一步写完。
-              </p>
 
               <div className="about-hero-actions">
                 <motion.a
