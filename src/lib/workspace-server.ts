@@ -23,6 +23,12 @@ import type {
   Workspace,
   WorkspaceStats,
 } from "@/lib/workspace-types";
+import {
+  buildDeleteTagNotesStatement,
+  buildRestoreTrashStatement,
+  buildTrashNoteRestoreUpdates,
+  type TrashNoteRow,
+} from "@/lib/workspace-batch-utils";
 
 export const DEFAULT_FOLDER_NAME = "默认笔记";
 const PREVIEW_LENGTH = 120;
@@ -384,19 +390,10 @@ export async function deleteTag(userId: string, id: string) {
       .limit(1);
     if (!current) throw new WorkspaceError("tag_not_found", 404);
 
-    await tx.delete(tags).where(eq(tags.id, id));
-
-    const owned = await tx
-      .select({ id: notes.id, tagIds: notes.tagIds })
-      .from(notes)
-      .where(eq(notes.userId, userId));
-    for (const note of owned) {
-      if (!note.tagIds.includes(id)) continue;
-      await tx
-        .update(notes)
-        .set({ tagIds: note.tagIds.filter((tagId) => tagId !== id) })
-        .where(eq(notes.id, note.id));
-    }
+    await tx.execute(buildDeleteTagNotesStatement(userId, id));
+    await tx
+      .delete(tags)
+      .where(and(eq(tags.id, id), eq(tags.userId, userId)));
   });
 }
 
@@ -523,41 +520,117 @@ export async function restoreNote(access: NoteAccess) {
     .where(eq(notes.id, note.id));
 }
 
-async function restoreNoteRows(rows: (typeof notes.$inferSelect)[]) {
-  for (const note of rows) {
-    await restoreNote({ note });
-  }
-  return rows.map((note) => ({ noteId: note.id, title: note.title }));
+async function restoreTrashRows(userId: string, noteIds?: string[]) {
+  const uniqueIds = noteIds ? Array.from(new Set(noteIds)) : null;
+  if (uniqueIds?.length === 0) return [];
+
+  return db.transaction(async (tx) => {
+    const conditions = [
+      eq(notes.userId, userId),
+      isNotNull(notes.deletedAt),
+    ];
+    if (uniqueIds) conditions.push(inArray(notes.id, uniqueIds));
+
+    const rows = await tx
+      .select({
+        id: notes.id,
+        title: notes.title,
+        folderId: notes.folderId,
+        tagIds: notes.tagIds,
+      })
+      .from(notes)
+      .where(and(...conditions))
+      .for("update");
+
+    if (uniqueIds && rows.length !== uniqueIds.length) {
+      throw new WorkspaceError("not_in_trash", 400);
+    }
+    if (rows.length === 0) return [];
+
+    const rowsById = new Map(rows.map((row) => [row.id, row]));
+    const orderedRows: TrashNoteRow[] = uniqueIds
+      ? uniqueIds.map((id) => {
+          const row = rowsById.get(id);
+          if (!row) throw new WorkspaceError("not_in_trash", 400);
+          return row;
+        })
+      : rows;
+    const folderIds = [...new Set(orderedRows.map((row) => row.folderId))];
+    const activeFolders = await tx
+      .select({ id: folders.id })
+      .from(folders)
+      .where(
+        and(eq(folders.userId, userId), inArray(folders.id, folderIds)),
+      );
+    const activeFolderIds = new Set(activeFolders.map((folder) => folder.id));
+
+    let defaultFolderId = "";
+    if (orderedRows.some((row) => !activeFolderIds.has(row.folderId))) {
+      const [existingDefault] = await tx
+        .select({ id: folders.id })
+        .from(folders)
+        .where(and(eq(folders.userId, userId), eq(folders.isDefault, true)))
+        .limit(1);
+      if (existingDefault) {
+        defaultFolderId = existingDefault.id;
+      } else {
+        const [createdDefault] = await tx
+          .insert(folders)
+          .values({
+            id: crypto.randomUUID(),
+            userId,
+            name: DEFAULT_FOLDER_NAME,
+            isDefault: true,
+          })
+          .onConflictDoNothing()
+          .returning({ id: folders.id });
+        if (createdDefault) {
+          defaultFolderId = createdDefault.id;
+        } else {
+          const [concurrentDefault] = await tx
+            .select({ id: folders.id })
+            .from(folders)
+            .where(
+              and(eq(folders.userId, userId), eq(folders.isDefault, true)),
+            )
+            .limit(1);
+          if (!concurrentDefault) {
+            throw new Error("Could not initialize the default folder.");
+          }
+          defaultFolderId = concurrentDefault.id;
+        }
+      }
+    }
+
+    const tagIds = [...new Set(orderedRows.flatMap((row) => row.tagIds))];
+    const activeTags =
+      tagIds.length > 0
+        ? await tx
+            .select({ id: tags.id })
+            .from(tags)
+            .where(and(eq(tags.userId, userId), inArray(tags.id, tagIds)))
+        : [];
+    const activeTagIds = new Set(activeTags.map((tag) => tag.id));
+    const updates = buildTrashNoteRestoreUpdates(
+      orderedRows,
+      activeFolderIds,
+      activeTagIds,
+      defaultFolderId,
+    );
+
+    await tx.execute(
+      buildRestoreTrashStatement(userId, updates, new Date()),
+    );
+    return orderedRows.map((row) => ({ noteId: row.id, title: row.title }));
+  });
 }
 
 export async function restoreTrash(userId: string) {
-  const rows = await db
-    .select()
-    .from(notes)
-    .where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt)));
-  return restoreNoteRows(rows);
+  return restoreTrashRows(userId);
 }
 
 export async function restoreTrashNotes(userId: string, noteIds: string[]) {
-  const uniqueIds = Array.from(new Set(noteIds));
-  if (uniqueIds.length === 0) return [];
-  const rows = await db
-    .select()
-    .from(notes)
-    .where(
-      and(
-        eq(notes.userId, userId),
-        isNotNull(notes.deletedAt),
-        inArray(notes.id, uniqueIds),
-      ),
-    );
-  if (rows.length !== uniqueIds.length) {
-    throw new WorkspaceError("not_in_trash", 400);
-  }
-  const byId = new Map(rows.map((note) => [note.id, note]));
-  return restoreNoteRows(
-    uniqueIds.map((id) => byId.get(id)).filter((note) => note !== undefined),
-  );
+  return restoreTrashRows(userId, noteIds);
 }
 
 export async function purgeNote(access: NoteAccess) {
