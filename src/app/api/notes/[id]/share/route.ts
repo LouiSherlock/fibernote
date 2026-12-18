@@ -2,7 +2,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
-import { requireNoteAccess } from "@/lib/note-access";
+import { requireOwnedNote } from "@/lib/note-access";
 import {
   createShareToken,
   hashSharePassword,
@@ -68,7 +68,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   if (!noteIdSchema.safeParse(id).success) {
     return Response.json({ error: "invalid_note_id" }, { status: 400 });
   }
-  const access = await requireNoteAccess(request, id, "manage");
+  const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
   return Response.json(responseFor(request, access.note));
@@ -79,7 +79,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
   if (!noteIdSchema.safeParse(id).success) {
     return Response.json({ error: "invalid_note_id" }, { status: 400 });
   }
-  const access = await requireNoteAccess(request, id, "manage");
+  const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
   const body: unknown = await request.json().catch(() => null);

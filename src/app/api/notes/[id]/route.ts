@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireNoteAccess } from "@/lib/note-access";
+import { requireOwnedNote } from "@/lib/note-access";
 import {
   toNote,
   trashNote,
@@ -24,10 +24,10 @@ export async function GET(request: Request, { params }: RouteParams) {
     return Response.json({ error: "invalid_note_id" }, { status: 400 });
   }
 
-  const access = await requireNoteAccess(request, id, "read");
+  const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
-  return Response.json(toNote(access.note, access.role), {
+  return Response.json(toNote(access.note), {
     headers: { "Cache-Control": "no-store" },
   });
 }
@@ -38,7 +38,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
     return Response.json({ error: "invalid_note_id" }, { status: 400 });
   }
 
-  const access = await requireNoteAccess(request, id, "write");
+  const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
   const parsed = updateSchema.safeParse(await request.json().catch(() => null));
@@ -59,7 +59,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
     return Response.json({ error: "invalid_note_id" }, { status: 400 });
   }
 
-  const access = await requireNoteAccess(request, id, "manage");
+  const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
   try {

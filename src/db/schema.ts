@@ -4,7 +4,6 @@ import {
   integer,
   jsonb,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -100,27 +99,6 @@ export const tags = pgTable(
       table.userId,
       sql`lower(${table.name})`,
     ),
-  ],
-);
-
-export const noteMembers = pgTable(
-  "note_members",
-  {
-    noteId: uuid("note_id")
-      .notNull()
-      .references(() => notes.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    role: text("role", { enum: ["editor", "viewer"] }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  },
-  (table) => [
-    primaryKey({ columns: [table.noteId, table.userId] }),
-    index("note_members_user_idx").on(table.userId, table.noteId),
   ],
 );
 

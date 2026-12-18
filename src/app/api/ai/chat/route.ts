@@ -9,7 +9,7 @@ import {
 } from "@/lib/ai/note-tools";
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
 import { readModel, isVisionModel } from "@/lib/ai/settings";
-import { requireNoteAccess, type NoteRole } from "@/lib/note-access";
+import { requireOwnedNote } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
 import { listFolders } from "@/lib/workspace-server";
 
@@ -37,17 +37,16 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const input = parseAiChatRequest(body);
 
-    // The client sends attached note metadata only. Verify read access for
-    // every attached note and keep a safe title fallback; the browser runtime
-    // still fetches contents through read_note.
-    const attachedAccess: { id: string; title: string; role: NoteRole }[] = [];
+    // The client sends attached note metadata only. Verify ownership of every
+    // attached note and keep a safe title fallback; the browser runtime still
+    // fetches contents through read_note.
+    const attachedAccess: { id: string; title: string }[] = [];
     for (const attachedNote of input.attachedNotes ?? []) {
-      const access = await requireNoteAccess(request, attachedNote.id, "read");
+      const access = await requireOwnedNote(request, attachedNote.id);
       if (!access.ok) return access.response;
       attachedAccess.push({
         id: attachedNote.id,
         title: attachedNote.title || access.note.title,
-        role: access.role,
       });
     }
     const hasAttachedNotes = attachedAccess.length > 0;
@@ -75,9 +74,7 @@ export async function POST(request: Request) {
     // replace stay gated on an editable attached note. Ask mode can only read
     // attached notes and has no tools when nothing is attached.
     const isEditMode = input.mode !== "ask";
-    const canEditAttachedNote = attachedAccess.some(
-      (entry) => entry.role !== "viewer",
-    );
+    const canEditAttachedNote = hasAttachedNotes;
     const tools = isEditMode
       ? createNoteTools({
           canEditCurrentNote: hasAttachedNotes && canEditAttachedNote,

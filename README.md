@@ -244,9 +244,9 @@ npm run build
 ## 服务端约定
 
 - Handler 保持轻薄：zod 校验输入 → 鉴权 → 调用领域函数 → 用 `workspaceErrorResponse` 统一错误。
-- 鉴权使用 `requireUser(request)`；笔记接口使用 `requireNoteAccess(request, id, "read" | "write" | "manage")`，不要手写权限判断。
+- 鉴权使用 `requireUser(request)`；单篇笔记接口使用 `requireOwnedNote(request, id)` 校验登录状态与笔记所有权，不要手写权限判断。
 - 笔记列表只查询列表需要的字段（含 `tagIds`、`isPinned`），正文仅在详情接口返回；避免逐行额外查询。
-- 权限模型：owner 可改标题/正文/文件夹/标签、置顶、分享、删除；editor 只能改标题与正文；viewer 只读；分享设置与置顶仅 owner 可操作。批量删除/移动只处理当前用户自己的笔记。
+- 权限模型：笔记仅对所有者开放；所有者可改标题/正文/文件夹/标签、置顶、分享与删除。只读分享链接可供他人访问。
 - 导入由 `/api/notes/import` 统一在服务端转换（`.md` / `.markdown` / `.txt` / `.docx`，单文件 ≤ 10MB）；Word 解析使用 mammoth + turndown，图片丢弃。导出 Word 由 `/api/notes/export/docx` 生成，数学公式经 MathJax SVG → sharp PNG 嵌入。
 - 原生依赖 `sharp` 及 Markdown → DOCX 转换器不要静态导入进 Route Handler：Turbopack 会将其视为异步模块并可能导致导出函数为 `undefined`，应在 handler 内动态 `import()`。
 - 修改表结构：编辑 `src/db/schema.ts` → `npm run db:generate` → 人工检查迁移 → `npm run db:migrate`；不要编辑历史迁移。

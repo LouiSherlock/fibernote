@@ -79,7 +79,7 @@ import {
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { useUi } from "@/lib/ui-store";
 import { patchNote } from "@/lib/workspace-query";
-import type { Note, NoteRole, Tag } from "@/lib/workspace-types";
+import type { Note, Tag } from "@/lib/workspace-types";
 import {
   noteMarkdownComponents,
   noteMarkdownPlugins,
@@ -226,7 +226,6 @@ function errorMessage(error: unknown) {
 
 interface NoteEditorProps {
   id: string;
-  accountId: string;
   isNew: boolean;
   aiNoteRef?: MutableRefObject<AiNoteContext | null>;
   editorActionsRef?: MutableRefObject<NoteEditorActions | null>;
@@ -244,7 +243,6 @@ interface NoteEditorProps {
 
 export function NoteEditor({
   id,
-  accountId,
   isNew,
   aiNoteRef,
   editorActionsRef,
@@ -293,10 +291,6 @@ export function NoteEditor({
   }
 
   const value = draft ?? (note ? draftFrom(note) : EMPTY_DRAFT);
-  const accessRole: NoteRole =
-    note?.accessRole ?? (note?.ownerId && note.ownerId !== accountId ? "viewer" : "owner");
-  const isOwner = accessRole === "owner";
-  const canEdit = accessRole !== "viewer";
   const isDirty = draft !== null && saved !== null && !sameDraft(draft, saved);
   const previewContent = useMemo(
     () => normalizeMathDelimiters(value.content),
@@ -394,26 +388,25 @@ export function NoteEditor({
   }
 
   function appendContent(content: string) {
-    if (!canEdit || !content.trim()) return false;
+    if (!content.trim()) return false;
     applyEditorContent(appendNoteContent(value.content, content), "append");
     return true;
   }
 
   function replaceContent(content: string) {
-    if (!canEdit || !content.trim()) return false;
+    if (!content.trim()) return false;
     applyEditorContent(content, "replace");
     return true;
   }
 
   function applyTagIds(tagIds: string[]) {
-    if (!canEdit) return;
     updateDraft({ tagIds });
     setSaved((previous) => (previous ? { ...previous, tagIds } : previous));
   }
 
   const save = useCallback(async () => {
     if (saveMutation.isPending) return;
-    if (!draft || !saved || !canEdit || sameDraft(draft, saved)) {
+    if (!draft || !saved || sameDraft(draft, saved)) {
       return;
     }
     const snapshot = draft;
@@ -442,7 +435,7 @@ export function NoteEditor({
       setError(errorMessage(error));
       toast({ body: "保存失败，请重试。", type: "error" });
     }
-  }, [draft, saved, canEdit, saveMutation, id, setError, toast]);
+  }, [draft, saved, saveMutation, id, setError, toast]);
 
   useEffect(() => {
     if (!editorActionsRef) return;
@@ -479,7 +472,6 @@ export function NoteEditor({
   }
 
   async function toggleTag(tag: Tag) {
-    if (!canEdit) return;
     const currentTagIds = draftRef.current?.tagIds ?? value.tagIds;
     const isAdding = !currentTagIds.includes(tag.id);
     const nextTagIds = isAdding
@@ -512,7 +504,7 @@ export function NoteEditor({
   }
 
   async function togglePin() {
-    if (!note || !isOwner) return;
+    if (!note) return;
     const nextPinned = !note.isPinned;
     try {
       const savedNote = await saveMutation.mutateAsync({
@@ -636,7 +628,7 @@ export function NoteEditor({
       variant="primary"
       size="sm"
       isLoading={saveMutation.isPending}
-      isDisabled={!isDirty || !canEdit || isLocked}
+      isDisabled={!isDirty || isLocked}
       onClick={() => void save()}
     />
   );
@@ -680,67 +672,59 @@ export function NoteEditor({
             },
           ],
         },
-        ...(isOwner
-          ? [
-              {
-                label: note.isPinned ? "取消置顶" : "置顶",
-                icon: note.isPinned ? PinOff : Pin,
-                onClick: () => void togglePin(),
-              },
-              {
-                label: "标记标签",
-                icon: Tags,
-                items:
-                  tags.length > 0
-                    ? [
-                        ...tags.map((tag) => ({
-                          id: tag.id,
-                          label: tag.name,
-                          icon: value.tagIds.includes(tag.id) ? (
-                            <Icon icon="check" color="accent" size="sm" />
-                          ) : (
-                            <Icon icon={TagIcon} color="secondary" size="sm" />
-                          ),
-                          onClick: () => void toggleTag(tag),
-                        })),
-                        { type: "divider" as const },
-                        {
-                          label: "新建标签",
-                          icon: Plus,
-                          onClick: onCreateTag,
-                        },
-                      ]
-                    : [
-                        {
-                          label: "还没有标签",
-                          icon: TagIcon,
-                          isDisabled: true,
-                        },
-                        {
-                          label: "新建标签",
-                          icon: Plus,
-                          onClick: onCreateTag,
-                        },
-                      ],
-              },
-            ]
-          : []),
+        {
+          label: note.isPinned ? "取消置顶" : "置顶",
+          icon: note.isPinned ? PinOff : Pin,
+          onClick: () => void togglePin(),
+        },
+        {
+          label: "标记标签",
+          icon: Tags,
+          items:
+            tags.length > 0
+              ? [
+                  ...tags.map((tag) => ({
+                    id: tag.id,
+                    label: tag.name,
+                    icon: value.tagIds.includes(tag.id) ? (
+                      <Icon icon="check" color="accent" size="sm" />
+                    ) : (
+                      <Icon icon={TagIcon} color="secondary" size="sm" />
+                    ),
+                    onClick: () => void toggleTag(tag),
+                  })),
+                  { type: "divider" as const },
+                  {
+                    label: "新建标签",
+                    icon: Plus,
+                    onClick: onCreateTag,
+                  },
+                ]
+              : [
+                  {
+                    label: "还没有标签",
+                    icon: TagIcon,
+                    isDisabled: true,
+                  },
+                  {
+                    label: "新建标签",
+                    icon: Plus,
+                    onClick: onCreateTag,
+                  },
+                ],
+        },
         {
           label: "分享",
           icon: Share2,
           onClick: () => setIsShareOpen(true),
         },
-        ...(isOwner
-          ? [
-              { type: "divider" as const },
-              {
-                label: "删除笔记",
-                icon: Trash2,
-                variant: "destructive" as const,
-                onClick: () => setIsDeleteOpen(true),
-              },
-            ]
-          : []),
+        { type: "divider" as const },
+        {
+          label: "删除笔记",
+          icon: Trash2,
+          variant: "destructive" as const,
+          onClick: () => setIsDeleteOpen(true),
+        },
       ]}
     />
   );
@@ -774,7 +758,7 @@ export function NoteEditor({
                   onClick={onShowList}
                 />
               )}
-              <TextInput
+        <TextInput
                 label="笔记标题"
                 isLabelHidden
                 value={value.title}
@@ -783,13 +767,8 @@ export function NoteEditor({
                 size="lg"
                 containerClassName="min-w-0 flex-1"
                 controlClassName="note-title-input-control"
-                isDisabled={!canEdit || isLocked}
-              />
-              {!isOwner && (
-                <Text type="supporting" size="sm" className="shrink-0">
-                  {accessRole === "editor" ? "共享 · 可编辑" : "共享 · 只读"}
-                </Text>
-              )}
+          isDisabled={isLocked}
+        />
             </HStack>
 
             <HStack gap={2} vAlign="center" className="shrink-0">
@@ -840,7 +819,7 @@ export function NoteEditor({
       </LayoutHeader>
 
       <VStack className="min-h-0 flex-1" height="100%" gap={0}>
-        {isPreview || !canEdit ? null : (
+        {isPreview ? null : (
           <VStack paddingInline={isNarrow ? 4 : 6}>
             <VStack className="mx-auto" width="100%" maxWidth={1024}>
               <Toolbar
@@ -894,7 +873,7 @@ export function NoteEditor({
             height="100%"
             value={value.content}
             extensions={markdownExtensions}
-            editable={canEdit && !isLocked}
+            editable={!isLocked}
             basicSetup={editorSetup}
             placeholder="写点什么..."
             onCreateEditor={(view) => {
@@ -974,7 +953,6 @@ export function NoteEditor({
         noteId={id}
         isOpen={isShareOpen}
         onOpenChange={setIsShareOpen}
-        canManage={isOwner}
       />
     </VStack>
   );

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requireNoteAccess } from "@/lib/note-access";
+import { requireOwnedNote } from "@/lib/note-access";
 import { purgeNote, workspaceErrorResponse } from "@/lib/workspace-server";
 
 const noteIdSchema = z.string().uuid();
@@ -12,7 +12,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     return Response.json({ error: "invalid_note_id" }, { status: 400 });
   }
 
-  const access = await requireNoteAccess(request, id, "manage");
+  const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
   try {

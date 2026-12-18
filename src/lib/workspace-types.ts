@@ -1,5 +1,3 @@
-export type NoteRole = "owner" | "editor" | "viewer";
-
 /** Virtual sidebar view that lists notes from every folder. */
 export const ALL_NOTES_FOLDER_ID = "all";
 
@@ -17,7 +15,6 @@ export interface Tag {
 // List responses keep only fields used to render and operate on list rows.
 export interface NoteListItem {
   id: string;
-  accessRole: NoteRole;
   folderId: string;
   title: string;
   preview?: string;
@@ -28,7 +25,6 @@ export interface NoteListItem {
 
 // Full summary used by note details and locally patched query caches.
 export interface NoteSummary extends NoteListItem {
-  ownerId: string;
   preview: string;
   tagIds: string[];
   deletedAt: string | null;

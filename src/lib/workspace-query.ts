@@ -19,8 +19,6 @@ export const noteListKey = (filters: {
 export function summaryOf(note: Note): NoteSummary {
   return {
     id: note.id,
-    ownerId: note.ownerId,
-    accessRole: note.accessRole,
     folderId: note.folderId,
     title: note.title,
     preview: note.preview,
@@ -77,7 +75,7 @@ export function patchNote(note: Note) {
     }
 
     const visible = filters.trash
-      ? Boolean(note.deletedAt) && note.accessRole === "owner"
+      ? Boolean(note.deletedAt)
       : !note.deletedAt &&
         (!filters.folderId || note.folderId === filters.folderId) &&
         (!filters.tagId || note.tagIds.includes(filters.tagId));

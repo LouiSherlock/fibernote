@@ -52,7 +52,6 @@ interface ShareDialogProps {
   noteId: string;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  canManage: boolean;
 }
 
 const CODE_BOX_STYLE: CSSProperties = {
@@ -112,7 +111,6 @@ export function ShareDialog({
   noteId,
   isOpen,
   onOpenChange,
-  canManage,
 }: ShareDialogProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -160,7 +158,7 @@ export function ShareDialog({
   const settingsQuery = useQuery({
     queryKey: shareSettingsKey(noteId),
     queryFn: () => getShareSettings(noteId),
-    enabled: isOpen && canManage,
+    enabled: isOpen,
     staleTime: 30_000,
   });
   const settings = settingsQuery.data ?? null;
@@ -249,7 +247,6 @@ export function ShareDialog({
   });
 
   async function saveShareSettings() {
-    if (!canManage) return;
     if (mode !== "off" && isCustomTokenInvalid) {
       setError(
         isCustomTokenEnabled && !trimmedToken
@@ -294,7 +291,6 @@ export function ShareDialog({
   }
 
   async function closeShare() {
-    if (!canManage) return;
     setError(null);
     try {
       await closeShareMutation.mutateAsync();
@@ -339,11 +335,11 @@ export function ShareDialog({
         />
       ) : null}
 
-      {canManage && settingsQuery.isPending && !settings ? (
+      {settingsQuery.isPending && !settings ? (
         <VStack minHeight={120} hAlign="center" vAlign="center">
           <Spinner size="md" label="正在加载分享设置…" />
         </VStack>
-      ) : canManage && settingsQuery.isError && !settings ? (
+      ) : settingsQuery.isError && !settings ? (
         <Banner
           status="error"
           title="无法读取分享设置"
@@ -357,7 +353,7 @@ export function ShareDialog({
             />
           }
         />
-      ) : canManage ? (
+      ) : (
         <VStack gap={4}>
           {settings?.shareUrl ? (
             <>
@@ -680,12 +676,6 @@ export function ShareDialog({
             </>
           ) : null}
         </VStack>
-      ) : (
-        <Banner
-          status="info"
-          title="你是这篇笔记的协作者"
-          description="只有所有者可以修改链接分享。"
-        />
       )}
     </VStack>
   );
@@ -693,7 +683,7 @@ export function ShareDialog({
   const footer = (
     <HStack gap={2} vAlign="center" hAlign="between" wrap="wrap">
       <HStack gap={2} wrap="wrap">
-        {canManage && settings && settings.mode !== "off" ? (
+        {settings && settings.mode !== "off" ? (
           <Button
             label="关闭分享"
             variant="destructive"
@@ -710,7 +700,7 @@ export function ShareDialog({
           variant="ghost"
           onClick={() => handleOpenChange(false)}
         />
-        {canManage && settings ? (
+        {settings ? (
           <Button
             label={primaryActionLabel}
             variant="primary"

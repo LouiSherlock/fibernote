@@ -5,7 +5,6 @@ import {
   aiConversations,
   aiMessages,
   folders,
-  noteMembers,
   notes,
   tags,
 } from "@/db/schema";
@@ -29,7 +28,6 @@ export const db = drizzle(pool, {
     aiConversations,
     aiMessages,
     folders,
-    noteMembers,
     notes,
     tags,
   },

@@ -10,7 +10,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { folders, noteMembers, notes, tags } from "@/db/schema";
+import { folders, notes, tags } from "@/db/schema";
 import { db } from "@/lib/db";
 import type { NoteAccess } from "@/lib/note-access";
 import type {
@@ -18,7 +18,6 @@ import type {
   Note,
   NoteListItem,
   NotePatch,
-  NoteRole,
   NoteSummary,
   Tag,
   Workspace,
@@ -58,16 +57,6 @@ const noteTrashHeadColumns = {
   contentHead: sql<string>`left(${notes.content}, 240)`,
 };
 
-type NoteListRow = {
-  id: string;
-  folderId: string;
-  title: string;
-  tagIds: string[];
-  isPinned: boolean;
-  updatedAt: Date;
-  contentHead?: string;
-};
-
 function toFolder(row: FolderRow): Folder {
   return { id: row.id, name: row.name, isDefault: row.isDefault };
 }
@@ -87,11 +76,9 @@ export function notePreview(content: string) {
     : plain;
 }
 
-function toNoteSummary(row: NoteRow, role: NoteRole): NoteSummary {
+function toNoteSummary(row: NoteRow): NoteSummary {
   return {
     id: row.id,
-    ownerId: row.userId,
-    accessRole: role,
     folderId: row.folderId,
     title: row.title,
     preview: notePreview(row.content),
@@ -103,9 +90,9 @@ function toNoteSummary(row: NoteRow, role: NoteRole): NoteSummary {
 }
 
 // Full note, used for the editor and for writes that must return the body.
-export function toNote(row: NoteRow, role: NoteRole): Note {
+export function toNote(row: NoteRow): Note {
   return {
-    ...toNoteSummary(row, role),
+    ...toNoteSummary(row),
     content: row.content,
   };
 }
@@ -186,24 +173,13 @@ export async function listFolders(userId: string): Promise<Folder[]> {
 export async function getWorkspace(userId: string): Promise<Workspace> {
   await ensureDefaultFolder(userId);
 
-  const [folderRows, tagRows, ownedRows, sharedRows] = await Promise.all([
+  const [folderRows, tagRows, ownedRows] = await Promise.all([
     db.select().from(folders).where(eq(folders.userId, userId)),
     db.select().from(tags).where(eq(tags.userId, userId)),
     db
       .select({ folderId: notes.folderId, tagIds: notes.tagIds, deletedAt: notes.deletedAt })
       .from(notes)
       .where(eq(notes.userId, userId)),
-    db
-      .select({ folderId: notes.folderId, tagIds: notes.tagIds, deletedAt: notes.deletedAt })
-      .from(noteMembers)
-      .innerJoin(notes, eq(notes.id, noteMembers.noteId))
-      .where(
-        and(
-          eq(noteMembers.userId, userId),
-          isNull(noteMembers.revokedAt),
-          isNull(notes.deletedAt),
-        ),
-      ),
   ]);
 
   const stats: WorkspaceStats = {
@@ -212,7 +188,7 @@ export async function getWorkspace(userId: string): Promise<Workspace> {
     folderCounts: {},
     tagCounts: {},
   };
-  for (const note of [...ownedRows, ...sharedRows]) {
+  for (const note of ownedRows) {
     if (note.deletedAt) {
       stats.trashTotal += 1;
       continue;
@@ -247,86 +223,63 @@ export async function listWorkspaceNotes(
   filters: NoteListFilters,
 ): Promise<NoteListItem[]> {
   const ownedConditions: SQL[] = [eq(notes.userId, userId)];
-  const sharedConditions: SQL[] = [
-    eq(noteMembers.userId, userId),
-    isNull(noteMembers.revokedAt),
-  ];
 
   if (filters.trash) {
     ownedConditions.push(isNotNull(notes.deletedAt));
-    // Trash is private to the owner; shared notes are never returned here.
   } else {
     ownedConditions.push(isNull(notes.deletedAt));
-    sharedConditions.push(isNull(notes.deletedAt));
   }
 
   if (filters.folderId) {
     ownedConditions.push(eq(notes.folderId, filters.folderId));
-    sharedConditions.push(eq(notes.folderId, filters.folderId));
   }
   if (filters.tagId) {
     const tagContains = sql`${notes.tagIds} @> ${JSON.stringify([filters.tagId])}::jsonb`;
     ownedConditions.push(tagContains);
-    sharedConditions.push(tagContains);
   }
   if (filters.pinned !== undefined) {
-    const pinnedCondition = eq(notes.isPinned, filters.pinned);
-    ownedConditions.push(pinnedCondition);
-    sharedConditions.push(pinnedCondition);
+    ownedConditions.push(eq(notes.isPinned, filters.pinned));
   }
 
   const query = filters.query.trim();
   if (query) {
     const pattern = `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
     const matches = or(ilike(notes.title, pattern), ilike(notes.content, pattern));
-    if (matches) {
-      ownedConditions.push(matches);
-      sharedConditions.push(matches);
-    }
+    if (matches) ownedConditions.push(matches);
   }
 
-  const [ownedRows, sharedRows] = await Promise.all([
-    db
-      .select(filters.trash ? noteTrashHeadColumns : noteHeadColumns)
-      .from(notes)
-      .where(and(...ownedConditions))
-      .orderBy(desc(notes.isPinned), desc(notes.updatedAt))
-      .limit(query ? SEARCH_LIMIT : 1000),
-    filters.trash
-      ? Promise.resolve([])
-      : db
-          .select({ ...noteHeadColumns, role: noteMembers.role })
-          .from(noteMembers)
-          .innerJoin(notes, eq(notes.id, noteMembers.noteId))
-          .where(and(...sharedConditions))
-          .orderBy(desc(notes.isPinned), desc(notes.updatedAt))
-          .limit(query ? SEARCH_LIMIT : 1000),
-  ]);
+  const rows = await db
+    .select(filters.trash ? noteTrashHeadColumns : noteHeadColumns)
+    .from(notes)
+    .where(and(...ownedConditions))
+    .orderBy(desc(notes.isPinned), desc(notes.updatedAt))
+    .limit(query ? SEARCH_LIMIT : 1000);
 
-  const toListItem = (
-    row: NoteListRow,
-    role: NoteRole,
-  ): NoteListItem => ({
-    id: row.id,
-    accessRole: role,
-    folderId: row.folderId,
-    title: row.title,
-    tagIds: row.tagIds,
-    isPinned: row.isPinned,
-    ...(filters.trash ? { preview: notePreview(row.contentHead ?? "") } : {}),
-    updatedAt: row.updatedAt.toISOString(),
-  });
-
-  return [
-    ...ownedRows.map((row) => toListItem(row, "owner")),
-    ...sharedRows.map((row) => toListItem(row, row.role)),
-  ].sort((a, b) => {
-    if (!filters.trash) {
-      const pinnedDiff = Number(b.isPinned) - Number(a.isPinned);
-      if (pinnedDiff !== 0) return pinnedDiff;
-    }
-    return b.updatedAt.localeCompare(a.updatedAt);
-  });
+  return rows
+    .map((row) => ({
+      id: row.id,
+      folderId: row.folderId,
+      title: row.title,
+      tagIds: row.tagIds,
+      isPinned: row.isPinned,
+      ...(filters.trash
+        ? {
+            preview: notePreview(
+              "contentHead" in row && typeof row.contentHead === "string"
+                ? row.contentHead
+                : "",
+            ),
+          }
+        : {}),
+      updatedAt: row.updatedAt.toISOString(),
+    }))
+    .sort((a, b) => {
+      if (!filters.trash) {
+        const pinnedDiff = Number(b.isPinned) - Number(a.isPinned);
+        if (pinnedDiff !== 0) return pinnedDiff;
+      }
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
 }
 
 export async function createFolder(userId: string, name: string) {
@@ -466,54 +419,46 @@ export async function createNote(
       tagIds: await activeOwnedTagIds(userId, input.tagIds),
     })
     .returning();
-  return toNote(row, "owner");
+  return toNote(row);
 }
 
 export async function updateNote(access: NoteAccess, patch: NotePatch) {
-  const { note, role } = access;
-  if (role === "viewer") throw new WorkspaceError("forbidden", 403);
+  const { note } = access;
   if (note.deletedAt) throw new WorkspaceError("note_deleted", 409);
 
-  // Collaborators can edit the body and title only; folder and tags stay with the owner.
-  const effective: NotePatch =
-    role === "owner"
-      ? patch
-      : { title: patch.title, content: patch.content };
-
   let folderId = note.folderId;
-  if (effective.folderId !== undefined) {
-    const folder = await findActiveFolder(note.userId, effective.folderId);
+  if (patch.folderId !== undefined) {
+    const folder = await findActiveFolder(note.userId, patch.folderId);
     if (!folder) throw new WorkspaceError("folder_not_found", 400);
     folderId = folder.id;
   }
 
   const isPinOnlyChange =
-    effective.isPinned !== undefined &&
-    effective.folderId === undefined &&
-    effective.title === undefined &&
-    effective.content === undefined &&
-    effective.tagIds === undefined;
+    patch.isPinned !== undefined &&
+    patch.folderId === undefined &&
+    patch.title === undefined &&
+    patch.content === undefined &&
+    patch.tagIds === undefined;
 
   const [row] = await db
     .update(notes)
     .set({
       folderId,
-      title: effective.title?.slice(0, 500) ?? note.title,
-      content: effective.content?.slice(0, 1_000_000) ?? note.content,
+      title: patch.title?.slice(0, 500) ?? note.title,
+      content: patch.content?.slice(0, 1_000_000) ?? note.content,
       tagIds:
-        effective.tagIds !== undefined
-          ? await activeOwnedTagIds(note.userId, effective.tagIds)
+        patch.tagIds !== undefined
+          ? await activeOwnedTagIds(note.userId, patch.tagIds)
           : note.tagIds,
-      isPinned: effective.isPinned ?? note.isPinned,
+      isPinned: patch.isPinned ?? note.isPinned,
       updatedAt: isPinOnlyChange ? note.updatedAt : new Date(),
     })
     .where(eq(notes.id, note.id))
     .returning();
-  return toNote(row, role);
+  return toNote(row);
 }
 
 export async function trashNote(access: NoteAccess) {
-  if (access.role !== "owner") throw new WorkspaceError("forbidden", 403);
   const now = new Date();
   await db
     .update(notes)
@@ -561,7 +506,6 @@ export async function moveNotes(
 }
 
 export async function restoreNote(access: NoteAccess) {
-  if (access.role !== "owner") throw new WorkspaceError("forbidden", 403);
   const { note } = access;
   const folder = await findActiveFolder(note.userId, note.folderId);
   const folderId = folder
@@ -581,7 +525,7 @@ export async function restoreNote(access: NoteAccess) {
 
 async function restoreNoteRows(rows: (typeof notes.$inferSelect)[]) {
   for (const note of rows) {
-    await restoreNote({ note, role: "owner" });
+    await restoreNote({ note });
   }
   return rows.map((note) => ({ noteId: note.id, title: note.title }));
 }
@@ -617,7 +561,6 @@ export async function restoreTrashNotes(userId: string, noteIds: string[]) {
 }
 
 export async function purgeNote(access: NoteAccess) {
-  if (access.role !== "owner") throw new WorkspaceError("forbidden", 403);
   if (!access.note.deletedAt) throw new WorkspaceError("not_in_trash", 400);
   await db.delete(notes).where(eq(notes.id, access.note.id));
 }

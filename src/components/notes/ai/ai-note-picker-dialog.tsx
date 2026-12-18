@@ -23,7 +23,6 @@ import {
   Folder as FolderIcon,
   Square,
   SquareCheck,
-  Users,
   X,
 } from "lucide-react";
 import { AdaptiveDialog } from "@/components/common/adaptive-dialog";
@@ -102,37 +101,21 @@ export function AiNotePickerDialog({
 
   const groupedNotes = useMemo(() => {
     const byFolder = new Map<string, NoteListItem[]>();
-    const sharedNotes: NoteListItem[] = [];
-    const folderIds = new Set(folders.map((folder) => folder.id));
     for (const note of filteredNotes) {
-      if (folderIds.has(note.folderId)) {
-        const bucket = byFolder.get(note.folderId);
-        if (bucket) {
-          bucket.push(note);
-        } else {
-          byFolder.set(note.folderId, [note]);
-        }
+      const bucket = byFolder.get(note.folderId);
+      if (bucket) {
+        bucket.push(note);
       } else {
-        sharedNotes.push(note);
+        byFolder.set(note.folderId, [note]);
       }
     }
-    const groups = folders
+    return folders
       .map((folder) => ({
         id: folder.id,
         name: folder.name,
-        isShared: false,
         notes: byFolder.get(folder.id) ?? [],
       }))
       .filter((group) => group.notes.length > 0);
-    if (sharedNotes.length > 0) {
-      groups.push({
-        id: "__shared__",
-        name: "共享笔记",
-        isShared: true,
-        notes: sharedNotes,
-      });
-    }
-    return groups;
   }, [filteredNotes, folders]);
 
   const toggleNote = useCallback(
@@ -165,11 +148,7 @@ export function AiNotePickerDialog({
         label: group.name,
         isExpanded: group.notes.some((note) => selectedIds.has(note.id)),
         startContent: (
-          <Icon
-            icon={group.isShared ? Users : FolderIcon}
-            size="sm"
-            color="secondary"
-          />
+          <Icon icon={FolderIcon} size="sm" color="secondary" />
         ),
         endContent: <Badge label={group.notes.length} />,
         children: group.notes.map((note) => {
@@ -186,12 +165,6 @@ export function AiNotePickerDialog({
                 color={isSelected ? "accent" : "secondary"}
               />
             ),
-            endContent:
-              note.accessRole !== "owner" ? (
-                <Text type="supporting" size="sm" color="secondary">
-                  共享
-                </Text>
-              ) : undefined,
             onClick: () => toggleNote(note.id),
           };
         }),

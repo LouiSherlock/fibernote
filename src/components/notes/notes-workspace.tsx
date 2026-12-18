@@ -341,9 +341,7 @@ export function NotesWorkspace({
   const isBatchMoveOpen = activeBatchState?.isMoveOpen ?? false;
   const isBatchDeleteOpen = activeBatchState?.isDeleteOpen ?? false;
   const batchSelectedNotes = notes.filter(
-    (note) =>
-      batchSelectedIds.has(note.id) &&
-      (!note.accessRole || note.accessRole === "owner"),
+    (note) => batchSelectedIds.has(note.id),
   );
   const batchSelectedFolderIds = new Set(
     batchSelectedNotes.map((note) => note.folderId),
@@ -896,7 +894,6 @@ export function NotesWorkspace({
 
   function startBatchOperation(note: Note) {
     if (isTrashView) return;
-    if (note.accessRole && note.accessRole !== "owner") return;
     setBatchState({
       scope: batchScope,
       ids: new Set([note.id]),
@@ -906,7 +903,6 @@ export function NotesWorkspace({
   }
 
   function toggleBatchSelection(note: Note) {
-    if (note.accessRole && note.accessRole !== "owner") return;
     setBatchState((current) => {
       if (!current || current.scope !== batchScope) return current;
       const next = new Set(current.ids);
@@ -1254,9 +1250,6 @@ export function NotesWorkspace({
       if (note.deletedAt) {
         throw new Error("笔记已在回收站中，无法置顶。");
       }
-      if (note.accessRole !== "owner") {
-        throw new Error("只有笔记所有者可以置顶笔记。");
-      }
       const updated = await saveNote({ id: noteId, isPinned });
       patchNote(updated);
       return {
@@ -1296,9 +1289,6 @@ export function NotesWorkspace({
     async moveNote(noteId, folderValue) {
       const targetFolder = resolveToolFolder(folderValue);
       const note = await moveNoteToFolder(noteId, targetFolder.id);
-      if (note.folderId !== targetFolder.id) {
-        throw new Error("只有笔记所有者可以移动笔记。");
-      }
       if (noteId === selectedId) {
         // Keep the open note selected while its folder list switches, then
         // follow it to the target folder instead of falling back to the list.
@@ -1317,9 +1307,6 @@ export function NotesWorkspace({
       const note = await fetchNote(noteId);
       if (note.deletedAt) {
         throw new Error("笔记已在回收站中。");
-      }
-      if (note.accessRole !== "owner") {
-        throw new Error("只有笔记所有者可以删除笔记。");
       }
       const title = note.title.trim() || "无标题笔记";
       await deleteNoteRequest(noteId);
@@ -1553,7 +1540,6 @@ export function NotesWorkspace({
         <NoteEditor
           key={selectedId}
           id={selectedId}
-          accountId={accountId}
           aiNoteRef={aiNoteRef}
           editorActionsRef={aiEditorActionsRef}
           isLocked={isAiGenerating}
@@ -1862,7 +1848,6 @@ export function NotesWorkspace({
         onOpenChange={(isOpen) => {
           if (!isOpen) setNoteToShare(null);
         }}
-        canManage={noteToShare?.accessRole === "owner"}
       />
 
       <AlertDialog

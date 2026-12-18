@@ -11,7 +11,7 @@ related_targets: []
 - **Mode:** Persuade.
 - **Audience:** Chinese-speaking individuals who write Markdown notes and want to understand, in one sitting, what 云笺 does and why its AI assistant is different.
 - **Job:** Make the product legible and desirable in the first viewport, prove the AI really acts on notes, present the main feature pillars, and lead to `/login` (which sends signed-in users to their workspace).
-- **Proof available:** `PRODUCE.md`, `README.md`, 22 note tool names in `src/lib/ai/note-tools.ts`, 8 themes in `src/components/theme/theme-options.ts`, and the existing product UI. No customer counts, testimonials, pricing, or performance benchmarks exist; do not invent them.
+- **Proof available:** `PRODUCT.md`, `README.md`, 22 note tool names in `src/lib/ai/note-tools.ts`, 8 themes in `src/components/theme/theme-options.ts`, and the existing product UI. No customer counts, testimonials, pricing, or performance benchmarks exist; do not invent them.
 - **Constraints:** Chinese interface copy; all CTAs resolve to real routes (`/login`, `/notes`, in-page anchors). Must work at desktop and mobile widths, with keyboard-operable controls, visible default content without JavaScript, and a `prefers-reduced-motion` path.
 - **Open decisions:** No human approval of an About-page visual direction was possible in this headless subagent run. The direction below is inferred from the product's stationery/ink identity and is disclosed in the final report. Concept-seed was unavailable because its telemetry prompt cannot be answered by an agent; `seed: none (unavailable)`.
 

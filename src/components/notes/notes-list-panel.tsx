@@ -48,7 +48,6 @@ import {
   Tag as TagIcon,
   Tags,
   Trash2,
-  Users,
 } from "lucide-react";
 import type { Folder, NoteListItem as Note, Tag } from "@/lib/workspace-types";
 
@@ -145,8 +144,7 @@ function NoteRow({
 }: NoteRowProps) {
   const checkboxRef = useRef<HTMLInputElement>(null);
   const title = note.title.trim() || "无标题";
-  const isOwnerNote = !note.accessRole || note.accessRole === "owner";
-  const isSelectable = isBatchSelecting && isOwnerNote;
+  const isSelectable = isBatchSelecting;
   const tagMenuItems = tags.length > 0
     ? [
         ...tags.map((tag) => ({
@@ -199,11 +197,6 @@ function NoteRow({
       }
       description={
         <HStack gap={1} vAlign="center">
-          {!isOwnerNote && (
-            <Text type="supporting" size="sm">
-              共享 ·
-            </Text>
-          )}
           {!isTrashView && note.isPinned && (
             <>
               <Icon icon={Pin} size="xsm" color="accent" />
@@ -252,22 +245,18 @@ function NoteRow({
                 items={
                   isTrashView
                     ? [
-                        ...(isOwnerNote
-                          ? [
-                              {
-                                label: "恢复笔记",
-                                icon: RotateCcw,
-                                onClick: () => onRestore(note),
-                              },
-                              {
-                                label: "永久删除",
-                                icon: Trash2,
-                                variant: "destructive" as const,
-                                onClick: () => onPermanentlyDelete(note),
-                              },
-                              { type: "divider" as const },
-                            ]
-                          : []),
+                        {
+                          label: "恢复笔记",
+                          icon: RotateCcw,
+                          onClick: () => onRestore(note),
+                        },
+                        {
+                          label: "永久删除",
+                          icon: Trash2,
+                          variant: "destructive" as const,
+                          onClick: () => onPermanentlyDelete(note),
+                        },
+                        { type: "divider" as const },
                         {
                           label: "导出",
                           icon: Download,
@@ -291,52 +280,47 @@ function NoteRow({
                         },
                       ]
                     : [
-                        ...(isOwnerNote
-                          ? [
-                              {
-                                label: note.isPinned ? "取消置顶" : "置顶",
-                                icon: note.isPinned ? PinOff : Pin,
-                                onClick: () => onTogglePin(note),
-                              },
-                              {
-                                label: "重命名",
-                                icon: Pencil,
-                                onClick: () => onRename(note),
-                              },
-                              {
-                                label: "移动到文件夹",
-                                icon: FolderInput,
-                                items:
-                                  folders.filter(
+                        {
+                          label: note.isPinned ? "取消置顶" : "置顶",
+                          icon: note.isPinned ? PinOff : Pin,
+                          onClick: () => onTogglePin(note),
+                        },
+                        {
+                          label: "重命名",
+                          icon: Pencil,
+                          onClick: () => onRename(note),
+                        },
+                        {
+                          label: "移动到文件夹",
+                          icon: FolderInput,
+                          items:
+                            folders.filter(
+                              (folder) => folder.id !== note.folderId,
+                            ).length > 0
+                              ? folders
+                                  .filter(
                                     (folder) => folder.id !== note.folderId,
-                                  ).length > 0
-                                    ? folders
-                                        .filter(
-                                          (folder) =>
-                                            folder.id !== note.folderId,
-                                        )
-                                        .map((folder) => ({
-                                          label: folder.name,
-                                          icon: FolderIcon,
-                                          onClick: () =>
-                                            onMoveNote(note, folder.id),
-                                        }))
-                                    : [
-                                        {
-                                          label: "没有其他文件夹",
-                                          icon: FolderIcon,
-                                          isDisabled: true,
-                                        },
-                                      ],
-                              },
-                              {
-                                label: "标记标签",
-                                icon: Tags,
-                                items: tagMenuItems,
-                              },
-                              { type: "divider" as const },
-                            ]
-                          : []),
+                                  )
+                                  .map((folder) => ({
+                                    label: folder.name,
+                                    icon: FolderIcon,
+                                    onClick: () =>
+                                      onMoveNote(note, folder.id),
+                                  }))
+                              : [
+                                  {
+                                    label: "没有其他文件夹",
+                                    icon: FolderIcon,
+                                    isDisabled: true,
+                                  },
+                                ],
+                        },
+                        {
+                          label: "标记标签",
+                          icon: Tags,
+                          items: tagMenuItems,
+                        },
+                        { type: "divider" as const },
                         {
                           label: "导出",
                           icon: Download,
@@ -359,33 +343,23 @@ function NoteRow({
                           ],
                         },
                         { type: "divider" as const },
-                        ...(isOwnerNote
-                          ? [
-                              {
-                                label: "分享",
-                                icon: Share2,
-                                onClick: () => onShare(note),
-                              },
-                              {
-                                label: "移入回收站",
-                                icon: Trash2,
-                                variant: "destructive" as const,
-                                onClick: () => onDelete(note),
-                              },
-                              { type: "divider" as const },
-                              {
-                                label: "批量操作",
-                                icon: ListChecks,
-                                onClick: () => onStartBatchOperation(note),
-                              },
-                            ]
-                          : [
-                              {
-                                label: "共享笔记",
-                                icon: Users,
-                                isDisabled: true,
-                              },
-                            ]),
+                        {
+                          label: "分享",
+                          icon: Share2,
+                          onClick: () => onShare(note),
+                        },
+                        {
+                          label: "移入回收站",
+                          icon: Trash2,
+                          variant: "destructive" as const,
+                          onClick: () => onDelete(note),
+                        },
+                        { type: "divider" as const },
+                        {
+                          label: "批量操作",
+                          icon: ListChecks,
+                          onClick: () => onStartBatchOperation(note),
+                        },
                       ]
                 }
               />
@@ -460,41 +434,23 @@ export function NotesListPanel({
   const groupedNotes = useMemo(() => {
     if (!isGroupedSearch) return [];
     const byFolder = new Map<string, Note[]>();
-    const otherNotes: Note[] = [];
-    const folderIds = new Set(folders.map((folder) => folder.id));
 
     for (const note of deferredNotes) {
-      if (folderIds.has(note.folderId)) {
-        const bucket = byFolder.get(note.folderId);
-        if (bucket) {
-          bucket.push(note);
-        } else {
-          byFolder.set(note.folderId, [note]);
-        }
+      const bucket = byFolder.get(note.folderId);
+      if (bucket) {
+        bucket.push(note);
       } else {
-        otherNotes.push(note);
+        byFolder.set(note.folderId, [note]);
       }
     }
 
-    const groups = folders
+    return folders
       .map((folder) => ({
         id: folder.id,
         name: folder.name,
-        isShared: false,
         notes: byFolder.get(folder.id) ?? [],
       }))
       .filter((group) => group.notes.length > 0);
-
-    if (otherNotes.length > 0) {
-      groups.push({
-        id: "__shared__",
-        name: "共享笔记",
-        isShared: true,
-        notes: otherNotes,
-      });
-    }
-
-    return groups;
   }, [deferredNotes, folders, isGroupedSearch]);
 
   const renderNoteItem = (note: Note) => (
@@ -679,11 +635,7 @@ export function NotesListPanel({
                     paddingBlock={1}
                     paddingInline={2}
                   >
-                    <Icon
-                      icon={group.isShared ? Users : FolderIcon}
-                      size="sm"
-                      color="secondary"
-                    />
+                    <Icon icon={FolderIcon} size="sm" color="secondary" />
                     <Text
                       type="supporting"
                       size="sm"
