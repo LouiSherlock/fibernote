@@ -65,6 +65,7 @@ import {
   hasCompletedNoteToolInLastTurn,
   hasPendingCurrentNoteWrite,
   mergeAttachments,
+  mergeConversationSummaries,
   messageText,
   omitKey,
   readStoredMode,
@@ -83,25 +84,6 @@ interface PendingConversationSave {
   token: number;
   conversationId: string | null;
   body: SaveAiConversationRequest;
-}
-
-function mergeConversationSummaries(
-  local: AiConversationSummary[],
-  remote: AiConversationSummary[],
-) {
-  const byId = new Map(remote.map((item) => [item.id, item]));
-  for (const item of local) {
-    const existing = byId.get(item.id);
-    if (!existing || item.updatedAt >= existing.updatedAt) {
-      byId.set(item.id, item);
-    }
-  }
-  return Array.from(byId.values()).sort((a, b) => {
-    const updatedDiff = b.updatedAt.localeCompare(a.updatedAt);
-    return updatedDiff !== 0
-      ? updatedDiff
-      : b.createdAt.localeCompare(a.createdAt);
-  });
 }
 
 export function AiAssistantContent({

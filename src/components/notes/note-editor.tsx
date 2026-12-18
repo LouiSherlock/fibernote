@@ -1,25 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
-import { redo, undo } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import {
-  Bold,
-  Code2,
   Copy,
   Download,
   Eye,
   FileDown,
   FileType,
-  Heading1,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
   Maximize2,
   Minimize2,
   PanelLeftOpen,
@@ -27,18 +19,11 @@ import {
   Pin,
   PinOff,
   Plus,
-  Quote,
-  Redo2,
   Save,
   Share2,
-  Sigma,
-  SquareRadical,
-  Strikethrough,
   Tag as TagIcon,
   Tags,
   Trash2,
-  Undo2,
-  Workflow,
 } from "lucide-react";
 import { tags as highlightTags } from "@lezer/highlight";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -59,18 +44,13 @@ import {
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { Toolbar } from "@astryxdesign/core/Toolbar";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { useToast } from "@/hooks/use-toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useNoteDetail, useTags } from "@/hooks/use-notes";
-import {
-  useDeleteNoteMutation,
-  useSaveNoteMutation,
-} from "@/hooks/use-workspace-mutations";
+import { useDeleteNoteMutation } from "@/hooks/use-workspace-mutations";
 import type { AiNoteContext, NoteEditorActions } from "@/lib/ai/types";
-import { appendNoteContent, extractHeadingTitle } from "@/lib/ai/note-tool-utils";
 import { BrandIllustration } from "@/components/forms/brand-illustration";
 import {
   exportNoteAsDocx,
@@ -78,89 +58,14 @@ import {
 } from "@/lib/export-note";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 import { useUi } from "@/lib/ui-store";
-import { patchNote } from "@/lib/workspace-query";
-import type { Note, Tag } from "@/lib/workspace-types";
+import type { Note } from "@/lib/workspace-types";
 import {
   noteMarkdownComponents,
   noteMarkdownPlugins,
 } from "./note-markdown";
+import { NoteEditorMarkdownToolbar } from "./note-editor-markdown-toolbar";
 import { ShareDialog } from "./share-dialog";
-
-interface MarkdownSnippet {
-  prefix: string;
-  suffix: string;
-  placeholder: string;
-  mode?: "wrap" | "line" | "block";
-}
-
-interface ToolbarSnippet extends MarkdownSnippet {
-  label: string;
-  icon: typeof Bold;
-}
-
-const TOOLBAR_SNIPPETS: ToolbarSnippet[] = [
-  { label: "一级标题", icon: Heading1, prefix: "# ", suffix: "", placeholder: "标题", mode: "line" },
-  { label: "粗体", icon: Bold, prefix: "**", suffix: "**", placeholder: "粗体文字" },
-  { label: "斜体", icon: Italic, prefix: "*", suffix: "*", placeholder: "斜体文字" },
-  { label: "删除线", icon: Strikethrough, prefix: "~~", suffix: "~~", placeholder: "删除线文字" },
-  { label: "无序列表", icon: List, prefix: "- ", suffix: "", placeholder: "列表项", mode: "line" },
-  { label: "有序列表", icon: ListOrdered, prefix: "1. ", suffix: "", placeholder: "列表项", mode: "line" },
-  { label: "引用", icon: Quote, prefix: "> ", suffix: "", placeholder: "引用文字", mode: "line" },
-  { label: "代码块", icon: Code2, prefix: "```text\n", suffix: "\n```", placeholder: "代码", mode: "block" },
-  { label: "插入链接", icon: Link2, prefix: "[", suffix: "](https://)", placeholder: "链接文字" },
-  { label: "行内数学公式", icon: Sigma, prefix: "$", suffix: "$", placeholder: "x^2 + y^2 = z^2" },
-  { label: "块级数学公式", icon: SquareRadical, prefix: "$$\n", suffix: "\n$$", placeholder: "\\sum_{i=1}^{n} x_i", mode: "block" },
-  { label: "Mermaid 流程图", icon: Workflow, prefix: "```mermaid\n", suffix: "\n```", placeholder: "flowchart TD\n  A[开始] --> B[结束]", mode: "block" },
-];
-
-function applyMarkdownSnippet(view: EditorView, snippet: MarkdownSnippet) {
-  const { from, to } = view.state.selection.main;
-  const doc = view.state.doc;
-  const selected = doc.sliceString(from, to);
-  const content = selected || snippet.placeholder;
-
-  if (snippet.mode === "line") {
-    const line = doc.lineAt(from);
-    const isApplied = line.text.startsWith(snippet.prefix);
-    view.dispatch({
-      changes: isApplied
-        ? {
-            from: line.from,
-            to: line.from + snippet.prefix.length,
-            insert: "",
-          }
-        : { from: line.from, insert: snippet.prefix },
-    });
-    view.focus();
-    return;
-  }
-
-  if (snippet.mode === "block") {
-    const before =
-      from > 0 && doc.sliceString(from - 1, from) !== "\n" ? "\n\n" : "";
-    const after =
-      to < doc.length && doc.sliceString(to, to + 1) !== "\n" ? "\n\n" : "";
-    const insert = `${before}${snippet.prefix}${content}${snippet.suffix}${after}`;
-    const contentStart = from + before.length + snippet.prefix.length;
-    view.dispatch({
-      changes: { from, to, insert },
-      selection: {
-        anchor: contentStart,
-        head: contentStart + content.length,
-      },
-    });
-    view.focus();
-    return;
-  }
-
-  const insert = `${snippet.prefix}${content}${snippet.suffix}`;
-  const contentStart = from + snippet.prefix.length;
-  view.dispatch({
-    changes: { from, to, insert },
-    selection: { anchor: contentStart, head: contentStart + content.length },
-  });
-  view.focus();
-}
+import { useNoteEditorDraft } from "./use-note-editor-draft";
 
 const noteHighlightStyle = HighlightStyle.define([
   { tag: highlightTags.heading, color: "var(--color-text-primary)", fontWeight: "700" },
@@ -199,31 +104,6 @@ const editorSetup = {
   syntaxHighlighting: false,
 } as const;
 
-interface NoteDraft {
-  title: string;
-  content: string;
-  tagIds: string[];
-}
-
-const EMPTY_DRAFT: NoteDraft = { title: "", content: "", tagIds: [] };
-
-function draftFrom(note: Note): NoteDraft {
-  return { title: note.title, content: note.content, tagIds: note.tagIds };
-}
-
-function sameDraft(a: NoteDraft, b: NoteDraft) {
-  return (
-    a.title === b.title &&
-    a.content === b.content &&
-    a.tagIds.length === b.tagIds.length &&
-    a.tagIds.every((id, index) => id === b.tagIds[index])
-  );
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "无法保存笔记，请重试。";
-}
-
 interface NoteEditorProps {
   id: string;
   isNew: boolean;
@@ -239,6 +119,10 @@ interface NoteEditorProps {
   onToggleExpand: () => void;
   onCreateTag: () => void;
   onExportPdf: (note: Pick<Note, "title" | "content">) => Promise<void>;
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "无法保存笔记，请重试。";
 }
 
 export function NoteEditor({
@@ -264,63 +148,42 @@ export function NoteEditor({
   const setError = useUi((state) => state.setError);
   const setUnsavedChanges = useUi((state) => state.setUnsavedChanges);
   const toast = useToast();
-  const saveMutation = useSaveNoteMutation(id);
   const deleteMutation = useDeleteNoteMutation();
 
-  const [draft, setDraft] = useState<NoteDraft | null>(null);
-  const [saved, setSaved] = useState<NoteDraft | null>(() =>
-    note ? draftFrom(note) : null,
-  );
-  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [isPreview, setIsPreview] = useState(!isNew);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isActionBarVisible, setIsActionBarVisible] = useState(true);
   const editorViewRef = useRef<EditorView | null>(null);
-  const draftRef = useRef(draft);
   const actionBarScroll = useRef<{ target: EventTarget | null; top: number }>({
     target: null,
     top: 0,
   });
-
-  // Keep the draft empty until the user edits. A clean editor then always
-  // reflects the latest detail query, including another tab's updates.
-  if (note && saved === null) {
-    const initial = draftFrom(note);
-    setSaved(initial);
-  }
-
-  const value = draft ?? (note ? draftFrom(note) : EMPTY_DRAFT);
-  const isDirty = draft !== null && saved !== null && !sameDraft(draft, saved);
+  const {
+    value,
+    isDirty,
+    isSaving,
+    savedAt,
+    updateDraft,
+    save,
+    toggleTag,
+    togglePin,
+  } = useNoteEditorDraft({
+    id,
+    note,
+    aiNoteRef,
+    editorActionsRef,
+    setError,
+    setUnsavedChanges,
+  });
   const previewContent = useMemo(
     () => normalizeMathDelimiters(value.content),
     [value.content],
   );
 
   useEffect(() => {
-    setUnsavedChanges(isDirty);
-  }, [isDirty, setUnsavedChanges]);
-
-  // The AI panel lives beside the editor, so hand it the live draft rather than
-  // the last saved body. Writing to a ref avoids a parent render per keystroke.
-  useEffect(() => {
-    if (!aiNoteRef) return;
-    aiNoteRef.current = {
-      id,
-      title: value.title,
-      content: value.content,
-      folderId: note?.folderId,
-    };
-    return () => {
-      aiNoteRef.current = null;
-    };
-  }, [aiNoteRef, id, note?.folderId, value.title, value.content]);
-
-  useEffect(() => {
     if (isNew) onNewNoteInitialized(id);
   }, [id, isNew, onNewNoteInitialized]);
-
-  useEffect(() => () => setUnsavedChanges(false), [setUnsavedChanges]);
 
   // The mobile action bar follows the scroll direction: it steps out of the
   // way while reading downward and returns as soon as the reader scrolls up.
@@ -352,114 +215,6 @@ export function NoteEditor({
     return () => document.removeEventListener("scroll", handleScroll, true);
   }, [isNarrow]);
 
-  function updateDraft(patch: Partial<NoteDraft>) {
-    const currentDraft = draftRef.current;
-    if (currentDraft === null && note) setSaved(draftFrom(note));
-    const next = { ...(currentDraft ?? value), ...patch };
-    draftRef.current = next;
-    setDraft(next);
-  }
-
-  /** Apply AI content to the draft without leaving the current view mode. */
-  function applyEditorContent(
-    nextContent: string,
-    mode: "append" | "replace",
-  ) {
-    const heading = extractHeadingTitle(nextContent);
-    const nextTitle =
-      heading && (mode === "replace" || !value.title.trim())
-        ? heading.slice(0, 500)
-        : value.title;
-
-    // Keep the AI snapshot synchronous so an automatic follow-up request sees
-    // the draft that was just edited, before React commits the next render.
-    if (aiNoteRef) {
-      aiNoteRef.current = {
-        id,
-        title: nextTitle,
-        content: nextContent,
-        folderId: note?.folderId,
-      };
-    }
-    updateDraft({
-      content: nextContent,
-      ...(nextTitle !== value.title ? { title: nextTitle } : {}),
-    });
-  }
-
-  function appendContent(content: string) {
-    if (!content.trim()) return false;
-    applyEditorContent(appendNoteContent(value.content, content), "append");
-    return true;
-  }
-
-  function replaceContent(content: string) {
-    if (!content.trim()) return false;
-    applyEditorContent(content, "replace");
-    return true;
-  }
-
-  function applyTagIds(tagIds: string[]) {
-    updateDraft({ tagIds });
-    setSaved((previous) => (previous ? { ...previous, tagIds } : previous));
-  }
-
-  const save = useCallback(async () => {
-    if (saveMutation.isPending) return;
-    if (!draft || !saved || sameDraft(draft, saved)) {
-      return;
-    }
-    const snapshot = draft;
-    try {
-      const savedNote = await saveMutation.mutateAsync({
-        id,
-        patch: {
-          title: snapshot.title,
-          content: snapshot.content,
-          tagIds: snapshot.tagIds,
-        },
-      });
-      setSaved(snapshot);
-      // Do not let an older response replace a newer unsaved draft in the
-      // shared cache. The editor keeps the newer draft; the next save commits it.
-      const currentDraft = draftRef.current ?? draft;
-      if (sameDraft(currentDraft, snapshot)) {
-        patchNote(savedNote);
-        draftRef.current = null;
-        setDraft(null);
-      }
-      setSavedAt(new Date().toISOString());
-      setError(null);
-      toast({ body: "笔记已保存。" });
-    } catch (error) {
-      setError(errorMessage(error));
-      toast({ body: "保存失败，请重试。", type: "error" });
-    }
-  }, [draft, saved, saveMutation, id, setError, toast]);
-
-  useEffect(() => {
-    if (!editorActionsRef) return;
-    editorActionsRef.current = {
-      appendContent,
-      replaceContent,
-      applyTagIds,
-    };
-    return () => {
-      editorActionsRef.current = null;
-    };
-  });
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        void save();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [save]);
-
   if (!note) {
     return (
       <VStack height="100%" hAlign="center" vAlign="center" padding={8} gap={4}>
@@ -469,57 +224,6 @@ export function NoteEditor({
         <Text type="large">正在打开笔记…</Text>
       </VStack>
     );
-  }
-
-  async function toggleTag(tag: Tag) {
-    const currentTagIds = draftRef.current?.tagIds ?? value.tagIds;
-    const isAdding = !currentTagIds.includes(tag.id);
-    const nextTagIds = isAdding
-      ? [...currentTagIds, tag.id]
-      : currentTagIds.filter((tagId) => tagId !== tag.id);
-
-    // Tags take effect on their own: show the change in the draft at once and
-    // persist it right away, so the note list and tag counts update without
-    // waiting for the Save button. Title/content edits stay unsaved.
-    updateDraft({ tagIds: nextTagIds });
-    try {
-      const savedNote = await saveMutation.mutateAsync({
-        id,
-        patch: { tagIds: nextTagIds },
-      });
-      setSaved((previous) =>
-        previous ? { ...previous, tagIds: savedNote.tagIds } : previous,
-      );
-      patchNote(savedNote);
-      setError(null);
-      toast({
-        body: isAdding
-          ? `已添加标签“${tag.name}”。`
-          : `已移除标签“${tag.name}”。`,
-      });
-    } catch (error) {
-      setError(errorMessage(error));
-      toast({ body: "更新标签失败，请重试。", type: "error" });
-    }
-  }
-
-  async function togglePin() {
-    if (!note) return;
-    const nextPinned = !note.isPinned;
-    try {
-      const savedNote = await saveMutation.mutateAsync({
-        id,
-        patch: { isPinned: nextPinned },
-      });
-      patchNote(savedNote);
-      setError(null);
-      toast({
-        body: nextPinned ? "笔记已置顶。" : "已取消置顶。",
-      });
-    } catch (error) {
-      setError(errorMessage(error));
-      toast({ body: "更新置顶状态失败，请重试。", type: "error" });
-    }
   }
 
   async function removeNote() {
@@ -572,23 +276,10 @@ export function NoteEditor({
     }
   }
 
-  function runHistoryCommand(command: "undo" | "redo") {
-    const view = editorViewRef.current;
-    if (!view) return;
-    if (command === "undo") undo(view);
-    else redo(view);
-    view.focus();
-  }
-
-  function insertSnippet(snippet: MarkdownSnippet) {
-    const view = editorViewRef.current;
-    if (view) applyMarkdownSnippet(view, snippet);
-  }
-
   const saveStatus =
     isLocked && isAiWriting
       ? { label: "AI 正在写入…", variant: "accent" as const }
-      : saveMutation.isPending
+      : isSaving
         ? { label: "正在保存…", variant: "accent" as const }
         : isDirty
           ? { label: "有未保存的更改", variant: "neutral" as const }
@@ -627,7 +318,7 @@ export function NoteEditor({
       icon={<Icon icon={Save} color="inherit" />}
       variant="primary"
       size="sm"
-      isLoading={saveMutation.isPending}
+      isLoading={isSaving}
       isDisabled={!isDirty || isLocked}
       onClick={() => void save()}
     />
@@ -822,45 +513,9 @@ export function NoteEditor({
         {isPreview ? null : (
           <VStack paddingInline={isNarrow ? 4 : 6}>
             <VStack className="mx-auto" width="100%" maxWidth={1024}>
-              <Toolbar
-                label="Markdown 编辑工具栏"
-                size="sm"
-                gap={1}
-                dividers={["bottom"]}
-                startContent={
-                  <HStack gap={1} wrap="wrap">
-                    <IconButton
-                      label="撤销"
-                      tooltip="撤销 (Ctrl+Z)"
-                      icon={<Icon icon={Undo2} color="inherit" />}
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={isLocked}
-                      onClick={() => runHistoryCommand("undo")}
-                    />
-                    <IconButton
-                      label="重做"
-                      tooltip="重做 (Ctrl+Shift+Z)"
-                      icon={<Icon icon={Redo2} color="inherit" />}
-                      variant="ghost"
-                      size="sm"
-                      isDisabled={isLocked}
-                      onClick={() => runHistoryCommand("redo")}
-                    />
-                    {TOOLBAR_SNIPPETS.map((snippet) => (
-                      <IconButton
-                        key={snippet.label}
-                        label={snippet.label}
-                        tooltip={snippet.label}
-                        icon={<Icon icon={snippet.icon} color="inherit" />}
-                        variant="ghost"
-                        size="sm"
-                        isDisabled={isLocked}
-                        onClick={() => insertSnippet(snippet)}
-                      />
-                    ))}
-                  </HStack>
-                }
+              <NoteEditorMarkdownToolbar
+                editorViewRef={editorViewRef}
+                isDisabled={isLocked}
               />
             </VStack>
           </VStack>

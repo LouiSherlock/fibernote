@@ -95,6 +95,12 @@ import { NotesListPanel } from "./notes-list-panel";
 import { ShareDialog } from "./share-dialog";
 import { TagDialog } from "./tag-dialog";
 import { TrashBinSheet } from "./trash-bin-sheet";
+import {
+  allNotesPath,
+  folderPath,
+  parseWorkspaceRoute,
+  tagPath,
+} from "./workspace-routing";
 
 function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
@@ -118,20 +124,6 @@ interface BatchSelectionState {
 }
 
 const EMPTY_BATCH_IDS: ReadonlySet<string> = new Set();
-
-function folderPath(folderId: string, noteId?: string | null) {
-  return noteId
-    ? `/file/${folderId}/note/${noteId}`
-    : `/file/${folderId}`;
-}
-
-function allNotesPath(noteId?: string | null) {
-  return noteId ? `/notes/note/${noteId}` : "/notes";
-}
-
-function tagPath(tagId: string, noteId?: string | null) {
-  return noteId ? `/tag/${tagId}/note/${noteId}` : `/tag/${tagId}`;
-}
 
 interface NotesWorkspaceProps {
   accountId: string;
@@ -208,14 +200,13 @@ export function NotesWorkspace({
 
   // The layout owns the workspace fetch, so route state can be derived from
   // the URL immediately instead of waiting for a client-side request.
-  const segments = pathname.split("/").filter(Boolean);
-  const routeIsAllNotes = segments[0] === "notes";
-  const routeFolderId = segments[0] === "file" ? (segments[1] ?? null) : null;
-  const routeTagId = segments[0] === "tag" ? (segments[1] ?? null) : null;
-  const routeNoteId = segments.includes("note")
-    ? (segments[segments.indexOf("note") + 1] ?? null)
-    : null;
-  const routeIsTrash = segments[0] === "trash";
+  const {
+    isAllNotes: routeIsAllNotes,
+    folderId: routeFolderId,
+    tagId: routeTagId,
+    noteId: routeNoteId,
+    isTrash: routeIsTrash,
+  } = parseWorkspaceRoute(pathname);
 
   const [search, setSearch] = useState("");
   const [tagDialog, setTagDialog] = useState<TagDialogState>({

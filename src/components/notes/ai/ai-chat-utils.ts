@@ -8,6 +8,7 @@ import {
 import type {
   AiAttachment,
   AiAttachmentResponse,
+  AiConversationSummary,
   AiImageUploadResponse,
   AiMode,
 } from "@/lib/ai/types";
@@ -22,6 +23,25 @@ export const MODE_OPTIONS: { value: AiMode; label: string }[] = [
 
 export const TOOL_CALL_TIMEOUT_MS = 60_000;
 export const TOOL_SLOW_HINT_MS = 10_000;
+
+export function mergeConversationSummaries(
+  local: AiConversationSummary[],
+  remote: AiConversationSummary[],
+) {
+  const byId = new Map(remote.map((item) => [item.id, item]));
+  for (const item of local) {
+    const existing = byId.get(item.id);
+    if (!existing || item.updatedAt >= existing.updatedAt) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const updatedDiff = b.updatedAt.localeCompare(a.updatedAt);
+    return updatedDiff !== 0
+      ? updatedDiff
+      : b.createdAt.localeCompare(a.createdAt);
+  });
+}
 
 export interface ToolPartLike {
   type: string;

@@ -3,10 +3,20 @@ import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 import {
   deletedNoteIdsInMessages,
   hasPendingCurrentNoteWrite,
+  mergeConversationSummaries,
   toolStatuses,
 } from "@/components/notes/ai/ai-chat-utils";
+import type { AiConversationSummary } from "@/lib/ai/types";
 
 const NOTE_ID = "11111111-1111-4111-8111-111111111111";
+
+function summary(
+  id: string,
+  updatedAt: string,
+  createdAt = "2026-01-01T00:00:00.000Z",
+): AiConversationSummary {
+  return { id, title: id, updatedAt, createdAt };
+}
 
 function makeMessage(parts: unknown[]): FibernoteUIMessage {
   return {
@@ -72,6 +82,38 @@ describe("hasPendingCurrentNoteWrite", () => {
         },
       ]),
     ).toBe(false);
+  });
+});
+
+describe("mergeConversationSummaries", () => {
+  it("keeps the newest summary for each id and sorts by recency", () => {
+    const local = [
+      summary("local-newer", "2026-01-03T00:00:00.000Z"),
+      summary("remote-newer", "2026-01-01T00:00:00.000Z"),
+    ];
+    const remote = [
+      summary("local-newer", "2026-01-02T00:00:00.000Z"),
+      summary("remote-newer", "2026-01-04T00:00:00.000Z"),
+      summary("remote-only", "2026-01-02T00:00:00.000Z"),
+    ];
+
+    expect(mergeConversationSummaries(local, remote)).toEqual([
+      remote[1],
+      local[0],
+      remote[2],
+    ]);
+  });
+
+  it("uses createdAt to break updatedAt ties", () => {
+    expect(
+      mergeConversationSummaries(
+        [],
+        [
+          summary("older", "2026-01-01T00:00:00.000Z", "2025-12-30T00:00:00.000Z"),
+          summary("newer", "2026-01-01T00:00:00.000Z", "2025-12-31T00:00:00.000Z"),
+        ],
+      ).map(({ id }) => id),
+    ).toEqual(["newer", "older"]);
   });
 });
 
