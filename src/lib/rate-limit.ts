@@ -69,7 +69,11 @@ export function createMemoryRateLimitStore(
 }
 
 export interface RedisRateLimitClient {
-  eval(script: string, keys: string[], args: unknown[]): Promise<unknown>;
+  eval(
+    script: string,
+    numKeys: number,
+    ...args: Array<string | number>
+  ): Promise<unknown>;
   del(key: string): Promise<number>;
 }
 
@@ -81,8 +85,9 @@ export function createRedisRateLimitStore(
       try {
         const result = await redis.eval(
           REDIS_INCREMENT_SCRIPT,
-          [key],
-          [windowMs],
+          1,
+          key,
+          windowMs,
         );
         if (!Array.isArray(result) || result.length !== 2) {
           throw new RateLimitStoreUnavailableError();

@@ -1,12 +1,19 @@
-import { Redis } from "@upstash/redis";
+import Redis from "ioredis";
 
 let client: Redis | null = null;
 
 export function getRedis() {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
-  if (!url || !token) return null;
+  const url = process.env.UPSTASH_REDIS_URL?.trim();
+  if (!url) return null;
 
-  client ??= new Redis({ url, token });
+  if (!client) {
+    client = new Redis(url, {
+      connectTimeout: 5_000,
+      maxRetriesPerRequest: 1,
+    });
+    client.on("error", (error) => {
+      console.error("Redis connection error:", error);
+    });
+  }
   return client;
 }

@@ -86,11 +86,13 @@ describe("createRateLimiter", () => {
     let receivedKey = "";
     let receivedScript = "";
     let receivedWindow = 0;
+    let receivedNumKeys = 0;
     const redis: RedisRateLimitClient = {
-      async eval(script, keys, args) {
+      async eval(script, numKeys, ...args) {
         receivedScript = script;
-        receivedKey = keys[0] ?? "";
-        receivedWindow = Number(args[0]);
+        receivedNumKeys = numKeys;
+        receivedKey = String(args[0] ?? "");
+        receivedWindow = Number(args[1]);
         return [2, 750];
       },
       async del() {
@@ -110,6 +112,7 @@ describe("createRateLimiter", () => {
     });
     expect(receivedScript).toContain('redis.call("INCR", KEYS[1])');
     expect(receivedScript).toContain('redis.call("PEXPIRE", KEYS[1], ARGV[1])');
+    expect(receivedNumKeys).toBe(1);
     expect(receivedKey).not.toContain("private-user-id");
     expect(receivedWindow).toBe(1_000);
   });

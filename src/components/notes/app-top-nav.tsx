@@ -8,7 +8,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { TopNav, TopNavHeading } from "@astryxdesign/core/TopNav";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
-import { LogOut, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Info, LogOut, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   UserAvatar,
   refreshUserAvatarSeed,
@@ -41,6 +42,7 @@ export function AppTopNav({
   // Below the shell's side-nav breakpoint (lg) the drawer owns the theme and
   // account controls, so the compact top bar keeps only refresh and the menu.
   const isDrawerNav = useMediaQuery("(max-width: 1023px)");
+  const router = useRouter();
 
   return (
     <TopNav
@@ -104,6 +106,11 @@ export function AppTopNav({
                   label: "回收站",
                   icon: Trash2,
                   onClick: onOpenTrash,
+                },
+                {
+                  label: "关于",
+                  icon: Info,
+                  onClick: () => router.push("/about"),
                 },
                 { type: "divider" },
                 {
