@@ -13,7 +13,7 @@
 - **导出**：导出 Markdown 或 PDF，支持复制 Markdown 内容。
 - **多端体验**：桌面三栏布局、移动端单栏布局、自适应弹层、可调整侧边栏、笔记列表与 AI 面板宽度、编辑器放大模式。
 - **主题与外观**：云笺 / 宣纸 / 夜航 / 桃夭四套 Astryx 主题，每套都支持浅色 / 深色 / 跟随系统；颜色、圆角、字体、动效与控件形状随主题变化。
-- **账号与安全**：Better Auth 邮箱密码登录，分享密码使用 scrypt 哈希，解锁凭证带签名与有效期。
+- **账号与安全**：Better Auth 邮箱密码登录，注册支持 IP 白名单与按 IP 频率限制，分享密码使用 scrypt 哈希，解锁凭证带签名与有效期。
 
 ## 技术栈
 
@@ -56,6 +56,8 @@ DATABASE_URL=postgresql://user:password@host/db?sslmode=require
 # Better Auth
 BETTER_AUTH_SECRET=replace-with-a-long-random-secret
 BETTER_AUTH_URL=http://localhost:3000
+# 可选：仅允许这些 IP 注册（英文逗号分隔）；不设置时所有 IP 均可注册
+# REGISTER_IP_ALLOWLIST=127.0.0.1,203.0.113.10
 
 # AI 助手（OpenAI 兼容提供方）
 PROVIDER_BASE_URL=https://opencode.ai/inference/go/openai/v1
@@ -71,6 +73,7 @@ PROVIDER_API_KEY=replace-with-your-provider-key
 
 - `BETTER_AUTH_SECRET` 建议使用随机长字符串，例如 `openssl rand -base64 32`。
 - `BETTER_AUTH_URL` 必须指向应用的公开地址；生产环境用于生成分享链接和认证回调。
+- 注册默认对同一 IP 每小时限 5 次尝试（内存计数，多实例部署下各实例独立计数）；设置 `REGISTER_IP_ALLOWLIST` 后可进一步限定仅指定 IP 可注册。
 - 数据库连接使用 `@neondatabase/serverless`，请使用 Neon 提供的 PostgreSQL 连接串。
 
 ### 3. 初始化数据库
@@ -190,7 +193,7 @@ npx tsc --noEmit
 npm run build
 ```
 
-项目包含认证表单、分享链接、分享限流、数学公式等单元测试。提交前建议至少执行类型检查与测试。
+项目包含认证表单、注册 IP 限制、分享链接、分享限流、数学公式等单元测试。提交前建议至少执行类型检查与测试。
 
 ## 部署
 
@@ -198,7 +201,7 @@ npm run build
 
 1. 在 Neon 创建数据库，并执行 `npm run db:migrate`。
 2. 在部署平台配置 `DATABASE_URL_POOLED`、`DATABASE_URL`、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`，以及 AI 助手需要的 `PROVIDER_BASE_URL`、`PROVIDER_API_KEY`；图片附件还需要 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`AWS_ENDPOINT_URL_S3`、`AWS_REGION`（由 `neon deploy` 写入本地 `.env`，部署平台需手动添加）以及已创建的 `fibernote-uploads` 桶。
-3. `BETTER_AUTH_URL` 使用生产环境的公开域名；如需限制视觉模型，可配置 `PROVIDER_VISION_MODELS`。
+3. `BETTER_AUTH_URL` 使用生产环境的公开域名；如需限制注册来源 IP，可配置 `REGISTER_IP_ALLOWLIST`；如需限制视觉模型，可配置 `PROVIDER_VISION_MODELS`。
 4. 执行 `npm run build` 并部署。
 
 > 本项目为私有项目，未声明开源许可证。
@@ -336,7 +339,7 @@ npm run build
 
 ## 环境与数据库
 
-- 运行时数据库地址：`DATABASE_URL_POOLED`（回退 `DATABASE_URL`）；认证需要 `BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`。环境变量示例见 README。
+- 运行时数据库地址：`DATABASE_URL_POOLED`（回退 `DATABASE_URL`）；认证需要 `BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`；注册可选配置 `REGISTER_IP_ALLOWLIST`（英文逗号分隔的允许注册 IP 列表，未设置时所有 IP 均可注册，仍有每 IP 每小时 5 次限流）。环境变量示例见 README。
 - 使用 `@neondatabase/serverless`；`src/lib/db.ts` 是唯一的 Drizzle 实例，不要在别处新建连接池。
 - 新增服务端环境变量时同步更新 README 与部署配置；不要提交 `.env` / `.env.local`。
 
