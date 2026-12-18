@@ -65,7 +65,7 @@ import {
 } from "./note-markdown";
 import { NoteEditorMarkdownToolbar } from "./note-editor-markdown-toolbar";
 import { ShareDialog } from "./share-dialog";
-import { useNoteEditorDraft } from "./use-note-editor-draft";
+import { useNoteEditorDraft } from "@/hooks/use-note-editor-draft";
 
 const noteHighlightStyle = HighlightStyle.define([
   { tag: highlightTags.heading, color: "var(--color-text-primary)", fontWeight: "700" },

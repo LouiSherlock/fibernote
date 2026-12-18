@@ -101,6 +101,7 @@ import {
   parseWorkspaceRoute,
   tagPath,
 } from "./workspace-routing";
+import { useWorkspaceSelection } from "@/hooks/use-workspace-selection";
 
 function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
@@ -200,13 +201,7 @@ export function NotesWorkspace({
 
   // The layout owns the workspace fetch, so route state can be derived from
   // the URL immediately instead of waiting for a client-side request.
-  const {
-    isAllNotes: routeIsAllNotes,
-    folderId: routeFolderId,
-    tagId: routeTagId,
-    noteId: routeNoteId,
-    isTrash: routeIsTrash,
-  } = parseWorkspaceRoute(pathname);
+  const route = parseWorkspaceRoute(pathname);
 
   const [search, setSearch] = useState("");
   const [tagDialog, setTagDialog] = useState<TagDialogState>({
@@ -350,124 +345,26 @@ export function NotesWorkspace({
       window.removeEventListener("cloud-notes:unauthorized", onUnauthorized);
   }, [router]);
 
-  // The URL is the source of truth when the page is opened or refreshed.
-  useEffect(() => {
-    const ui = useUi.getState();
-    if (routeIsTrash) {
-      ui.showTrash();
-      ui.select(null);
-      return;
-    }
-    if (routeTagId) {
-      ui.filterByTag(routeTagId);
-      ui.select(routeNoteId);
-      return;
-    }
-    if (routeIsAllNotes) {
-      ui.selectFolder(ALL_NOTES_FOLDER_ID);
-      ui.select(routeNoteId);
-      return;
-    }
-    ui.selectFolder(routeFolderId);
-    ui.select(routeNoteId);
-  }, [routeFolderId, routeIsAllNotes, routeNoteId, routeTagId, routeIsTrash]);
-
-  useEffect(() => {
-    // A valid URL selection is authoritative. On initial mount this effect can
-    // run in the same commit as the URL -> UI effect, before Zustand has
-    // reflected that selection; do not overwrite it with the default folder.
-    if (
-      routeIsTrash ||
-      isTrashView ||
-      routeTagId ||
-      selectedTagId ||
-      routeIsAllNotes ||
-      (routeFolderId && folders.some((folder) => folder.id === routeFolderId)) ||
-      !defaultFolder
-    ) {
-      return;
-    }
-    if (
-      selectedFolderId !== ALL_NOTES_FOLDER_ID &&
-      !folders.some((folder) => folder.id === selectedFolderId)
-    ) {
-      selectFolder(defaultFolder.id);
-    }
-  }, [
-    defaultFolder,
+  useWorkspaceSelection({
+    route,
+    pathname,
+    router,
     folders,
-    isTrashView,
-    routeFolderId,
-    routeIsAllNotes,
-    routeIsTrash,
-    routeTagId,
-    selectFolder,
-    selectedFolderId,
-    selectedTagId,
-  ]);
-
-  // Desktop keeps a note open automatically; phones stay on the list until the
-  // reader chooses one.
-  useEffect(() => {
-    if (isLoading) return;
-    // Let the URL -> UI effect apply a bookmarked selection before automatic
-    // desktop selection considers opening the first list item.
-    if (routeNoteId && selectedId !== routeNoteId) return;
-    if (routeIsTrash || isTrashView) {
-      if (selectedId) select(null);
-      return;
-    }
-    const selectionExists = notes.some((note) => note.id === selectedId);
-    const listPath = activeTagId
-      ? tagPath(activeTagId)
-      : activeFolderId
-        ? folderPath(activeFolderId)
-        : "/notes";
-    if (pendingSelection.current) {
-      if (!notes.some((note) => note.id === pendingSelection.current)) return;
-      pendingSelection.current = null;
-      return;
-    }
-    if (isNarrow) {
-      if (selectedId && !selectionExists) {
-        select(null);
-        if (routeNoteId) router.replace(listPath);
-      }
-      return;
-    }
-    if (search.trim()) {
-      if (selectedId && !selectionExists) {
-        select(null);
-        if (routeNoteId) router.replace(listPath);
-      }
-      return;
-    }
-    if (selectionExists) return;
-    const nextNoteId = notes[0]?.id ?? null;
-    select(nextNoteId);
-    const nextPath = nextNoteId
-      ? activeTagId
-        ? tagPath(activeTagId, nextNoteId)
-        : activeFolderId
-          ? folderPath(activeFolderId, nextNoteId)
-          : allNotesPath(nextNoteId)
-      : listPath;
-    if (pathname !== nextPath) router.replace(nextPath);
-  }, [
-    activeFolderId,
-    activeTagId,
+    defaultFolder,
+    notes,
     isLoading,
     isNarrow,
     isTrashView,
-    notes,
-    pathname,
-    routeIsTrash,
-    routeNoteId,
-    router,
-    search,
-    select,
+    selectedFolderId,
+    selectedTagId,
     selectedId,
-  ]);
+    activeFolderId,
+    activeTagId,
+    search,
+    pendingSelection,
+    select,
+    selectFolder,
+  });
 
   function navigateTo(path: string) {
     if (path === pathname) return;
