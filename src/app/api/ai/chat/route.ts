@@ -1,7 +1,19 @@
-import { validateUIMessages } from "ai";
+import {
+  lastAssistantMessageIsCompleteWithToolCalls,
+  validateUIMessages,
+} from "ai";
 import { parseAiChatRequest, streamAssistantReply } from "@/lib/ai/assist";
 import { asAiError } from "@/lib/ai/client";
 import { AiError, toErrorBody } from "@/lib/ai/errors";
+import {
+  AiConversationError,
+  beginAiChatTurn,
+  finishAiAssistantMessage,
+} from "@/lib/ai/conversation-server";
+import {
+  getAssistantMessageStatus,
+  settleAbortedMessageParts,
+} from "@/lib/ai/conversation-persistence";
 import { hasImageParts, keepOwnedImageParts } from "@/lib/ai/image-parts";
 import {
   createNoteTools,
@@ -13,6 +25,7 @@ import { readModel, isVisionModel } from "@/lib/ai/settings";
 import { requireOwnedNote } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
 import { listFolders } from "@/lib/workspace-server";
+import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 
 export const maxDuration = 60;
 
@@ -58,29 +71,6 @@ export async function POST(request: Request) {
       });
     }
     const hasAttachedNotes = attachedAccess.length > 0;
-
-    let messages;
-    try {
-      messages = await validateUIMessages({ messages: input.messages });
-    } catch {
-      throw new AiError("invalid-request", "对话内容无效。");
-    }
-    // Signed image URLs expire after 7 days; keep them as-is (no re-signing)
-    // but drop references that are not ours.
-    messages = keepOwnedImageParts(messages, user.id);
-
-    const model = readModel({ model: input.model });
-    if (hasImageParts(messages) && !isVisionModel(model)) {
-      throw new AiError(
-        "invalid-request",
-        "当前模型不支持图片，请切换支持视觉的模型。",
-      );
-    }
-
-    // Edit mode always exposes workspace tools so explicit requests such as
-    // searching or restoring trash work without attaching a note; append and
-    // replace stay gated on an editable attached note. Ask mode can only read
-    // attached notes and has no tools when nothing is attached.
     const isEditMode = input.mode !== "ask";
     const canEditAttachedNote = hasAttachedNotes;
     const tools = isEditMode
@@ -90,6 +80,28 @@ export async function POST(request: Request) {
       : hasAttachedNotes
         ? createReadOnlyNoteTools()
         : undefined;
+
+    let messages: FibernoteUIMessage[];
+    try {
+      messages = await validateUIMessages<FibernoteUIMessage>({
+        messages: input.messages,
+        tools,
+      });
+    } catch {
+      throw new AiError("invalid-request", "对话内容无效。");
+    }
+    // Signed image URLs expire after 7 days; keep them as-is (no re-signing)
+    // but drop references that are not ours.
+    messages = keepOwnedImageParts(messages, user.id) as FibernoteUIMessage[];
+
+    const model = readModel({ model: input.model });
+    if (hasImageParts(messages) && !isVisionModel(model)) {
+      throw new AiError(
+        "invalid-request",
+        "当前模型不支持图片，请切换支持视觉的模型。",
+      );
+    }
+
     const folders = isEditMode ? await listFolders(user.id) : [];
     // The workspace's open folder decides where a new note lands; an unknown
     // id (folder deleted meanwhile) falls back to the note's own folder.
@@ -101,20 +113,79 @@ export async function POST(request: Request) {
       ? (folders.find((folder) => folder.id === activeFolderId) ?? null)
       : null;
 
-    const result = await streamAssistantReply({
-      messages,
-      attachedNotes: attachedAccess.map(({ id, title }) => ({ id, title })),
-      attachments: input.attachments,
-      model,
-      mode: input.mode,
-      signal: request.signal,
-      tools,
-      folders,
-      activeFolder,
-      canEditAttachedNote,
+    const lastMessage = messages.at(-1);
+    if (!lastMessage) throw new AiError("invalid-request", "对话内容无效。");
+
+    let userMessage: FibernoteUIMessage | undefined;
+    let assistantMessage: FibernoteUIMessage | undefined;
+    if (lastMessage.role === "user") {
+      userMessage = lastMessage;
+    } else if (
+      lastMessage.role === "assistant" &&
+      lastMessage.id === input.assistantMessageId &&
+      lastAssistantMessageIsCompleteWithToolCalls({ messages })
+    ) {
+      assistantMessage = lastMessage;
+    } else {
+      throw new AiError("invalid-request", "对话内容无效。");
+    }
+
+    await beginAiChatTurn({
+      userId: user.id,
+      conversationId: input.conversationId,
+      assistantMessageId: input.assistantMessageId,
+      userMessage,
+      assistantMessage,
+      attachments: input.messageAttachments,
+      images: input.messageImages,
+      notes: attachedAccess,
     });
 
+    let result;
+    try {
+      result = await streamAssistantReply({
+        messages,
+        attachedNotes: attachedAccess.map(({ id, title }) => ({ id, title })),
+        attachments: input.attachments,
+        model,
+        mode: input.mode,
+        signal: request.signal,
+        tools,
+        folders,
+        activeFolder,
+        canEditAttachedNote,
+      });
+    } catch (error) {
+      await finishAiAssistantMessage({
+        userId: user.id,
+        conversationId: input.conversationId,
+        messageId: input.assistantMessageId,
+        status: "failed",
+      });
+      throw error;
+    }
+
     return result.toUIMessageStreamResponse({
+      originalMessages: messages,
+      generateMessageId: () => input.assistantMessageId,
+      onEnd: async ({ responseMessage, isAborted, isCancelled, outcome }) => {
+        const status = getAssistantMessageStatus({
+          isAborted,
+          isCancelled,
+          outcome: outcome.status,
+          message: responseMessage,
+        });
+        await finishAiAssistantMessage({
+          userId: user.id,
+          conversationId: input.conversationId,
+          messageId: input.assistantMessageId,
+          parts:
+            status === "aborted"
+              ? settleAbortedMessageParts(responseMessage.parts)
+              : responseMessage.parts,
+          status,
+        });
+      },
       onError: (error) => {
         // Provider transport errors reach this callback raw; normalize them
         // so the client gets a useful network message instead of the generic
@@ -123,6 +194,9 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
+    if (error instanceof AiConversationError) {
+      return Response.json({ error: error.code }, { status: error.status });
+    }
     const { status, body: errorBody } = toErrorBody(error);
     return Response.json(errorBody, { status });
   }

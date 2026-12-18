@@ -10,6 +10,11 @@ import {
   MAX_ATTACHMENT_CHARS,
   MAX_ATTACHMENTS,
 } from "@/lib/ai/attachment-utils";
+import { MAX_IMAGES } from "@/lib/ai/image-utils";
+import {
+  attachmentSchema as persistedAttachmentSchema,
+  imageSchema as persistedImageSchema,
+} from "@/lib/ai/conversation-schema";
 import { AiError } from "@/lib/ai/errors";
 import { lastUserImageCount } from "@/lib/ai/image-parts";
 import { streamChatCompletion } from "@/lib/ai/client";
@@ -37,6 +42,8 @@ const attachedNoteSchema = z.object({
 });
 
 const chatRequestSchema = z.object({
+  conversationId: z.string().uuid(),
+  assistantMessageId: z.string().uuid(),
   attachedNotes: z
     .array(attachedNoteSchema)
     .max(MAX_ATTACHED_NOTES)
@@ -51,6 +58,11 @@ const chatRequestSchema = z.object({
     .optional(),
   folderId: z.string().uuid().optional(),
   attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).optional(),
+  messageAttachments: z
+    .array(persistedAttachmentSchema)
+    .max(MAX_ATTACHMENTS)
+    .optional(),
+  messageImages: z.array(persistedImageSchema).max(MAX_IMAGES).optional(),
   model: z.string().max(200).optional(),
   mode: z.enum(["ask", "edit"]).optional(),
   messages: z.array(z.unknown()).min(1).max(40),

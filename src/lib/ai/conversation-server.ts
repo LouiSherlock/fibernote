@@ -1,9 +1,12 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { aiConversations, aiMessages, type StoredAiImage } from "@/db/schema";
 import type { SaveAiConversationInput } from "@/lib/ai/conversation-schema";
+import type { AiAssistantMessageStatus } from "@/lib/ai/conversation-persistence";
 import { ownedImageKeyFromUrl } from "@/lib/ai/image-parts";
 import type {
   AiAttachment,
+  AiAttachedNote,
+  AiConversationImageRecord,
   AiConversationSnapshot,
   AiConversationSummary,
   AiImageAttachment,
@@ -97,9 +100,14 @@ export function conversationTitleFromMessages(
   const firstUser = messages.find((message) => message.role === "user");
   if (!firstUser) return "未命名会话";
 
-  const text = firstUser.parts
+  return conversationTitleFromParts(firstUser.parts);
+}
+
+function conversationTitleFromParts(parts: readonly unknown[]) {
+  const text = parts
     .filter(
-      (part) => part.type === "text" && typeof part.text === "string",
+      (part): part is Record<string, unknown> =>
+        isRecord(part) && part.type === "text" && typeof part.text === "string",
     )
     .map((part) => part.text as string)
     .join(" ")
@@ -182,6 +190,266 @@ function messageRows(
       message.id,
     ),
   }));
+}
+
+function partsRecord(parts: unknown[]) {
+  return parts as Record<string, unknown>[];
+}
+
+export async function beginAiChatTurn(input: {
+  userId: string;
+  conversationId: string;
+  assistantMessageId: string;
+  userMessage?: FibernoteUIMessage;
+  assistantMessage?: FibernoteUIMessage;
+  attachments?: AiAttachment[];
+  images?: AiConversationImageRecord[];
+  notes?: AiAttachedNote[];
+}) {
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    let [conversation] = await tx
+      .select()
+      .from(aiConversations)
+      .where(
+        and(
+          eq(aiConversations.id, input.conversationId),
+          eq(aiConversations.userId, input.userId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+
+    if (!conversation) {
+      const title = input.userMessage
+        ? conversationTitleFromParts(input.userMessage.parts)
+        : "未命名会话";
+      await tx
+        .insert(aiConversations)
+        .values({
+          id: input.conversationId,
+          userId: input.userId,
+          title,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+      [conversation] = await tx
+        .select()
+        .from(aiConversations)
+        .where(
+          and(
+            eq(aiConversations.id, input.conversationId),
+            eq(aiConversations.userId, input.userId),
+          ),
+        )
+        .for("update")
+        .limit(1);
+    }
+
+    if (!conversation) {
+      throw new AiConversationError("conversation_not_found", 404);
+    }
+
+    const [lastMessage] = await tx
+      .select({ seq: aiMessages.seq })
+      .from(aiMessages)
+      .where(eq(aiMessages.conversationId, input.conversationId))
+      .orderBy(desc(aiMessages.seq))
+      .limit(1);
+    const nextSeq = (lastMessage?.seq ?? -1) + 1;
+    let userSeq: number | null = null;
+
+    if (input.userMessage) {
+      const [existingUser] = await tx
+        .select()
+        .from(aiMessages)
+        .where(
+          and(
+            eq(aiMessages.conversationId, input.conversationId),
+            eq(aiMessages.messageId, input.userMessage.id),
+          ),
+        )
+        .limit(1);
+      if (existingUser && existingUser.seq < nextSeq - 2) {
+        throw new AiConversationError("message_id_conflict", 409);
+      }
+      const userParts = partsRecord(input.userMessage.parts);
+      const userImages = normalizeStoredImages(
+        input.userId,
+        input.images ?? [],
+        userParts,
+        input.userMessage.id,
+      );
+      if (existingUser && existingUser.role !== "user") {
+        throw new AiConversationError("message_id_conflict", 409);
+      }
+
+      if (existingUser) {
+        userSeq = existingUser.seq;
+        await tx
+          .update(aiMessages)
+          .set({
+            parts: userParts,
+            attachments: input.attachments ?? [],
+            images: userImages,
+            notes: input.notes ?? [],
+            status: "completed",
+          })
+          .where(eq(aiMessages.id, existingUser.id));
+      } else {
+        userSeq = nextSeq;
+        await tx.insert(aiMessages).values({
+          id: crypto.randomUUID(),
+          conversationId: input.conversationId,
+          messageId: input.userMessage.id,
+          seq: userSeq,
+          role: "user",
+          parts: userParts,
+          attachments: input.attachments ?? [],
+          images: userImages,
+          notes: input.notes ?? [],
+          status: "completed",
+        });
+      }
+    }
+
+    if (input.assistantMessage) {
+      if (input.assistantMessage.id !== input.assistantMessageId) {
+        throw new AiConversationError("invalid_assistant_message", 400);
+      }
+      const [assistant] = await tx
+        .select()
+        .from(aiMessages)
+        .where(
+          and(
+            eq(aiMessages.conversationId, input.conversationId),
+            eq(aiMessages.messageId, input.assistantMessageId),
+          ),
+        )
+        .limit(1);
+      if (!assistant || assistant.role !== "assistant") {
+        throw new AiConversationError("assistant_message_not_found", 404);
+      }
+      if (assistant.seq !== lastMessage?.seq) {
+        throw new AiConversationError("message_id_conflict", 409);
+      }
+      if (
+        assistant.status !== "waiting_for_tool" &&
+        assistant.status !== "failed" &&
+        assistant.status !== "aborted"
+      ) {
+        throw new AiConversationError("chat_turn_already_started", 409);
+      }
+      await tx
+        .update(aiMessages)
+        .set({
+          parts: partsRecord(input.assistantMessage.parts),
+          status: "streaming",
+        })
+        .where(eq(aiMessages.id, assistant.id));
+    } else {
+      if (userSeq === null) {
+        throw new AiConversationError("invalid_chat_turn", 400);
+      }
+      const [existingAssistant] = await tx
+        .select()
+        .from(aiMessages)
+        .where(
+          and(
+            eq(aiMessages.conversationId, input.conversationId),
+            eq(aiMessages.messageId, input.assistantMessageId),
+          ),
+        )
+        .limit(1);
+      if (existingAssistant) {
+        if (
+          existingAssistant.role !== "assistant" ||
+          existingAssistant.seq !== userSeq + 1
+        ) {
+          throw new AiConversationError("message_id_conflict", 409);
+        }
+        if (
+          existingAssistant.status !== "failed" &&
+          existingAssistant.status !== "aborted"
+        ) {
+          throw new AiConversationError("chat_turn_already_started", 409);
+        }
+        await tx
+          .update(aiMessages)
+          .set({ parts: [], status: "streaming" })
+          .where(eq(aiMessages.id, existingAssistant.id));
+      } else {
+        await tx.insert(aiMessages).values({
+          id: crypto.randomUUID(),
+          conversationId: input.conversationId,
+          messageId: input.assistantMessageId,
+          seq: userSeq + 1,
+          role: "assistant",
+          parts: [],
+          attachments: [],
+          images: [],
+          notes: [],
+          status: "streaming",
+        });
+      }
+    }
+
+    await tx
+      .update(aiConversations)
+      .set({
+        title: input.userMessage && userSeq === 0
+          ? conversationTitleFromParts(input.userMessage.parts)
+          : conversation.title,
+        updatedAt: now,
+      })
+      .where(eq(aiConversations.id, input.conversationId));
+  });
+}
+
+export async function finishAiAssistantMessage(input: {
+  userId: string;
+  conversationId: string;
+  messageId: string;
+  parts?: unknown[];
+  status: AiAssistantMessageStatus;
+}) {
+  const [conversation] = await db
+    .select({ id: aiConversations.id })
+    .from(aiConversations)
+    .where(
+      and(
+        eq(aiConversations.id, input.conversationId),
+        eq(aiConversations.userId, input.userId),
+      ),
+    )
+    .limit(1);
+  if (!conversation) return;
+
+  const update: {
+    status: AiAssistantMessageStatus;
+    parts?: Record<string, unknown>[];
+  } = {
+    status: input.status,
+    ...(input.parts ? { parts: partsRecord(input.parts) } : {}),
+  };
+  const [message] = await db
+    .update(aiMessages)
+    .set(update)
+    .where(
+      and(
+        eq(aiMessages.conversationId, input.conversationId),
+        eq(aiMessages.messageId, input.messageId),
+        eq(aiMessages.role, "assistant"),
+      ),
+    )
+    .returning({ id: aiMessages.id });
+  if (!message) return;
+
+  await db
+    .update(aiConversations)
+    .set({ updatedAt: new Date() })
+    .where(eq(aiConversations.id, input.conversationId));
 }
 
 export async function listAiConversations(

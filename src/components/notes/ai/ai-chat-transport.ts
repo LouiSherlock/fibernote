@@ -1,12 +1,20 @@
 import { DefaultChatTransport } from "ai";
 import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
-import type { AiMode } from "@/lib/ai/types";
+import type {
+  AiAttachment,
+  AiConversationImageRecord,
+  AiMode,
+} from "@/lib/ai/types";
 
 export interface TurnRequestBody {
+  conversationId: string;
+  assistantMessageId: string;
   /** Unified attached notes (current note + other notes); contents via tools. */
   attachedNotes?: { id: string; title: string }[];
   folderId?: string;
   attachments?: { name: string; content: string }[];
+  messageAttachments?: AiAttachment[];
+  messageImages?: AiConversationImageRecord[];
   model?: string;
   mode: AiMode;
 }

@@ -24,6 +24,7 @@ import {
   type FibernoteUIMessage,
   type NoteToolName,
 } from "@/lib/ai/note-tools";
+import { settleAbortedMessageParts } from "@/lib/ai/conversation-persistence";
 import {
   createNoteToolRuntime,
   type NoteToolTurnContext,
@@ -196,6 +197,15 @@ export function AiAssistantContent({
         });
     },
   });
+  const stopChat = useCallback(() => {
+    stop();
+    setMessages((currentMessages) =>
+      currentMessages.map((message) => ({
+        ...message,
+        parts: settleAbortedMessageParts(message.parts),
+      })),
+    );
+  }, [setMessages, stop]);
 
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
@@ -477,6 +487,7 @@ export function AiAssistantContent({
     historyError,
     conversations,
     activeConversationId,
+    ensureConversationId,
     isConversationListOpen,
     setIsConversationListOpen,
     hasLoadedConversationList,
@@ -488,12 +499,8 @@ export function AiAssistantContent({
     deleteConversation,
     clearConversations,
   } = useAiConversationHistory({
-    messages,
-    messageAttachments,
-    messageImages,
-    messageNotes,
     isGenerating,
-    stop,
+    stop: stopChat,
     resetChat: resetConversationContent,
     restoreChat: restoreConversationContent,
   });
@@ -690,6 +697,8 @@ export function AiAssistantContent({
       sentAttachmentsRef.current,
       attachments,
     );
+    const conversationId = ensureConversationId();
+    const assistantMessageId = crypto.randomUUID();
     if (attachedNotesPayload.length > 0) {
       pendingNotesRef.current = attachedNotesPayload.map((note) => ({
         ...note,
@@ -705,6 +714,8 @@ export function AiAssistantContent({
       userText: text,
     };
     const body: TurnRequestBody = {
+      conversationId,
+      assistantMessageId,
       attachedNotes: hasAttachedNotes ? attachedNotesPayload : undefined,
       folderId:
         mode !== "ask" && hasAttachedNotes
@@ -716,6 +727,19 @@ export function AiAssistantContent({
             content: attachment.content,
           }))
         : undefined,
+      messageAttachments: attachments.length > 0 ? attachments : undefined,
+      messageImages:
+        images.length > 0
+          ? images.map(
+              ({ id, name, key, mediaType, size }) => ({
+                id,
+                name,
+                key,
+                mediaType,
+                size,
+              }),
+            )
+          : undefined,
       model: selectedModel || undefined,
       mode,
     };
@@ -958,7 +982,7 @@ export function AiAssistantContent({
               draft={draft}
               onDraftChange={setDraft}
               onSubmit={(value) => void submit(value)}
-              onStop={stop}
+              onStop={stopChat}
               isStreaming={isStreaming}
               isConfigured={isConfigured}
               isUploading={isUploading}

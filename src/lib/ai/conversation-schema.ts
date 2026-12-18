@@ -6,12 +6,12 @@ import {
 import { MAX_IMAGES, MAX_IMAGE_BYTES } from "@/lib/ai/image-utils";
 import { MAX_ATTACHED_NOTES } from "@/lib/ai/types";
 
-const noteReferenceSchema = z.object({
+export const noteReferenceSchema = z.object({
   id: z.string().uuid(),
   title: z.string().max(500),
 });
 
-const attachmentSchema = z.object({
+export const attachmentSchema = z.object({
   id: z.string().min(1).max(200),
   name: z.string().min(1).max(500),
   content: z.string().max(MAX_ATTACHMENT_CHARS + 200),
@@ -19,7 +19,7 @@ const attachmentSchema = z.object({
   truncated: z.boolean(),
 });
 
-const imageSchema = z.object({
+export const imageSchema = z.object({
   id: z.string().min(1).max(200),
   name: z.string().min(1).max(500),
   key: z.string().min(1).max(500),

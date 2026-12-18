@@ -139,6 +139,16 @@ export const aiMessages = pgTable(
     messageId: text("message_id").notNull(),
     seq: integer("seq").notNull(),
     role: text("role").notNull(),
+    status: text("status")
+      .$type<
+        | "streaming"
+        | "waiting_for_tool"
+        | "completed"
+        | "aborted"
+        | "failed"
+      >()
+      .notNull()
+      .default("completed"),
     parts: jsonb("parts").$type<StoredAiMessagePart[]>().notNull().default([]),
     attachments: jsonb("attachments").$type<unknown[]>().notNull().default([]),
     images: jsonb("images").$type<StoredAiImage[]>().notNull().default([]),
