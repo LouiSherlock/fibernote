@@ -32,6 +32,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isUniqueViolation(error: unknown) {
+  if (!isRecord(error)) return false;
+  const cause = isRecord(error.cause) ? error.cause : null;
+  return error.code === "23505" || cause?.code === "23505";
+}
+
 function imageKeyFromPart(part: unknown, userId: string) {
   if (!isRecord(part)) return null;
   if (
@@ -207,7 +213,8 @@ export async function beginAiChatTurn(input: {
   notes?: AiAttachedNote[];
 }) {
   const now = new Date();
-  await db.transaction(async (tx) => {
+  try {
+    await db.transaction(async (tx) => {
     let [conversation] = await tx
       .select()
       .from(aiConversations)
@@ -404,7 +411,13 @@ export async function beginAiChatTurn(input: {
         updatedAt: now,
       })
       .where(eq(aiConversations.id, input.conversationId));
-  });
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AiConversationError("message_id_conflict", 409);
+    }
+    throw error;
+  }
 }
 
 export async function finishAiAssistantMessage(input: {
@@ -560,26 +573,33 @@ export async function createAiConversation(
   input: SaveAiConversationInput,
 ) {
   const now = new Date();
-  const conversation = await db.transaction(async (tx) => {
-    const [created] = await tx
-      .insert(aiConversations)
-      .values({
-        id: crypto.randomUUID(),
-        userId,
-        title: conversationTitleFromMessages(input.messages),
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+  try {
+    const conversation = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(aiConversations)
+        .values({
+          id: crypto.randomUUID(),
+          userId,
+          title: conversationTitleFromMessages(input.messages),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
 
-    if (input.messages.length > 0) {
-      await tx
-        .insert(aiMessages)
-        .values(messageRows(userId, created.id, input));
+      if (input.messages.length > 0) {
+        await tx
+          .insert(aiMessages)
+          .values(messageRows(userId, created.id, input));
+      }
+      return created;
+    });
+    return toSummary(conversation);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AiConversationError("message_id_conflict", 409);
     }
-    return created;
-  });
-  return toSummary(conversation);
+    throw error;
+  }
 }
 
 export async function saveAiConversation(
@@ -588,42 +608,49 @@ export async function saveAiConversation(
   input: SaveAiConversationInput,
 ) {
   const now = new Date();
-  const conversation = await db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(aiConversations)
-      .where(
-        and(
-          eq(aiConversations.id, conversationId),
-          eq(aiConversations.userId, userId),
-        ),
-      )
-      .limit(1);
-    if (!existing) {
-      throw new AiConversationError("conversation_not_found", 404);
-    }
+  try {
+    const conversation = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(aiConversations)
+        .where(
+          and(
+            eq(aiConversations.id, conversationId),
+            eq(aiConversations.userId, userId),
+          ),
+        )
+        .limit(1);
+      if (!existing) {
+        throw new AiConversationError("conversation_not_found", 404);
+      }
 
-    const [updated] = await tx
-      .update(aiConversations)
-      .set({
-        title: conversationTitleFromMessages(input.messages),
-        updatedAt: now,
-      })
-      .where(eq(aiConversations.id, conversationId))
-      .returning();
+      const [updated] = await tx
+        .update(aiConversations)
+        .set({
+          title: conversationTitleFromMessages(input.messages),
+          updatedAt: now,
+        })
+        .where(eq(aiConversations.id, conversationId))
+        .returning();
 
-    await tx
-      .delete(aiMessages)
-      .where(eq(aiMessages.conversationId, conversationId));
-
-    if (input.messages.length > 0) {
       await tx
-        .insert(aiMessages)
-        .values(messageRows(userId, conversationId, input));
+        .delete(aiMessages)
+        .where(eq(aiMessages.conversationId, conversationId));
+
+      if (input.messages.length > 0) {
+        await tx
+          .insert(aiMessages)
+          .values(messageRows(userId, conversationId, input));
+      }
+      return updated;
+    });
+    return toSummary(conversation);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AiConversationError("message_id_conflict", 409);
     }
-    return updated;
-  });
-  return toSummary(conversation);
+    throw error;
+  }
 }
 
 export async function clearAiConversations(userId: string) {

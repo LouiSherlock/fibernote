@@ -5,7 +5,12 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api-client";
 import { useWorkspaceQuery } from "@/hooks/use-workspace";
 import { fetchNote, noteKey, noteListKey } from "@/lib/workspace-query";
-import type { Folder, NoteListItem, Tag } from "@/lib/workspace-types";
+import type {
+  Folder,
+  Note,
+  NoteListItem,
+  Tag,
+} from "@/lib/workspace-types";
 
 const NO_FOLDERS: Folder[] = [];
 const NO_TAGS: Tag[] = [];
@@ -15,6 +20,9 @@ export interface NotesQuery {
   notes: NoteListItem[];
   isLoading: boolean;
   isSearching: boolean;
+  error: Error | null;
+  isRetrying: boolean;
+  retry: () => void;
 }
 
 export function useNotesQuery(
@@ -63,8 +71,13 @@ export function useNotesQuery(
 
   return {
     notes: result.data ?? NO_NOTES,
-    isLoading: result.isPending && !result.isPlaceholderData,
+    isLoading: result.isLoading,
     isSearching: hasPendingSearch,
+    error: result.error,
+    isRetrying: result.isFetching,
+    retry: () => {
+      void result.refetch();
+    },
   };
 }
 
@@ -82,15 +95,31 @@ export function useFolders(): Folder[] {
   );
 }
 
+export interface NoteDetailQuery {
+  note: Note | undefined;
+  isLoading: boolean;
+  error: Error | null;
+  isRetrying: boolean;
+  retry: () => void;
+}
+
 // Full note body. Cached per note, so reopening a note shows it immediately.
-export function useNoteDetail(id: string | null) {
-  const { data } = useQuery({
+export function useNoteDetail(id: string | null): NoteDetailQuery {
+  const result = useQuery({
     queryKey: noteKey(id ?? ""),
     queryFn: () => fetchNote(id ?? ""),
     enabled: Boolean(id),
     staleTime: 30_000,
   });
-  return data;
+  return {
+    note: result.data,
+    isLoading: result.isLoading,
+    error: result.error,
+    isRetrying: result.isFetching,
+    retry: () => {
+      void result.refetch();
+    },
+  };
 }
 
 export function useTags(): Tag[] {

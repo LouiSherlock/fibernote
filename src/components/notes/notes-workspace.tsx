@@ -18,11 +18,20 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
+import { VStack } from "@astryxdesign/core/VStack";
 import { useToast } from "@/hooks/use-toast";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { useImperativeAlertDialog } from "@astryxdesign/core/AlertDialog";
-import { useFolders, useNotesQuery, useNoteDetail, useNoteStats, useTags } from "@/hooks/use-notes";
+import {
+  useFolders,
+  useNotesQuery,
+  useNoteDetail,
+  useNoteStats,
+  useTags,
+} from "@/hooks/use-notes";
+import { useWorkspaceStatus } from "@/hooks/use-workspace";
 import { useDelayedLoading } from "@/hooks/use-delayed-loading";
+import { queryErrorMessage } from "@/lib/query-error";
 import type { AiNoteContext, NoteEditorActions } from "@/lib/ai/types";
 import type { NoteToolPort } from "@/lib/ai/note-tool-runtime";
 import {
@@ -242,7 +251,7 @@ export function NotesWorkspace({
   const selectedId = useUi((state) => state.selectedId);
   const selectedFolderId = useUi((state) => state.selectedFolderId);
   const selectedTagId = useUi((state) => state.selectedTagId);
-  const selectedNote = useNoteDetail(selectedId);
+  const { note: selectedNote } = useNoteDetail(selectedId);
   const isTrashView = useUi((state) => state.isTrashView);
   const errorMessage = useUi((state) => state.errorMessage);
   const select = useUi((state) => state.select);
@@ -282,6 +291,7 @@ export function NotesWorkspace({
 
   const folders = useFolders();
   const tags = useTags();
+  const workspaceStatus = useWorkspaceStatus();
   const defaultFolder = folders.find((folder) => folder.isDefault);
   const activeFolderId =
     selectedFolderId === ALL_NOTES_FOLDER_ID
@@ -297,7 +307,14 @@ export function NotesWorkspace({
     !isTrashView &&
     !activeTagId &&
     selectedFolderId === ALL_NOTES_FOLDER_ID;
-  const { notes, isLoading, isSearching } = useNotesQuery(
+  const {
+    notes,
+    isLoading,
+    isSearching,
+    error: notesError,
+    isRetrying: isNotesRetrying,
+    retry: retryNotes,
+  } = useNotesQuery(
     search,
     activeTagId ? null : activeFolderId,
     activeTagId,
@@ -308,6 +325,9 @@ export function NotesWorkspace({
   const {
     notes: trashedNotes,
     isLoading: isTrashLoading,
+    error: trashError,
+    isRetrying: isTrashRetrying,
+    retry: retryTrash,
   } = useNotesQuery("", null, null, true, isTrashSheetOpen);
   const stats = useNoteStats();
 
@@ -353,6 +373,7 @@ export function NotesWorkspace({
     defaultFolder,
     notes,
     isLoading,
+    hasError: Boolean(notesError),
     isNarrow,
     isTrashView,
     selectedFolderId,
@@ -1357,7 +1378,27 @@ export function NotesWorkspace({
     }
   }
 
-  const banner: ReactNode = errorMessage ? (
+  const workspaceErrorBanner = workspaceStatus.error ? (
+    <Banner
+      status="error"
+      title="工作区加载失败"
+      description={queryErrorMessage(
+        workspaceStatus.error,
+        "无法加载文件夹和标签，请检查网络后重试。",
+      )}
+      endContent={
+        <Button
+          label="重试"
+          variant="secondary"
+          size="sm"
+          isLoading={workspaceStatus.isRetrying}
+          isDisabled={workspaceStatus.isRetrying}
+          onClick={workspaceStatus.retry}
+        />
+      }
+    />
+  ) : null;
+  const operationErrorBanner = errorMessage ? (
     <Banner
       status="error"
       title="操作未完成"
@@ -1365,13 +1406,23 @@ export function NotesWorkspace({
       isDismissable
       onDismiss={() => setError(null)}
     />
-  ) : undefined;
+  ) : null;
+  const banner: ReactNode =
+    workspaceErrorBanner || operationErrorBanner ? (
+      <VStack gap={2} width="100%">
+        {workspaceErrorBanner}
+        {operationErrorBanner}
+      </VStack>
+    ) : undefined;
 
   const listPanelNode = (
     <NotesListPanel
       notes={notes}
       isLoading={isLoading}
       isSearching={isSearching}
+      error={notesError}
+      isRetrying={isNotesRetrying}
+      onRetry={retryNotes}
       search={search}
       selectedId={selectedId}
       folders={folders}
@@ -1662,6 +1713,9 @@ export function NotesWorkspace({
         onOpenChange={setIsTrashSheetOpen}
         notes={trashedNotes}
         isLoading={isTrashLoading}
+        error={trashError}
+        isRetrying={isTrashRetrying}
+        onRetry={retryTrash}
         isEmptying={emptyTrashMutation.isPending}
         onEmptyTrash={() => setIsEmptyTrashOpen(true)}
         onRestore={(note) => void restoreTrashedNote(note)}

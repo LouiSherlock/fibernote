@@ -24,6 +24,7 @@ interface UseWorkspaceSelectionOptions {
   defaultFolder: Folder | undefined;
   notes: NoteListItem[];
   isLoading: boolean;
+  hasError?: boolean;
   isNarrow: boolean;
   isTrashView: boolean;
   selectedFolderId: string | null;
@@ -45,6 +46,7 @@ export function useWorkspaceSelection({
   defaultFolder,
   notes,
   isLoading,
+  hasError = false,
   isNarrow,
   isTrashView,
   selectedFolderId,
@@ -124,7 +126,7 @@ export function useWorkspaceSelection({
   // Desktop keeps a note open automatically; phones stay on the list until the
   // reader chooses one.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || hasError) return;
     // Let the URL -> UI effect apply a bookmarked selection before automatic
     // desktop selection considers opening the first list item.
     if (routeNoteId && selectedId !== routeNoteId) return;
@@ -171,6 +173,7 @@ export function useWorkspaceSelection({
   }, [
     activeFolderId,
     activeTagId,
+    hasError,
     isLoading,
     isNarrow,
     isTrashView,

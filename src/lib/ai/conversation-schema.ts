@@ -36,7 +36,12 @@ export const saveAiConversationSchema = z.object({
         parts: z.array(z.record(z.string(), z.unknown())).max(400),
       }),
     )
-    .max(100),
+    .max(100)
+    .refine(
+      (messages) =>
+        new Set(messages.map((message) => message.id)).size === messages.length,
+      { message: "Duplicate message id." },
+    ),
   messageAttachments: z
     .record(z.string(), z.array(attachmentSchema).max(MAX_ATTACHMENTS))
     .default({}),

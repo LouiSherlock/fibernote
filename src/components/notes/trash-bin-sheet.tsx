@@ -12,6 +12,7 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
+import { QueryErrorState } from "@/components/common/query-error-state";
 import { VStack } from "@astryxdesign/core/VStack";
 import { FileText, RotateCcw, Trash2 } from "lucide-react";
 import type { NoteListItem } from "@/lib/workspace-types";
@@ -21,6 +22,9 @@ interface TrashBinSheetProps {
   onOpenChange: (isOpen: boolean) => void;
   notes: NoteListItem[];
   isLoading: boolean;
+  error?: Error | null;
+  isRetrying?: boolean;
+  onRetry: () => void;
   isEmptying: boolean;
   onEmptyTrash: () => void;
   onRestore: (note: NoteListItem) => void;
@@ -32,6 +36,9 @@ export function TrashBinSheet({
   onOpenChange,
   notes,
   isLoading,
+  error,
+  isRetrying = false,
+  onRetry,
   isEmptying,
   onEmptyTrash,
   onRestore,
@@ -78,6 +85,16 @@ export function TrashBinSheet({
             <Skeleton height={48} radius={2} index={1} />
             <Skeleton height={48} radius={2} index={2} />
           </VStack>
+        ) : error ? (
+          <QueryErrorState
+            isCompact
+            headingLevel={3}
+            title="回收站加载失败"
+            error={error}
+            fallbackDescription="无法加载回收站，请检查网络后重试。"
+            isRetrying={isRetrying}
+            onRetry={onRetry}
+          />
         ) : deferredNotes.length === 0 ? (
           <EmptyState
             isCompact

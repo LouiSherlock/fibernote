@@ -11,3 +11,20 @@ export function useWorkspaceQuery() {
     queryFn: () => apiRequest<Workspace>("/api/workspace"),
   });
 }
+
+export interface WorkspaceQueryStatus {
+  error: Error | null;
+  isRetrying: boolean;
+  retry: () => void;
+}
+
+export function useWorkspaceStatus(): WorkspaceQueryStatus {
+  const query = useWorkspaceQuery();
+  return {
+    error: query.error,
+    isRetrying: query.isFetching,
+    retry: () => {
+      void query.refetch();
+    },
+  };
+}

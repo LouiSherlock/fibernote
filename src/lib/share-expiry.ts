@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 export const SHARE_EXPIRY_PRESETS = ["1h", "1d", "7d", "1m"] as const;
+export const SHARE_MAX_EXPIRY_DAYS = 365;
+export const SHARE_MAX_EXPIRY_MS =
+  SHARE_MAX_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
 
 export type SharePreset = (typeof SHARE_EXPIRY_PRESETS)[number];
 
@@ -13,7 +16,7 @@ export type ShareExpiryInput = z.infer<typeof shareExpirySchema>;
 
 /**
  * Resolves a preset or an absolute time to the instant the link stops working.
- * Returns null when a custom time is not in the future.
+ * Returns null when a custom time is not in the future or exceeds the limit.
  */
 export function resolveShareExpiry(
   input: ShareExpiryInput,
@@ -21,7 +24,10 @@ export function resolveShareExpiry(
 ): Date | null {
   if ("expiresAt" in input) {
     const expiresAt = new Date(input.expiresAt);
-    return expiresAt.getTime() > now.getTime() ? expiresAt : null;
+    const time = expiresAt.getTime();
+    return time > now.getTime() && time <= now.getTime() + SHARE_MAX_EXPIRY_MS
+      ? expiresAt
+      : null;
   }
 
   switch (input.preset) {

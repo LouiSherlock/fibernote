@@ -38,6 +38,8 @@ import {
 } from "@/lib/share-query";
 import {
   resolveShareExpiry,
+  SHARE_MAX_EXPIRY_DAYS,
+  SHARE_MAX_EXPIRY_MS,
 } from "@/lib/share-expiry";
 import {
   isValidSharePassword,
@@ -131,6 +133,9 @@ export function ShareDialog({
   const [password, setPassword] = useState("");
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
   const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
+  const [maxCustomExpiry] = useState(() =>
+    toLocalDateTimeInput(new Date(Date.now() + SHARE_MAX_EXPIRY_MS)),
+  );
   const [copied, setCopied] = useState<
     "url" | "passwordLink" | "password" | null
   >(null);
@@ -208,7 +213,6 @@ export function ShareDialog({
     setCustomTokenModeChoice(
       customTokenInput ? { noteId, enabled: true } : null,
     );
-    setCustomTokenModeChoice(null);
     setPassword("");
     setError(null);
     toast({
@@ -272,11 +276,22 @@ export function ShareDialog({
     if (mode !== "off") {
       if (expiryChoice === "custom") {
         const expiresAt = new Date(customExpiry);
-        if (!customExpiry || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+        if (
+          !customExpiry ||
+          Number.isNaN(expiresAt.getTime()) ||
+          expiresAt.getTime() <= Date.now()
+        ) {
           setError("自定义有效期必须晚于当前时间。");
           return;
         }
-        expiry = { expiresAt: expiresAt.toISOString() };
+        const resolved = resolveShareExpiry({
+          expiresAt: expiresAt.toISOString(),
+        });
+        if (!resolved) {
+          setError(`自定义有效期最长不能超过 ${SHARE_MAX_EXPIRY_DAYS} 天。`);
+          return;
+        }
+        expiry = { expiresAt: resolved.toISOString() };
       } else {
         expiry = { preset: expiryChoice };
       }
@@ -595,11 +610,12 @@ export function ShareDialog({
                       if (error) setError(null);
                     }}
                     min={toLocalDateTimeInput(new Date())}
+                    max={maxCustomExpiry}
                     hasSeconds
                     placeholder="选择日期"
                     timePlaceholder="选择时间"
                     presentation="bottom-sheet"
-                    description="精确到秒，按你当前所在时区计算。"
+                    description={`精确到秒，按你当前所在时区计算，最长 ${SHARE_MAX_EXPIRY_DAYS} 天。`}
                   />
                 ) : presetPreview ? (
                   <HStack gap={1} vAlign="center" wrap="wrap">

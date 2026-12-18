@@ -101,7 +101,7 @@ export function UserAvatar({
       {...props}
       src={src}
       name={name}
-      alt={alt ?? `${name}的头像，点击更换`}
+      alt={alt ?? `${name}的头像`}
       size={size}
       tooltip={tooltip ?? (changeOnClick ? "点击更换头像" : name)}
       className={className}

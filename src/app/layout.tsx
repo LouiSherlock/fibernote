@@ -1,7 +1,6 @@
 import "./globals.css";
 import "katex/dist/katex.min.css";
 import "katex/dist/katex.min.css";
-import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
@@ -9,15 +8,8 @@ import zhCN from "@astryxdesign/core/locales/zh-CN.generated.js";
 import { ToastViewport } from "@astryxdesign/core/Toast";
 import { AppTheme } from "@/components/theme/app-theme";
 import { NavigationProgress } from "@/components/navigation-progress";
+import { alibabaPuHuiTi } from "@/lib/fonts";
 import { parseThemeMode, parseThemeSlug, THEME_COOKIE, THEME_SLUG_COOKIE } from "@/lib/theme-mode";
-
-const alibabaPuHuiTi = localFont({
-  src: "../../public/fonts/AlibabaPuHuiTi-3-55-Regular.ttf",
-  weight: "500",
-  style: "normal",
-  display: "swap",
-  variable: "--font-alibaba-puhuiti",
-});
 
 export const metadata: Metadata = {
   title: "云笺 · 个人知识空间",

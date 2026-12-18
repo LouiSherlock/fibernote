@@ -11,6 +11,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import zhCN from "@astryxdesign/core/locales/zh-CN.generated.js";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { AppTheme } from "@/components/theme/app-theme";
+import { alibabaPuHuiTi } from "@/lib/fonts";
 import { DEFAULT_THEME_SLUG } from "@/lib/theme-mode";
 
 function getErrorMessage(error: unknown) {
@@ -58,7 +59,7 @@ export default function GlobalError({
   const digest = getErrorDigest(error);
 
   return (
-    <html lang="zh-CN" dir="ltr">
+    <html lang="zh-CN" dir="ltr" className={alibabaPuHuiTi.variable}>
       <body>
         <InternationalizationProvider
           locale="zh-CN"

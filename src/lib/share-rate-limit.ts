@@ -31,16 +31,22 @@ export function resolveClientIp(request: Request): string {
   return resolveClientIpFromHeaders(request.headers);
 }
 
+export const UNLOCK_CLIENT_WINDOW_MS = 10 * 60 * 1000;
+export const UNLOCK_CLIENT_MAX_ATTEMPTS = 10;
+export const UNLOCK_TOKEN_GLOBAL_MAX_ATTEMPTS = 300;
+
 export const unlockClientLimiter = createRateLimiter({
   namespace: "share-unlock-client",
-  windowMs: 10 * 60 * 1000,
-  maxAttempts: 10,
+  windowMs: UNLOCK_CLIENT_WINDOW_MS,
+  maxAttempts: UNLOCK_CLIENT_MAX_ATTEMPTS,
 });
 
+// Keep a much looser global ceiling so one attacker cannot lock a share out
+// with a handful of requests from a single IP.
 export const unlockTokenLimiter = createRateLimiter({
   namespace: "share-unlock-token",
-  windowMs: 10 * 60 * 1000,
-  maxAttempts: 30,
+  windowMs: UNLOCK_CLIENT_WINDOW_MS,
+  maxAttempts: UNLOCK_TOKEN_GLOBAL_MAX_ATTEMPTS,
 });
 
 export const shareReadLimiter = createRateLimiter({

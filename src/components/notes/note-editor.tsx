@@ -45,6 +45,7 @@ import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
+import { QueryErrorState } from "@/components/common/query-error-state";
 import { useToast } from "@/hooks/use-toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -141,7 +142,13 @@ export function NoteEditor({
   onCreateTag,
   onExportPdf,
 }: NoteEditorProps) {
-  const note = useNoteDetail(id);
+  const {
+    note,
+    isLoading: isNoteLoading,
+    error: noteError,
+    isRetrying: isNoteRetrying,
+    retry: retryNote,
+  } = useNoteDetail(id);
   const tags = useTags();
   const isNarrow = useMediaQuery("(max-width: 767px)");
   const select = useUi((state) => state.select);
@@ -216,12 +223,39 @@ export function NoteEditor({
   }, [isNarrow]);
 
   if (!note) {
-    return (
-      <VStack height="100%" hAlign="center" vAlign="center" padding={8} gap={4}>
-        <VStack width="100%" maxWidth={200}>
-          <BrandIllustration />
+    if (isNoteLoading) {
+      return (
+        <VStack
+          height="100%"
+          hAlign="center"
+          vAlign="center"
+          padding={8}
+          gap={4}
+        >
+          <VStack width="100%" maxWidth={200}>
+            <BrandIllustration />
+          </VStack>
+          <Text type="large">正在打开笔记…</Text>
         </VStack>
-        <Text type="large">正在打开笔记…</Text>
+      );
+    }
+
+    return (
+      <VStack
+        height="100%"
+        hAlign="center"
+        vAlign="center"
+        padding={8}
+        gap={4}
+      >
+        <QueryErrorState
+          headingLevel={2}
+          title="无法打开笔记"
+          error={noteError}
+          fallbackDescription="无法加载笔记，请检查网络后重试。"
+          isRetrying={isNoteRetrying}
+          onRetry={retryNote}
+        />
       </VStack>
     );
   }

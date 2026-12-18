@@ -30,6 +30,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Token } from "@astryxdesign/core/Token";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
+import { QueryErrorState } from "@/components/common/query-error-state";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
   Download,
@@ -55,6 +56,9 @@ interface NotesListPanelProps {
   notes: Note[];
   isLoading: boolean;
   isSearching?: boolean;
+  error?: Error | null;
+  isRetrying?: boolean;
+  onRetry: () => void;
   search: string;
   selectedId: string | null;
   folders: Folder[];
@@ -375,6 +379,9 @@ export function NotesListPanel({
   notes,
   isLoading,
   isSearching = false,
+  error,
+  isRetrying = false,
+  onRetry,
   search,
   selectedId,
   folders,
@@ -556,6 +563,18 @@ export function NotesListPanel({
               <Skeleton height={48} radius={2} />
               <Skeleton height={48} radius={2} index={1} />
               <Skeleton height={48} radius={2} index={2} />
+            </VStack>
+          ) : error ? (
+            <VStack padding={2}>
+              <QueryErrorState
+                isCompact
+                headingLevel={3}
+                title={isTrashView ? "回收站加载失败" : "笔记列表加载失败"}
+                error={error}
+                fallbackDescription="无法加载笔记，请检查网络后重试。"
+                isRetrying={isRetrying}
+                onRetry={onRetry}
+              />
             </VStack>
           ) : deferredNotes.length === 0 ? (
             <VStack padding={2}>
