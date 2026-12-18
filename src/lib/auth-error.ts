@@ -51,6 +51,20 @@ export function localizeAuthError(
   }
 
   if (
+    code === "REGISTER_IP_NOT_ALLOWED" ||
+    normalized.includes("not allowed from this ip")
+  ) {
+    return "当前网络不允许注册，请更换网络后重试。";
+  }
+
+  if (
+    code === "REGISTER_IP_RATE_LIMITED" ||
+    normalized.includes("too many registration attempts")
+  ) {
+    return "当前 IP 注册次数过多，请稍后再试。";
+  }
+
+  if (
     code === "TOO_MANY_REQUESTS" ||
     normalized.includes("too many requests")
   ) {

@@ -10,16 +10,18 @@ export interface RateLimiter {
 
 const MAX_MAP_SIZE = 10_000;
 
-export function resolveClientIp(request: Request): string {
+type HeaderSource = { get: (name: string) => string | null };
+
+export function resolveClientIpFromHeaders(headers: HeaderSource): string {
   const platformIp =
-    request.headers.get("x-vercel-forwarded-for")?.split(",").at(-1)?.trim() ??
-    request.headers.get("cf-connecting-ip")?.trim() ??
-    request.headers.get("fly-client-ip")?.trim();
+    headers.get("x-vercel-forwarded-for")?.split(",").at(-1)?.trim() ??
+    headers.get("cf-connecting-ip")?.trim() ??
+    headers.get("fly-client-ip")?.trim();
   if (platformIp) return platformIp;
 
   // Use the rightmost entry appended by the trusted reverse proxy rather than
   // the client-controlled leftmost hop.
-  const forwarded = request.headers.get("x-forwarded-for");
+  const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
     const hops = forwarded
       .split(",")
@@ -29,8 +31,12 @@ export function resolveClientIp(request: Request): string {
     if (rightmost) return rightmost;
   }
 
-  const realIp = request.headers.get("x-real-ip")?.trim();
+  const realIp = headers.get("x-real-ip")?.trim();
   return realIp || "unknown";
+}
+
+export function resolveClientIp(request: Request): string {
+  return resolveClientIpFromHeaders(request.headers);
 }
 
 export function createRateLimiter(options: {

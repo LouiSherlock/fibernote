@@ -24,6 +24,21 @@ describe("localizeAuthError", () => {
     ).toBe("该邮箱已注册，请直接登录或更换其他邮箱。");
   });
 
+  it("translates registration IP restriction errors", () => {
+    expect(
+      localizeAuthError(
+        { body: { code: "REGISTER_IP_NOT_ALLOWED" } },
+        "register",
+      ),
+    ).toBe("当前网络不允许注册，请更换网络后重试。");
+    expect(
+      localizeAuthError(
+        { body: { code: "REGISTER_IP_RATE_LIMITED" } },
+        "register",
+      ),
+    ).toBe("当前 IP 注册次数过多，请稍后再试。");
+  });
+
   it("falls back to mode-specific Chinese messages for unknown errors", () => {
     expect(localizeAuthError({ message: "Unknown failure" }, "login")).toBe(
       "登录失败，请检查邮箱和密码后重试。",
