@@ -54,6 +54,10 @@ const TICKER_ITEMS = [
   "22 项笔记操作",
 ] as const;
 
+// Repeat the items inside each half so one half stays wider than the viewport
+// even on ultrawide screens; the -50% scroll then loops without gaps.
+const TICKER_REPEATS = 4;
+
 const MANIFESTO_ITEMS = [
   { glyph: "写", title: "写下来，不打断思路" },
   { glyph: "懂", title: "让它读懂你在写什么" },
@@ -322,12 +326,17 @@ function AboutTicker() {
       <div className="about-ticker-track" aria-hidden="true">
         {[0, 1].map((group) => (
           <div key={group} className="about-ticker-group">
-            {TICKER_ITEMS.map((item) => (
-              <span key={`${group}-${item}`} className="about-ticker-item">
-                {item}
-                <Asterisk size={18} strokeWidth={2.4} aria-hidden="true" />
-              </span>
-            ))}
+            {Array.from({ length: TICKER_REPEATS }, (_, copy) =>
+              TICKER_ITEMS.map((item) => (
+                <span
+                  key={`${group}-${copy}-${item}`}
+                  className="about-ticker-item"
+                >
+                  {item}
+                  <Asterisk size={18} strokeWidth={2.4} aria-hidden="true" />
+                </span>
+              )),
+            )}
           </div>
         ))}
       </div>

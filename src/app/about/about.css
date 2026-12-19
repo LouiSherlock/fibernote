@@ -12,6 +12,7 @@ html:has(.about-root) {
 }
 
 .about-root {
+  --about-container: 1280px;
   --about-paper: #f2efe4;
   --about-paper-hi: #fbf8ef;
   --about-paper-deep: #e7e0cf;
@@ -92,9 +93,9 @@ html:has(.about-root) {
 
 .about-wrap {
   width: 100%;
-  max-width: 1280px;
+  max-width: var(--about-container);
   margin-inline: auto;
-  padding-inline: clamp(20px, 4vw, 40px);
+  padding-inline: clamp(20px, 3.6vw, 48px);
 }
 
 .about-paper-section {
@@ -1085,7 +1086,8 @@ html:has(.about-root) {
 .about-ticker-track {
   display: flex;
   width: max-content;
-  animation: about-ticker-scroll 34s linear infinite;
+  animation: about-ticker-scroll 136s linear infinite;
+  will-change: transform;
 }
 
 .about-ticker.is-paused .about-ticker-track {
@@ -3567,7 +3569,7 @@ html:has(.about-root) {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  max-width: 1280px;
+  max-width: var(--about-container);
 }
 
 .about-flow-tabs {
@@ -4385,6 +4387,38 @@ html:has(.about-root) {
 }
 
 /* ---------- Responsive ---------- */
+
+@media (min-width: 1440px) {
+  .about-root {
+    --about-container: 1440px;
+  }
+
+  .about-hero-title {
+    font-size: clamp(3.35rem, 7.1vw, 7rem);
+  }
+
+  .about-hero-inner {
+    gap: clamp(32px, 4.5vw, 96px);
+  }
+
+  .about-sheet-float {
+    width: min(100%, 520px);
+  }
+}
+
+@media (min-width: 1760px) {
+  .about-root {
+    --about-container: 1600px;
+  }
+
+  .about-hero-title {
+    font-size: 7.25rem;
+  }
+
+  .about-sheet-float {
+    width: min(100%, 540px);
+  }
+}
 
 @media (max-width: 1120px) {
   .about-ai-body {
