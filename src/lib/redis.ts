@@ -3,7 +3,7 @@ import Redis from "ioredis";
 let client: Redis | null = null;
 
 export function getRedis() {
-  const url = process.env.UPSTASH_REDIS_URL?.trim();
+  const url = process.env.REDIS_URL?.trim();
   if (!url) return null;
 
   if (!client) {

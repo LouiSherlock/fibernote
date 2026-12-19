@@ -84,7 +84,7 @@ npm run db:migrate
 npm run dev
 ```
 
-打开 [http://localhost:3000](http://localhost:3000)，注册账号后即可使用。环境变量说明见 `.env.example`；生产环境必填项包括数据库连接、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`、AI 提供方配置与 `UPSTASH_REDIS_URL`。
+打开 [http://localhost:3000](http://localhost:3000)，注册账号后即可使用。环境变量说明见 `.env.example`；运行环境必填项包括数据库连接、`BETTER_AUTH_SECRET`、`BETTER_AUTH_URL`、AI 提供方配置与 `REDIS_URL`。
 
 ## 常用脚本
 

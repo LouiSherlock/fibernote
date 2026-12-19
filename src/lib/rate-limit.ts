@@ -116,22 +116,16 @@ export function createRedisRateLimitStore(
   };
 }
 
-let localStore: RateLimitCounterStore | null = null;
 let redisStore: RateLimitCounterStore | null = null;
 
 function defaultStore() {
   const redis = getRedis();
-  if (redis) {
-    redisStore ??= createRedisRateLimitStore(redis);
-    return redisStore;
-  }
-
-  if (process.env.NODE_ENV === "production") {
+  if (!redis) {
     throw new RateLimitStoreUnavailableError();
   }
 
-  localStore ??= createMemoryRateLimitStore();
-  return localStore;
+  redisStore ??= createRedisRateLimitStore(redis);
+  return redisStore;
 }
 
 function storageKey(namespace: string, identifier: string) {

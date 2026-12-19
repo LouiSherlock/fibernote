@@ -11,7 +11,8 @@ import { HttpsProxyAgent } from "https-proxy-agent";
 import { imageExtension, type ImageMediaType } from "@/lib/ai/image-utils";
 
 /** Private bucket that backs AI image attachments. */
-export const IMAGE_BUCKET = "fibernote-uploads";
+export const IMAGE_BUCKET =
+  process.env.S3_BUCKET?.trim() || "fibernote-uploads";
 // SigV4 presigned URLs are capped at one week by the AWS signer.
 export const IMAGE_URL_TTL_SECONDS = 60 * 60 * 24 * 7;
 
