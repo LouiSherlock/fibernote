@@ -15,8 +15,6 @@ import {
   Sparkles,
 } from "lucide-react";
 
-const FLOW_TABS = ["记下", "协作", "归档", "分享"] as const;
-
 function WriteSheet() {
   return (
     <div className="flow-sheet-inner">
@@ -184,29 +182,37 @@ function ShareSheet() {
 
 const FLOW_STEPS = [
   {
+    tab: "记下",
     word: "写",
     title: "打开一张白纸",
+    summary: "像打开一张纸一样开始，Markdown、公式与流程图即时呈现。",
     points: ["Markdown 即时预览", "数学公式与流程图", "随时保存，未保存会提醒"],
     visual: <WriteSheet />,
     accent: "lime",
   },
   {
+    tab: "协作",
     word: "协",
     title: "让 AI 读懂，再动手",
+    summary: "只在你授权时读取，AI 的回答可以直接变成笔记里的内容。",
     points: ["不附上笔记，AI 就不会读取", "每一步都真实写进笔记", "生成期间暂时锁定，避免误改"],
     visual: <CollaborateSheet />,
     accent: "coral",
   },
   {
+    tab: "归档",
     word: "藏",
     title: "把散落的想法收好",
-    points: ["全部笔记与自定义文件夹", "文件夹、标签与置顶", "误删可以从回收站找回"],
+    summary: "文件夹、标签、搜索与回收站，让每一条想法都能被找回。",
+    points: ["全部笔记与自定义文件夹", "标签、置顶与全文搜索", "误删可以从回收站找回"],
     visual: <ArchiveSheet />,
     accent: "lime",
   },
   {
+    tab: "分享",
     word: "享",
     title: "让一页纸走出去",
+    summary: "把一页笔记变成只读链接、密码页，或者一份可带走的文档。",
     points: ["公开、密码保护或关闭", "6 位访问密码，加密保存", "导出 Markdown、Word 或 PDF"],
     visual: <ShareSheet />,
     accent: "coral",
@@ -226,71 +232,72 @@ export function AboutFlow() {
     mm.add(
       {
         reduce: "(prefers-reduced-motion: reduce)",
-        desktop: "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
-        mobile: "(max-width: 1023px) and (prefers-reduced-motion: no-preference)",
+        desktopCompact:
+          "(min-width: 1024px) and (max-height: 860px) and (prefers-reduced-motion: no-preference)",
+        desktopTall:
+          "(min-width: 1024px) and (min-height: 861px) and (prefers-reduced-motion: no-preference)",
+        mobile:
+          "(max-width: 1023px) and (prefers-reduced-motion: no-preference)",
       },
       (context) => {
-        const { reduce, desktop, mobile } = context.conditions ?? {};
+        const { reduce, desktopCompact, desktopTall, mobile } =
+          context.conditions ?? {};
         const steps = gsap.utils.toArray<HTMLElement>(
           pinWrap.querySelectorAll(".about-flow-step"),
         );
-        const fill = pinWrap.querySelector<HTMLElement>(".about-flow-fill");
-        const tabs = gsap.utils.toArray<HTMLElement>(
-          pinWrap.querySelectorAll(".about-flow-tab"),
-        );
-        pinWrap.classList.remove("is-pinned");
-        const resetTargets = [...steps, ...tabs, ...(fill ? [fill] : [])];
-        gsap.set(resetTargets, { clearProps: "all" });
+        pinWrap.classList.remove("is-stacked");
+        gsap.set(steps, { clearProps: "all" });
 
         if (reduce || steps.length === 0) return;
 
-        if (desktop) {
-          pinWrap.classList.add("is-pinned");
-          gsap.set(steps, { autoAlpha: 0, y: 56, rotate: 1.1 });
-          gsap.set(steps[0], { autoAlpha: 1, y: 0, rotate: 0 });
-          if (fill) gsap.set(fill, { scaleX: 0, transformOrigin: "left center" });
-          gsap.set(tabs, { opacity: 0.38 });
-          gsap.set(tabs[0], { opacity: 1 });
+        if (desktopCompact || desktopTall) {
+          pinWrap.classList.add("is-stacked");
+          const scene = pinWrap.querySelector<HTMLElement>(".about-flow-scene");
+          if (!scene) return;
+
+          const styles = getComputedStyle(pinWrap);
+          const cardHeight =
+            parseFloat(styles.getPropertyValue("--flow-card-height")) || 500;
+          const reveal =
+            parseFloat(styles.getPropertyValue("--flow-reveal")) || 68;
+          const gap =
+            parseFloat(styles.getPropertyValue("--flow-gap")) || 28;
+          const top =
+            parseFloat(styles.getPropertyValue("--flow-top")) || 92;
+          const cardStep = cardHeight + gap;
+
+          gsap.set(steps, {
+            y: (index) => index * cardStep,
+            zIndex: (index) => index + 1,
+            force3D: true,
+          });
 
           const timeline = gsap.timeline({
-            defaults: { ease: "power2.inOut" },
+            defaults: { ease: "none" },
             scrollTrigger: {
-              trigger: pinWrap,
-              start: "top top",
-              end: () => `+=${window.innerHeight * 3}`,
-              pin: pinWrap.querySelector(".about-flow-stage"),
-              scrub: 0.8,
-              anticipatePin: 1,
+              trigger: scene,
+              start: () => `top ${top}px`,
+              end: () => `+=${cardStep * (steps.length - 1)}`,
+              scrub: 0.6,
               invalidateOnRefresh: true,
             },
           });
 
-          // Each stage gets a long settled hold with a short crossfade between
-          // stages: transitions start at 0.55 / 2.05 / 3.55 on a 5.28 timeline.
-          const transitionOffsets = [0.55, 2.05, 3.55];
-          steps.forEach((step, index) => {
-            if (index === 0) return;
-            const at = transitionOffsets[index - 1] ?? (index - 1) * 1.5 + 0.55;
-            const previous = steps[index - 1];
-            timeline
-              .to(previous, { autoAlpha: 0, y: -46, rotate: -1, duration: 0.4 }, at)
-              .to(tabs[index - 1], { opacity: 0.38, duration: 0.25 }, at)
-              .to(tabs[index], { opacity: 1, duration: 0.25 }, at + 0.12);
-            if (fill) {
-              timeline.to(
-                fill,
-                { scaleX: index / (steps.length - 1), duration: 0.5 },
-                at,
-              );
-            }
-            timeline.fromTo(
-              step,
-              { autoAlpha: 0, y: 64, rotate: 1.1 },
-              { autoAlpha: 1, y: 0, rotate: 0, duration: 0.55 },
-              at + 0.28,
+          // Each scroll step parks the incoming card over the previous one,
+          // leaving only its header strip exposed like a deck of sheets.
+          steps.slice(1).forEach((_, index) => {
+            const activeIndex = index + 1;
+            const followingCards = steps.slice(activeIndex);
+            timeline.to(
+              followingCards,
+              {
+                y: (targetIndex) =>
+                  activeIndex * reveal + targetIndex * cardStep,
+                duration: 1,
+              },
+              index,
             );
           });
-          timeline.to({}, { duration: 0.9 });
 
           return;
         }
@@ -299,12 +306,12 @@ export function AboutFlow() {
           steps.forEach((step) => {
             gsap.from(step, {
               autoAlpha: 0,
-              y: 44,
-              duration: 0.7,
+              y: 40,
+              duration: 0.65,
               ease: "power3.out",
               scrollTrigger: {
                 trigger: step,
-                start: "top 84%",
+                start: "top 88%",
                 once: true,
               },
             });
@@ -323,7 +330,7 @@ export function AboutFlow() {
     return () => {
       cancelled = true;
       mm.revert();
-      pinWrap.classList.remove("is-pinned");
+      pinWrap.classList.remove("is-stacked");
     };
   }, []);
 
@@ -345,53 +352,64 @@ export function AboutFlow() {
             </span>
           </span>
         </h2>
+        <p className="about-section-side about-section-side--dark" data-reveal>
+          从写下第一条笔记，到让 AI 协作、归档检索和只读分享，四个阶段都在同一个工作区里自然完成，不必切换工具。
+        </p>
       </div>
 
       <div className="about-flow-pin" ref={pinRef}>
-        <div className="about-flow-stage">
-          <div className="about-wrap about-flow-stage-inner">
-            <ol className="about-flow-tabs" aria-hidden="true">
-              {FLOW_TABS.map((tab, index) => (
-                <li key={tab} className="about-flow-tab">
-                  <span>{`0${index + 1}`}</span>
-                  {tab}
-                </li>
-              ))}
-              <li className="about-flow-rail" aria-hidden="true">
-                <span className="about-flow-fill" />
-              </li>
-            </ol>
+        <div className="about-wrap">
+          <div className="about-flow-scene">
+            <div className="about-flow-sticky">
+              <div className="about-flow-steps">
+                {FLOW_STEPS.map((step, index) => (
+                  <article
+                    key={step.word}
+                    className={`about-flow-step about-flow-step--${step.accent}`}
+                  >
+                    <header className="about-flow-card-head">
+                      <span className="about-flow-card-tab">
+                        <span className="about-flow-card-num">
+                          {`0${index + 1}`}
+                        </span>
+                        {step.tab}
+                      </span>
+                      <span className="about-flow-card-progress">
+                        {`0${index + 1} / 04`}
+                      </span>
+                    </header>
 
-            <div className="about-flow-steps">
-              {FLOW_STEPS.map((step, index) => (
-                <article
-                  key={step.word}
-                  className={`about-flow-step about-flow-step--${step.accent}`}
-                >
-                  <div className="about-flow-copy">
-                    <span className="about-flow-index">
-                      <b>{`0${index + 1}`}</b> / 04
-                    </span>
-                    <span className="about-flow-word" aria-hidden="true">
-                      {step.word}
-                    </span>
-                    <h3>{step.title}</h3>
-                    <ul className="about-flow-points">
-                      {step.points.map((point) => (
-                        <li key={point}>
-                          <Check size={14} aria-hidden="true" />
-                          {point}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="about-flow-visual">
-                    <span className="about-flow-back about-flow-back--lime" aria-hidden="true" />
-                    <span className="about-flow-back about-flow-back--paper" aria-hidden="true" />
-                    <div className="about-flow-sheet">{step.visual}</div>
-                  </div>
-                </article>
-              ))}
+                    <div className="about-flow-card-body">
+                      <div className="about-flow-copy">
+                        <span className="about-flow-word" aria-hidden="true">
+                          {step.word}
+                        </span>
+                        <h3>{step.title}</h3>
+                        <p className="about-flow-summary">{step.summary}</p>
+                        <ul className="about-flow-points">
+                          {step.points.map((point) => (
+                            <li key={point}>
+                              <Check size={14} aria-hidden="true" />
+                              {point}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="about-flow-visual">
+                        <span
+                          className="about-flow-back about-flow-back--lime"
+                          aria-hidden="true"
+                        />
+                        <span
+                          className="about-flow-back about-flow-back--paper"
+                          aria-hidden="true"
+                        />
+                        <div className="about-flow-sheet">{step.visual}</div>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
             </div>
           </div>
         </div>
