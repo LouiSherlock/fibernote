@@ -8,7 +8,13 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
 import Link from "next/link";
-import { startTransition, useActionState, useEffect } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Controller, useForm } from "react-hook-form";
 import { submitAuth } from "@/app/auth/actions";
 import { useToast } from "@/hooks/use-toast";
@@ -21,30 +27,47 @@ import {
 
 const initialState: AuthActionState = {};
 
+const defaultValues: AuthFormInput = {
+  mode: "login",
+  name: "",
+  email: "",
+  password: "",
+};
+
 export default function SignInPage() {
   const toast = useToast();
   const [actionState, formAction, isPending] = useActionState(
     submitAuth,
     initialState,
   );
+  const processedActionState = useRef<AuthActionState | null>(null);
   const {
     control,
     handleSubmit,
+    reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<AuthFormInput, undefined, AuthFormValues>({
     resolver: zodResolver(authFormSchema),
-    defaultValues: {
-      mode: "login",
-      name: "",
-      email: "",
-      password: "",
-    },
+    defaultValues,
     mode: "onTouched",
     reValidateMode: "onChange",
   });
 
+  // Cache Components keeps visited routes mounted in a hidden Activity. Clear
+  // the form when this page is hidden so switching pages starts fresh.
+  useLayoutEffect(() => {
+    return () => {
+      reset(defaultValues);
+    };
+  }, [reset]);
+
   useEffect(() => {
+    // React re-runs effects when a hidden Activity becomes visible again; only
+    // handle each action result once so stale errors are not replayed.
+    if (processedActionState.current === actionState) return;
+    processedActionState.current = actionState;
+
     for (const field of ["email", "password"] as const) {
       const message = actionState.errors?.[field]?.[0];
       if (message) {
