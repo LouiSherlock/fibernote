@@ -51,6 +51,13 @@ export function localizeAuthError(
   }
 
   if (
+    code === "REGISTER_DISABLED" ||
+    normalized.includes("registration is currently disabled")
+  ) {
+    return "当前暂不开放注册。";
+  }
+
+  if (
     code === "REGISTER_IP_NOT_ALLOWED" ||
     normalized.includes("not allowed from this ip")
   ) {

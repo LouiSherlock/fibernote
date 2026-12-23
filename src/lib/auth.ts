@@ -10,7 +10,10 @@ import {
   RateLimitStoreUnavailableError,
 } from "@/lib/rate-limit";
 import { checkLoginRateLimit } from "@/lib/login-rate-limit";
-import { checkRegisterIp } from "@/lib/register-ip-limit";
+import {
+  checkRegisterIp,
+  isRegistrationDisabled,
+} from "@/lib/register-ip-limit";
 
 const baseURL =
   process.env.BETTER_AUTH_URL ??
@@ -113,6 +116,13 @@ export const auth = betterAuth({
             });
           }
           return;
+        }
+
+        if (isRegistrationDisabled()) {
+          throw new APIError("UNAUTHORIZED", {
+            code: "REGISTER_DISABLED",
+            message: "Registration is currently disabled.",
+          });
         }
 
         const decision = await checkRegisterIp(headers);
