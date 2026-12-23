@@ -27,6 +27,11 @@ function storageProxy() {
   );
 }
 
+/** Proxy URL used for Neon Storage on networks that require one. */
+export function getStorageProxyUrl(): string | null {
+  return storageProxy() || null;
+}
+
 /**
  * Neon injects AWS_ENDPOINT_URL_S3 / AWS_REGION / AWS_ACCESS_KEY_ID /
  * AWS_SECRET_ACCESS_KEY for the linked branch. A proxy is only needed on

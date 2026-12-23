@@ -61,7 +61,11 @@ import {
   moveNoteToFolder,
   renameFolder as renameWorkspaceFolder,
 } from "@/lib/folder-store";
-import { clearLocalSessionData, logout } from "@/lib/logout";
+import {
+  logout,
+  redirectToLoginAfterSessionEnd,
+  SKIP_BEFOREUNLOAD_EVENT,
+} from "@/lib/logout";
 import {
   discardStashedDraft,
   readStashedDraft,
@@ -273,9 +277,21 @@ export function NotesWorkspace({
     };
   }, []);
 
+  const skipUnloadPromptRef = useRef(false);
+
+  useEffect(() => {
+    function onSkipBeforeUnload() {
+      skipUnloadPromptRef.current = true;
+    }
+    window.addEventListener(SKIP_BEFOREUNLOAD_EVENT, onSkipBeforeUnload);
+    return () =>
+      window.removeEventListener(SKIP_BEFOREUNLOAD_EVENT, onSkipBeforeUnload);
+  }, []);
+
   useEffect(() => {
     if (!hasUnsavedChanges) return;
     function onBeforeUnload(event: BeforeUnloadEvent) {
+      if (skipUnloadPromptRef.current) return;
       event.preventDefault();
       event.returnValue = "";
     }
@@ -377,16 +393,16 @@ export function NotesWorkspace({
       ? folders.filter((folder) => !batchSelectedFolderIds.has(folder.id))
       : folders;
 
-  // API calls dispatch this instead of hard-reloading the page.
+  // API calls dispatch this on 401 so the session is dropped and the page
+  // reloads to /login without leaving cached notes in memory.
   useEffect(() => {
     const onUnauthorized = () => {
-      void clearLocalSessionData();
-      router.replace("/login");
+      redirectToLoginAfterSessionEnd();
     };
     window.addEventListener("cloud-notes:unauthorized", onUnauthorized);
     return () =>
       window.removeEventListener("cloud-notes:unauthorized", onUnauthorized);
-  }, [router]);
+  }, []);
 
   useWorkspaceSelection({
     route,
@@ -1418,7 +1434,6 @@ export function NotesWorkspace({
   async function signOutAfterConfirmation() {
     try {
       await logout();
-      router.replace("/login");
     } catch (error) {
       setError(messageFromError(error));
       toast({ body: "退出登录失败，请重试。", type: "error" });

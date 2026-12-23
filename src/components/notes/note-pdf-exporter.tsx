@@ -32,6 +32,12 @@ import { noteMarkdownComponents } from "./note-markdown";
 type ExportableNote = Pick<Note, "title" | "content">;
 
 const UNSUPPORTED_COLOR_FN = /\b(?:oklch|oklab|lab|lch|color-mix)\(/i;
+// Let the diagram fall back to raw code slightly before the outer wait expires
+// so React has time to commit that fallback before capture.
+const MERMAID_DIAGRAM_FALLBACK_MS = Math.max(
+  1_000,
+  MERMAID_EXPORT_TIMEOUT_MS - 1_500,
+);
 
 function resolveColorToRgba(value: string, ctx: CanvasRenderingContext2D) {
   ctx.clearRect(0, 0, 1, 1);
@@ -141,7 +147,7 @@ function PdfMermaidDiagram({ source, label, tracker }: PdfMermaidDiagramProps) {
       // Fall back to the raw source block so capture never shows a loading label.
       setTimedOut(true);
       tracker.settle(id);
-    }, MERMAID_EXPORT_TIMEOUT_MS);
+    }, MERMAID_DIAGRAM_FALLBACK_MS);
     return () => clearTimeout(timer);
   }, [finished, id, tracker]);
 
@@ -282,11 +288,19 @@ export const NotePdfExporter = forwardRef<NotePdfExporterHandle>(
           const element = elementRef.current;
           if (!element) throw new Error("PDF content is not available.");
 
-          // Child mount effects have already registered every Mermaid instance.
+          // Markdown renders plugin diagrams after its first effects, so wait
+          // two frames before checking the tracker; otherwise Mermaid instances
+          // register after an empty wait already resolved and capture races the
+          // loading placeholder.
           const [{ default: html2pdf }] = await Promise.all([
             import("html2pdf.js"),
-            currentExport.mermaidTracker.waitForAll(MERMAID_EXPORT_TIMEOUT_MS),
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+            }),
           ]);
+          await currentExport.mermaidTracker.waitForAll(
+            MERMAID_EXPORT_TIMEOUT_MS,
+          );
           await document.fonts.ready;
           await new Promise<void>((resolve) => {
             requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
