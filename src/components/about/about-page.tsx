@@ -394,7 +394,7 @@ function AboutCta({ reducedMotion }: { reducedMotion: boolean }) {
           </h2>
           <div className="about-cta-actions" data-reveal>
             <motion.a
-              href="/login"
+              href="/auth/sign-in"
               className="about-btn about-btn--ink"
               whileHover={reducedMotion ? undefined : { y: -3 }}
               whileTap={reducedMotion ? undefined : { scale: 0.97 }}
@@ -460,7 +460,7 @@ function AboutFooter() {
           </div>
           <div>
             <h3>开始使用</h3>
-            <a href="/login">登录 / 注册</a>
+            <a href="/auth/sign-in">登录 / 注册</a>
             <a href="/notes">打开工作区</a>
             <a href="#top">回到顶部</a>
           </div>
@@ -730,7 +730,7 @@ export function AboutPage() {
           </nav>
 
           <div className="about-header-actions">
-            <a href="/login" className="about-nav-cta">
+            <a href="/auth/sign-in" className="about-nav-cta">
               开始书写
               <ArrowUpRight size={16} aria-hidden="true" />
             </a>
@@ -768,7 +768,7 @@ export function AboutPage() {
                     <ArrowUpRight size={16} aria-hidden="true" />
                   </a>
                 ))}
-                <a href="/login" className="about-mobile-cta" onClick={() => setMenuOpen(false)}>
+                <a href="/auth/sign-in" className="about-mobile-cta" onClick={() => setMenuOpen(false)}>
                   开始书写
                   <ArrowRight size={16} aria-hidden="true" />
                 </a>
@@ -815,7 +815,7 @@ export function AboutPage() {
 
               <div className="about-hero-actions">
                 <motion.a
-                  href="/login"
+                  href="/auth/sign-in"
                   className="about-btn about-btn--ink"
                   whileHover={reducedMotion ? undefined : { y: -3 }}
                   whileTap={reducedMotion ? undefined : { scale: 0.97 }}

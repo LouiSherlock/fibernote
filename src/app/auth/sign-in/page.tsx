@@ -8,9 +8,10 @@ import { HStack } from "@astryxdesign/core/HStack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
+import Link from "next/link";
 import { startTransition, useActionState, useEffect } from "react";
-import { Controller, useForm, useWatch } from "react-hook-form";
-import { submitAuth } from "@/app/(auth)/login/actions";
+import { Controller, useForm } from "react-hook-form";
+import { submitAuth } from "@/app/auth/actions";
 import {
   authFormSchema,
   type AuthActionState,
@@ -20,7 +21,7 @@ import {
 
 const initialState: AuthActionState = {};
 
-export function AuthForm() {
+export default function SignInPage() {
   const [actionState, formAction, isPending] = useActionState(
     submitAuth,
     initialState,
@@ -29,9 +30,7 @@ export function AuthForm() {
     clearErrors,
     control,
     handleSubmit,
-    register,
     setError,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<AuthFormInput, undefined, AuthFormValues>({
     resolver: zodResolver(authFormSchema),
@@ -44,10 +43,9 @@ export function AuthForm() {
     mode: "onTouched",
     reValidateMode: "onChange",
   });
-  const mode = useWatch({ control, name: "mode" });
 
   useEffect(() => {
-    for (const field of ["name", "email", "password"] as const) {
+    for (const field of ["email", "password"] as const) {
       const message = actionState.errors?.[field]?.[0];
       if (message) {
         setError(field, { type: "server", message });
@@ -60,37 +58,29 @@ export function AuthForm() {
     }
   }, [actionState, setError]);
 
-  function switchMode(nextMode: "login" | "register") {
-    if (nextMode === mode || isPending) return;
-    setValue("mode", nextMode);
-    setValue("password", "");
-    clearErrors();
-  }
-
   function onValid(values: AuthFormValues) {
     const formData = new FormData();
-    formData.set("mode", values.mode);
-    formData.set("name", values.name);
+    formData.set("mode", "login");
+    formData.set("name", "");
     formData.set("email", values.email);
     formData.set("password", values.password);
     startTransition(() => formAction(formData));
   }
 
-  const submit = handleSubmit(onValid);
-
   return (
-    <form className="login-form" onSubmit={submit} noValidate>
-      <input type="hidden" {...register("mode")} />
+    <form
+      className="login-form"
+      onSubmit={handleSubmit(onValid)}
+      noValidate
+    >
       <VStack height="100%" gap={8} vAlign="between" hAlign="stretch">
         <VStack gap={6} hAlign="stretch">
           <VStack gap={2}>
             <Heading level={1} type="display-2" textWrap="balance">
-              {mode === "login" ? "欢迎回来" : "创建账号"}
+              欢迎回来
             </Heading>
             <Text type="body" color="secondary">
-              {mode === "login"
-                ? "登录后，在所有设备上继续记录。"
-                : "注册一个账号，开始你的个人知识空间。"}
+              登录后，在所有设备上继续记录。
             </Text>
           </VStack>
 
@@ -105,39 +95,6 @@ export function AuthForm() {
           )}
 
           <VStack gap={4} hAlign="stretch">
-            {mode === "register" && (
-              <Controller
-                name="name"
-                control={control}
-                render={({ field }) => (
-                  <TextInput
-                    label="昵称"
-                    size="lg"
-                    placeholder="请输入昵称"
-                    value={field.value}
-                    onChange={(value) => {
-                      field.onChange(value);
-                      clearErrors("root.server");
-                    }}
-                    onBlur={field.onBlur}
-                    htmlName={field.name}
-                    autoComplete="name"
-                    enterKeyHint="next"
-                    hasClear
-                    hasAutoFocus
-                    statusVariant="attached"
-                    status={
-                      errors.name?.message
-                        ? { type: "error", message: errors.name.message }
-                        : undefined
-                    }
-                    isRequired
-                    isReadOnly={isPending}
-                  />
-                )}
-              />
-            )}
-
             <Controller
               name="email"
               control={control}
@@ -161,7 +118,6 @@ export function AuthForm() {
                   hasSpellCheck={false}
                   enterKeyHint="next"
                   hasClear
-                  hasAutoFocus={mode === "login"}
                   statusVariant="attached"
                   status={
                     errors.email?.message
@@ -190,9 +146,7 @@ export function AuthForm() {
                   }}
                   onBlur={field.onBlur}
                   htmlName={field.name}
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
+                  autoComplete="current-password"
                   enterKeyHint="done"
                   statusVariant="attached"
                   status={
@@ -207,7 +161,7 @@ export function AuthForm() {
             />
 
             <Button
-              label={mode === "login" ? "登录" : "注册"}
+              label="登录"
               variant="primary"
               size="lg"
               type="submit"
@@ -218,16 +172,15 @@ export function AuthForm() {
 
         <HStack gap={1} vAlign="center" wrap="wrap">
           <Text type="supporting" size="sm">
-            {mode === "login" ? "还没有账号？" : "已经有账号？"}
+            还没有账号？
           </Text>
           <Button
-            label={mode === "login" ? "注册" : "登录"}
+            as={Link}
+            href="/auth/sign-up"
+            label="注册"
             variant="ghost"
             size="sm"
             isDisabled={isPending}
-            onClick={() =>
-              switchMode(mode === "login" ? "register" : "login")
-            }
           />
         </HStack>
       </VStack>

@@ -489,6 +489,25 @@
   }
 
   /*
+   * Auth layout: the artwork column collapses below tablet width, matching
+   * the single-column form padding used on phones.
+   */
+  @media (max-width: 767px) {
+    .auth-shell {
+      padding: var(--spacing-4) !important;
+    }
+
+    .auth-form-column {
+      padding: var(--spacing-5) !important;
+      min-height: 0 !important;
+    }
+
+    .auth-visual-column {
+      display: none;
+    }
+  }
+
+  /*
    * Login panel: the form owns the left column and fills it, so the mode
    * switch can sit at the bottom like a footer link.
    */

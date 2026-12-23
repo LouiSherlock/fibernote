@@ -394,7 +394,7 @@ export function NotesWorkspace({
       : folders;
 
   // API calls dispatch this on 401 so the session is dropped and the page
-  // reloads to /login without leaving cached notes in memory.
+  // reloads to /auth/sign-in without leaving cached notes in memory.
   useEffect(() => {
     const onUnauthorized = () => {
       redirectToLoginAfterSessionEnd();

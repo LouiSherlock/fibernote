@@ -17,7 +17,7 @@ export default async function DashboardLayout({
   children: ReactNode;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
+  if (!session) redirect("/auth/sign-in");
 
   // Prefetch on the server so the first HTML already contains the workspace.
   // The client hydrates this cache instead of showing a loading state.

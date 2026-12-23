@@ -1,22 +1,28 @@
-"use client";
-
-import { AuthForm } from "@/components/forms/auth-form";
-import { BrandIllustration } from "@/components/forms/brand-illustration";
+import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { Card } from "@astryxdesign/core/Card";
 import { Center } from "@astryxdesign/core/Center";
 import { Grid } from "@astryxdesign/core/Grid";
 import { HStack } from "@astryxdesign/core/HStack";
-import { Icon } from "@astryxdesign/core/Icon";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
-import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { NotebookPen } from "lucide-react";
+import { BrandIllustration } from "@/components/forms/brand-illustration";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { auth } from "@/lib/auth";
+import { redirectToDefaultFolder } from "@/lib/default-folder-route";
+
+// Auth pages read the session cookie and redirect signed-in users.
+export const instant = false;
 
 function BrandMark() {
   return (
     <HStack gap={2} vAlign="center">
-      <Icon icon={NotebookPen} color="accent" size="lg" />
+      <NotebookPen
+        aria-hidden="true"
+        size={28}
+        style={{ color: "var(--color-accent)" }}
+      />
       <VStack gap={0}>
         <Text type="large" weight="semibold">
           云笺
@@ -31,7 +37,7 @@ function BrandMark() {
 
 function VisualPanel() {
   return (
-    <VStack padding={3} height="100%">
+    <VStack padding={3} height="100%" className="auth-visual-column">
       <VStack
         className="login-visual-panel"
         height="100%"
@@ -62,30 +68,44 @@ function VisualPanel() {
   );
 }
 
-export function LoginView() {
-  const isNarrow = useMediaQuery("(max-width: 767px)");
+export default async function AuthLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (session) await redirectToDefaultFolder(session.user.id);
 
   return (
-    <Center axis="both" padding={isNarrow ? 4 : 5} minHeight="100dvh">
+    <Center
+      axis="both"
+      padding={5}
+      minHeight="100dvh"
+      className="auth-shell"
+    >
       <VStack gap={3} width="100%" maxWidth={960} hAlign="stretch">
         <HStack hAlign="end">
           <ThemeToggle />
         </HStack>
 
         <Card padding={0} elevation="low">
-          <Grid columns={isNarrow ? 1 : 2} gap={0}>
+          <Grid
+            columns={{ minWidth: 320, max: 2, repeat: "fit" }}
+            gap={0}
+          >
             <VStack
-              padding={isNarrow ? 5 : 8}
-              minHeight={isNarrow ? undefined : 600}
+              padding={8}
+              minHeight={600}
               gap={6}
               hAlign="stretch"
+              className="auth-form-column"
             >
               <BrandMark />
               <VStack className="login-form-area" height="100%">
-                <AuthForm />
+                {children}
               </VStack>
             </VStack>
-            {isNarrow ? null : <VisualPanel />}
+            <VisualPanel />
           </Grid>
         </Card>
 
