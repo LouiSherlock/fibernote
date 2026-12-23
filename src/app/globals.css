@@ -573,4 +573,65 @@
       animation: none;
     }
   }
+
+  /*
+   * Route loading state: a centered ink ring with a pulsing center dot and
+   * theme-aware colors that work across every light and dark theme.
+   */
+  .app-loading-mark {
+    display: block;
+    width: var(--spacing-12);
+    height: var(--spacing-12);
+    overflow: visible;
+    color: var(--color-accent);
+  }
+
+  .app-loading-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--color-accent) 14%, transparent);
+    stroke-width: 4;
+  }
+
+  .app-loading-arc {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 86 71;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: app-loading-spin 0.9s linear infinite;
+  }
+
+  .app-loading-dot {
+    fill: currentColor;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: app-loading-pulse 1.3s ease-in-out infinite;
+  }
+
+  @keyframes app-loading-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes app-loading-pulse {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: scale(0.8);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.15);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-loading-arc,
+    .app-loading-dot {
+      animation: none;
+    }
+  }
 }
