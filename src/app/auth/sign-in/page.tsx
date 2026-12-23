@@ -1,7 +1,6 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
@@ -12,6 +11,7 @@ import Link from "next/link";
 import { startTransition, useActionState, useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { submitAuth } from "@/app/auth/actions";
+import { useToast } from "@/hooks/use-toast";
 import {
   authFormSchema,
   type AuthActionState,
@@ -22,12 +22,12 @@ import {
 const initialState: AuthActionState = {};
 
 export default function SignInPage() {
+  const toast = useToast();
   const [actionState, formAction, isPending] = useActionState(
     submitAuth,
     initialState,
   );
   const {
-    clearErrors,
     control,
     handleSubmit,
     setError,
@@ -54,9 +54,9 @@ export default function SignInPage() {
     const modeError = actionState.errors?.mode?.[0];
     const message = actionState.message ?? modeError;
     if (message) {
-      setError("root.server", { type: "server", message });
+      toast({ body: message, type: "error" });
     }
-  }, [actionState, setError]);
+  }, [actionState, setError, toast]);
 
   function onValid(values: AuthFormValues) {
     const formData = new FormData();
@@ -84,16 +84,6 @@ export default function SignInPage() {
             </Text>
           </VStack>
 
-          {errors.root?.server?.message && (
-            <Banner
-              status="error"
-              title={errors.root.server.message}
-              container="card"
-              isDismissable
-              onDismiss={() => clearErrors("root.server")}
-            />
-          )}
-
           <VStack gap={4} hAlign="stretch">
             <Controller
               name="email"
@@ -106,10 +96,7 @@ export default function SignInPage() {
                   placeholder="请输入邮箱"
                   inputMode="email"
                   value={field.value}
-                  onChange={(value) => {
-                    field.onChange(value);
-                    clearErrors("root.server");
-                  }}
+                  onChange={field.onChange}
                   onBlur={field.onBlur}
                   htmlName={field.name}
                   autoComplete="email"
@@ -140,10 +127,7 @@ export default function SignInPage() {
                   type="password"
                   placeholder="请输入密码"
                   value={field.value}
-                  onChange={(value) => {
-                    field.onChange(value);
-                    clearErrors("root.server");
-                  }}
+                  onChange={field.onChange}
                   onBlur={field.onBlur}
                   htmlName={field.name}
                   autoComplete="current-password"
