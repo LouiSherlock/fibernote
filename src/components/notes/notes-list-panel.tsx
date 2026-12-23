@@ -669,7 +669,7 @@ export function NotesListPanel({
                     className="search-tree-children"
                     paddingInlineStart={2}
                   >
-                    <List density="compact">
+                    <List>
                       {group.notes.map((note) => renderNoteItem(note))}
                     </List>
                   </VStack>
@@ -677,7 +677,7 @@ export function NotesListPanel({
               ))}
             </VStack>
           ) : (
-            <List density="compact">
+            <List>
               {deferredNotes.map((note) => renderNoteItem(note))}
             </List>
           )}

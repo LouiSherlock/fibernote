@@ -206,9 +206,9 @@ export function AiMessageList({
                 ) : null}
 
                 {text ? (
-                  <Markdown density="compact">{text}</Markdown>
+                  <Markdown>{text}</Markdown>
                 ) : tools.length === 0 ? (
-                  <Markdown density="compact">
+                  <Markdown>
                     {message.role === "user" ? "" : "正在思考…"}
                   </Markdown>
                 ) : null}
@@ -224,7 +224,7 @@ export function AiMessageList({
             width="100%"
             className="ai-answer-bubble"
           >
-            <Markdown density="compact">正在思考…</Markdown>
+            <Markdown>正在思考…</Markdown>
           </ChatMessageBubble>
         </ChatMessage>
       ) : null}

@@ -52,7 +52,7 @@ export function AiPreviewDialogs({
               {previewAttachment.chars.toLocaleString("zh-CN")} 字
               {previewAttachment.truncated ? "（已截断）" : ""}
             </Text>
-            <Markdown density="compact">{previewAttachment.content}</Markdown>
+            <Markdown>{previewAttachment.content}</Markdown>
           </VStack>
         ) : null}
       </AdaptiveDialog>

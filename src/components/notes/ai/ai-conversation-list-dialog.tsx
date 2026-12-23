@@ -91,7 +91,7 @@ export function AiConversationListDialog({
               还没有历史会话。开始对话后会自动保存到这里。
             </Text>
           ) : (
-            <List density="compact">
+            <List>
               {conversations.map((conversation) => {
                 const title = conversation.title.trim() || "未命名会话";
                 return (
