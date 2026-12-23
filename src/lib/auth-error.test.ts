@@ -37,6 +37,9 @@ describe("localizeAuthError", () => {
         "register",
       ),
     ).toBe("当前 IP 注册次数过多，请稍后再试。");
+    expect(
+      localizeAuthError({ body: { code: "REGISTER_DISABLED" } }, "register"),
+    ).toBe("当前暂不开放注册。");
   });
 
   it("translates login rate limit and unavailable limiter errors", () => {

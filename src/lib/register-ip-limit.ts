@@ -34,6 +34,13 @@ export function getRegisterIpAllowlist(): string[] {
   return parseRegisterIpAllowlist(process.env.REGISTER_IP_ALLOWLIST);
 }
 
+/** When true, every registration request is rejected with 401. */
+export function isRegistrationDisabled(
+  raw: string | undefined = process.env.REGISTER_DISABLED,
+): boolean {
+  return raw?.trim().toLowerCase() === "true";
+}
+
 export async function checkRegisterIp(
   headers: HeaderSource,
   options: {

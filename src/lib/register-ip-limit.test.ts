@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkRegisterIp,
+  isRegistrationDisabled,
   parseRegisterIpAllowlist,
 } from "@/lib/register-ip-limit";
 import { createRateLimiter } from "@/lib/share-rate-limit";
@@ -17,6 +18,15 @@ describe("register IP limit", () => {
       "203.0.113.10",
     ]);
     expect(parseRegisterIpAllowlist(undefined)).toEqual([]);
+  });
+
+  it("treats only true (case-insensitive, trimmed) as registration disabled", () => {
+    expect(isRegistrationDisabled("true")).toBe(true);
+    expect(isRegistrationDisabled(" TRUE ")).toBe(true);
+    expect(isRegistrationDisabled("false")).toBe(false);
+    expect(isRegistrationDisabled("1")).toBe(false);
+    expect(isRegistrationDisabled("")).toBe(false);
+    expect(isRegistrationDisabled(undefined)).toBe(false);
   });
 
   it("rejects IPs outside a configured allowlist", async () => {
