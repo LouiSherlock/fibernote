@@ -6,7 +6,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
+import dynamic from "next/dynamic";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -15,6 +17,7 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import {
   Layout,
   LayoutContent,
@@ -24,7 +27,6 @@ import {
 } from "@astryxdesign/core/Layout";
 import type { ResizableRegion } from "@astryxdesign/core/Resizable";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
@@ -32,25 +34,34 @@ import { Token } from "@astryxdesign/core/Token";
 import { NoteTimestamp } from "@/components/common/note-timestamp";
 import { QueryErrorState } from "@/components/common/query-error-state";
 import { VStack } from "@astryxdesign/core/VStack";
-import {
-  Download,
-  FileDown,
-  FileText,
-  FileType,
-  Folder as FolderIcon,
-  FolderInput,
-  ListChecks,
-  Pencil,
-  Pin,
-  PinOff,
-  Plus,
-  RotateCcw,
-  Share2,
-  Tag as TagIcon,
-  Tags,
-  Trash2,
-} from "lucide-react";
+import { FileText, Folder as FolderIcon, Pin } from "lucide-react";
 import type { Folder, NoteListItem as Note, Tag } from "@/lib/workspace-types";
+
+const loadNoteMenu = () => import("@/components/notes/note-menu");
+
+let noteMenuPreloaded = false;
+
+function preloadNoteMenu() {
+  if (noteMenuPreloaded) return;
+  noteMenuPreloaded = true;
+  void loadNoteMenu().catch(() => {
+    noteMenuPreloaded = false;
+  });
+}
+
+const NoteMenu = dynamic(loadNoteMenu, {
+  ssr: false,
+  loading: () => (
+    <IconButton
+      label="正在加载笔记菜单"
+      tooltip="更多"
+      size="sm"
+      variant="ghost"
+      icon={<Icon icon="moreHorizontal" />}
+      isLoading
+    />
+  ),
+});
 
 interface NotesListPanelProps {
   notes: Note[];
@@ -103,22 +114,10 @@ interface NoteRowProps {
   isCurrent: boolean;
   isBatchSelecting: boolean;
   isBatchSelected: boolean;
-  folders: Folder[];
-  tags: Tag[];
+  isMenuOpen: boolean;
+  menu: ReactNode;
   onSelect: (id: string) => void;
-  onRename: (note: Note) => void;
-  onShare: (note: Note) => void;
-  onToggleTag: (note: Note, tag: Tag) => void;
-  onCreateTag: () => void;
-  onExport: (note: Note) => void;
-  onExportWord: (note: Note) => void;
-  onExportPdf: (note: Note) => void;
-  onDelete: (note: Note) => void;
-  onTogglePin: (note: Note) => void;
-  onMoveNote: (note: Note, folderId: string) => void;
-  onRestore: (note: Note) => void;
-  onPermanentlyDelete: (note: Note) => void;
-  onStartBatchOperation: (note: Note) => void;
+  onOpenMenu: (noteId: string) => void;
   onToggleBatchSelect: (note: Note) => void;
 }
 
@@ -128,62 +127,20 @@ function NoteRow({
   isCurrent,
   isBatchSelecting,
   isBatchSelected,
-  folders,
-  tags,
+  isMenuOpen,
+  menu,
   onSelect,
-  onRename,
-  onShare,
-  onToggleTag,
-  onCreateTag,
-  onExport,
-  onExportWord,
-  onExportPdf,
-  onDelete,
-  onTogglePin,
-  onMoveNote,
-  onRestore,
-  onPermanentlyDelete,
-  onStartBatchOperation,
+  onOpenMenu,
   onToggleBatchSelect,
 }: NoteRowProps) {
   const checkboxRef = useRef<HTMLInputElement>(null);
   const title = note.title.trim() || "无标题";
   const isSelectable = isBatchSelecting;
-  const tagMenuItems = tags.length > 0
-    ? [
-        ...tags.map((tag) => ({
-          id: tag.id,
-          label: tag.name,
-          icon: note.tagIds.includes(tag.id) ? (
-            <Icon icon="check" color="accent" size="sm" />
-          ) : (
-            <Icon icon={TagIcon} color="secondary" size="sm" />
-          ),
-          onClick: () => onToggleTag(note, tag),
-        })),
-        { type: "divider" as const },
-        {
-          label: "新建标签",
-          icon: Plus,
-          onClick: onCreateTag,
-        },
-      ]
-    : [
-        {
-          label: "还没有标签",
-          icon: TagIcon,
-          isDisabled: true,
-        },
-        {
-          label: "新建标签",
-          icon: Plus,
-          onClick: onCreateTag,
-        },
-      ];
 
   return (
     <ListItem
       className="note-row"
+      data-menu-open={isMenuOpen ? "true" : undefined}
       label={title}
       startContent={
         isSelectable ? (
@@ -235,138 +192,22 @@ function NoteRow({
               gap={1}
               onClick={(event) => event.stopPropagation()}
             >
-              <DropdownMenu
-                button={{
-                  label: `更多笔记操作：${title}`,
-                  tooltip: "更多",
-                  size: "sm",
-                  variant: "ghost",
-                  isIconOnly: true,
-                  icon: <Icon icon="moreHorizontal" />,
-                }}
-                menuMaxHeight={800}
-                presentation="adaptive"
-                items={
-                  isTrashView
-                    ? [
-                        {
-                          label: "恢复笔记",
-                          icon: RotateCcw,
-                          onClick: () => onRestore(note),
-                        },
-                        {
-                          label: "永久删除",
-                          icon: Trash2,
-                          variant: "destructive" as const,
-                          onClick: () => onPermanentlyDelete(note),
-                        },
-                        { type: "divider" as const },
-                        {
-                          label: "导出",
-                          icon: Download,
-                          items: [
-                            {
-                              label: "Markdown",
-                              icon: Download,
-                              onClick: () => onExport(note),
-                            },
-                            {
-                              label: "Word",
-                              icon: FileType,
-                              onClick: () => onExportWord(note),
-                            },
-                            {
-                              label: "PDF",
-                              icon: FileDown,
-                              onClick: () => onExportPdf(note),
-                            },
-                          ],
-                        },
-                      ]
-                    : [
-                        {
-                          label: note.isPinned ? "取消置顶" : "置顶",
-                          icon: note.isPinned ? PinOff : Pin,
-                          onClick: () => onTogglePin(note),
-                        },
-                        {
-                          label: "重命名",
-                          icon: Pencil,
-                          onClick: () => onRename(note),
-                        },
-                        {
-                          label: "移动到文件夹",
-                          icon: FolderInput,
-                          items:
-                            folders.filter(
-                              (folder) => folder.id !== note.folderId,
-                            ).length > 0
-                              ? folders
-                                  .filter(
-                                    (folder) => folder.id !== note.folderId,
-                                  )
-                                  .map((folder) => ({
-                                    label: folder.name,
-                                    icon: FolderIcon,
-                                    onClick: () =>
-                                      onMoveNote(note, folder.id),
-                                  }))
-                              : [
-                                  {
-                                    label: "没有其他文件夹",
-                                    icon: FolderIcon,
-                                    isDisabled: true,
-                                  },
-                                ],
-                        },
-                        {
-                          label: "标记标签",
-                          icon: Tags,
-                          items: tagMenuItems,
-                        },
-                        { type: "divider" as const },
-                        {
-                          label: "导出",
-                          icon: Download,
-                          items: [
-                            {
-                              label: "Markdown",
-                              icon: Download,
-                              onClick: () => onExport(note),
-                            },
-                            {
-                              label: "Word",
-                              icon: FileType,
-                              onClick: () => onExportWord(note),
-                            },
-                            {
-                              label: "PDF",
-                              icon: FileDown,
-                              onClick: () => onExportPdf(note),
-                            },
-                          ],
-                        },
-                        { type: "divider" as const },
-                        {
-                          label: "分享",
-                          icon: Share2,
-                          onClick: () => onShare(note),
-                        },
-                        {
-                          label: "移入回收站",
-                          icon: Trash2,
-                          variant: "destructive" as const,
-                          onClick: () => onDelete(note),
-                        },
-                        { type: "divider" as const },
-                        {
-                          label: "批量操作",
-                          icon: ListChecks,
-                          onClick: () => onStartBatchOperation(note),
-                        },
-                      ]
-                }
-              />
+              {isMenuOpen && menu ? (
+                menu
+              ) : (
+                <IconButton
+                  id={`note-menu-trigger-${note.id}`}
+                  label={`更多笔记操作：${title}`}
+                  tooltip="更多"
+                  size="sm"
+                  variant="ghost"
+                  icon={<Icon icon="moreHorizontal" />}
+                  onClick={() => onOpenMenu(note.id)}
+                  onPointerEnter={preloadNoteMenu}
+                  onFocus={preloadNoteMenu}
+                  onTouchStart={preloadNoteMenu}
+                />
+              )}
             </HStack>
           </HStack>
         )
@@ -421,9 +262,23 @@ export function NotesListPanel({
 }: NotesListPanelProps) {
   const [inputValue, setInputValue] = useState(search);
   const [prevSearch, setPrevSearch] = useState(search);
+  const [openMenuNoteId, setOpenMenuNoteId] = useState<string | null>(null);
+  const [prevNotes, setPrevNotes] = useState(notes);
   if (search !== prevSearch) {
     setPrevSearch(search);
     setInputValue(search);
+  }
+  if (notes !== prevNotes) {
+    setPrevNotes(notes);
+    if (
+      openMenuNoteId !== null &&
+      !notes.some((note) => note.id === openMenuNoteId)
+    ) {
+      setOpenMenuNoteId(null);
+    }
+  }
+  if (isBatchSelecting && openMenuNoteId !== null) {
+    setOpenMenuNoteId(null);
   }
 
   const deferredSearch = useDeferredValue(search);
@@ -432,9 +287,29 @@ export function NotesListPanel({
   const isGroupedSearch = hasSearch && !isTrashView;
 
   const handleSearchChange = (nextValue: string) => {
+    setOpenMenuNoteId(null);
     setInputValue(nextValue);
     startTransition(() => {
       onSearchChange(nextValue);
+    });
+  };
+
+  const handleMenuClose = (noteId: string) => {
+    setOpenMenuNoteId(null);
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const hasOpenDialog = Array.from(
+        document.querySelectorAll('[role="dialog"], [role="alertdialog"]'),
+      ).some(
+        (element) =>
+          element instanceof HTMLElement && element.offsetParent !== null,
+      );
+      if (
+        (active == null || active === document.body) &&
+        !hasOpenDialog
+      ) {
+        document.getElementById(`note-menu-trigger-${noteId}`)?.focus();
+      }
     });
   };
 
@@ -460,33 +335,47 @@ export function NotesListPanel({
       .filter((group) => group.notes.length > 0);
   }, [deferredNotes, folders, isGroupedSearch]);
 
-  const renderNoteItem = (note: Note) => (
-    <NoteRow
-      key={note.id}
-      note={note}
-      isTrashView={isTrashView}
-      isCurrent={note.id === selectedId}
-      isBatchSelecting={isBatchSelecting}
-      isBatchSelected={batchSelectedIds.has(note.id)}
-      folders={folders}
-      tags={tags}
-      onSelect={onSelect}
-      onRename={onRename}
-      onShare={onShare}
-      onToggleTag={onToggleTag}
-      onCreateTag={onCreateTag}
-      onExport={onExport}
-      onExportWord={onExportWord}
-      onExportPdf={onExportPdf}
-      onDelete={onDelete}
-      onTogglePin={onTogglePin}
-      onMoveNote={onMoveNote}
-      onRestore={onRestore}
-      onPermanentlyDelete={onPermanentlyDelete}
-      onStartBatchOperation={onStartBatchOperation}
-      onToggleBatchSelect={onToggleBatchSelect}
-    />
-  );
+  const renderNoteItem = (note: Note) => {
+    const isMenuOpen = openMenuNoteId === note.id;
+    return (
+      <NoteRow
+        key={note.id}
+        note={note}
+        isTrashView={isTrashView}
+        isCurrent={note.id === selectedId}
+        isBatchSelecting={isBatchSelecting}
+        isBatchSelected={batchSelectedIds.has(note.id)}
+        isMenuOpen={isMenuOpen}
+        menu={
+          isMenuOpen ? (
+            <NoteMenu
+              note={note}
+              isTrashView={isTrashView}
+              folders={folders}
+              tags={tags}
+              onClose={() => handleMenuClose(note.id)}
+              onRename={onRename}
+              onShare={onShare}
+              onToggleTag={onToggleTag}
+              onCreateTag={onCreateTag}
+              onExport={onExport}
+              onExportWord={onExportWord}
+              onExportPdf={onExportPdf}
+              onDelete={onDelete}
+              onTogglePin={onTogglePin}
+              onMoveNote={onMoveNote}
+              onRestore={onRestore}
+              onPermanentlyDelete={onPermanentlyDelete}
+              onStartBatchOperation={onStartBatchOperation}
+            />
+          ) : null
+        }
+        onOpenMenu={setOpenMenuNoteId}
+        onSelect={onSelect}
+        onToggleBatchSelect={onToggleBatchSelect}
+      />
+    );
+  };
 
   const layout = (
     <Layout
