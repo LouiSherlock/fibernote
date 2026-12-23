@@ -1,5 +1,6 @@
 import {
   APICallError,
+  createDownload,
   generateText,
   RetryError,
   streamText,
@@ -8,7 +9,19 @@ import {
   type ToolSet,
 } from "ai";
 import { AiError } from "@/lib/ai/errors";
+import { MAX_IMAGE_BYTES } from "@/lib/ai/image-utils";
+import { createProxyFetch } from "@/lib/ai/proxy-fetch";
 import { aiProvider, readProviderAPIKey } from "@/lib/ai/settings";
+import { getStorageProxyUrl } from "@/lib/storage";
+
+const proxyUrl = getStorageProxyUrl();
+// Our whitelisted image parts may point at private S3 signed URLs; the AI SDK
+// downloads them server-side before sending them to vision models. Reuse the
+// storage proxy locally and bound each download to the image upload limit.
+const aiDownload = createDownload({
+  maxBytes: MAX_IMAGE_BYTES,
+  ...(proxyUrl ? { fetch: createProxyFetch(proxyUrl) } : {}),
+});
 
 export type ChatMessage = {
   role: "system" | "user" | "assistant";
@@ -111,6 +124,7 @@ export async function chatCompletion(
       ...(options.json ? { responseFormat: { type: "json" as const } } : {}),
       maxRetries: 0,
       timeout: options.timeoutMs ?? 60_000,
+      experimental_download: aiDownload,
       ...(options.signal ? { abortSignal: options.signal } : {}),
     });
   } catch (error) {
@@ -149,6 +163,7 @@ export function streamChatCompletion(
       // safe even with client-side tool calls.
       maxRetries: 1,
       timeout: options.timeoutMs ?? 60_000,
+      experimental_download: aiDownload,
       ...(options.signal ? { abortSignal: options.signal } : {}),
       ...(options.tools ? { tools: options.tools } : {}),
       ...(options.stopWhen ? { stopWhen: options.stopWhen } : {}),

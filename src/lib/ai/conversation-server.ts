@@ -622,6 +622,15 @@ export async function getAiConversation(
   const messages: FibernoteUIMessage[] = [];
 
   for (const row of rows) {
+    // An aborted or failed turn with no response parts should not come back
+    // as an empty assistant bubble on history reload.
+    if (
+      row.role === "assistant" &&
+      (row.status === "aborted" || row.status === "failed") &&
+      (!Array.isArray(row.parts) || row.parts.length === 0)
+    ) {
+      continue;
+    }
     messages.push({
       id: row.messageId,
       role: row.role as FibernoteUIMessage["role"],

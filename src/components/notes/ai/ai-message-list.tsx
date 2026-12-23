@@ -84,6 +84,20 @@ export function AiMessageList({
         const sentImages = messageImages[message.id] ?? [];
         const sentNotes = messageNotes[message.id] ?? [];
 
+        // Aborted/failed turns can leave an empty assistant placeholder in
+        // state or history; never render it as a permanent "thinking" bubble.
+        if (
+          message.role === "assistant" &&
+          !isStreamingMessage &&
+          !text &&
+          tools.length === 0 &&
+          sentAttachments.length === 0 &&
+          sentImages.length === 0 &&
+          sentNotes.length === 0
+        ) {
+          return null;
+        }
+
         return (
           <ChatMessage
             key={message.id}

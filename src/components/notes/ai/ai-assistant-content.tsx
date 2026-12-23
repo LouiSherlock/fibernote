@@ -247,15 +247,31 @@ export function AiAssistantContent({
       }
 
       setMessages((currentMessages) =>
-        currentMessages.map((message) => ({
-          ...message,
-          parts: settleAbortedMessageParts(
-            failPendingToolParts(message.parts, reasonText),
+        currentMessages
+          .map((message) => ({
+            ...message,
+            parts: settleAbortedMessageParts(
+              failPendingToolParts(message.parts, reasonText),
+            ),
+          }))
+          .filter(
+            (message) =>
+              message.role !== "assistant" || message.parts.length > 0,
           ),
-        })),
       );
       runtime.reset();
-      stop();
+      void stop()
+        .finally(() => {
+          // The SDK may insert an empty assistant message while aborting a
+          // request before its first chunk; drop that placeholder once settled.
+          setMessages((currentMessages) =>
+            currentMessages.filter(
+              (message) =>
+                message.role !== "assistant" || message.parts.length > 0,
+            ),
+          );
+        })
+        .catch(() => undefined);
       isBusyRef.current = false;
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
@@ -731,8 +747,11 @@ export function AiAssistantContent({
 
     // Synchronize the failed turn back into the composer once the hook reports
     // an error; defer to a microtask so state updates batch outside the effect.
+    // Keep the failure visible as a toast after clearing the hook error state.
+    const failureMessage = error.message || "AI 请求失败，请稍后重试。";
     queueMicrotask(() => {
       rollbackLastMessage();
+      toast({ body: failureMessage, type: "error" });
       clearError();
     });
   }, [clearError, error, messages, rollbackLastMessage, toast]);
