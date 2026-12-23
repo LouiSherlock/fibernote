@@ -103,7 +103,7 @@ export function TrashBinSheet({
             description="删除的笔记会暂存在这里，你可以恢复或永久删除。"
           />
         ) : (
-          <List density="compact">
+          <List>
             {deferredNotes.map((note) => (
               <ListItem
                 key={note.id}

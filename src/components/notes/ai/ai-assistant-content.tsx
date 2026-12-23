@@ -1103,7 +1103,6 @@ export function AiAssistantContent({
 
         <ChatLayout
           className="ai-chat"
-          density="compact"
           composer={
             <AiComposer
               draft={draft}

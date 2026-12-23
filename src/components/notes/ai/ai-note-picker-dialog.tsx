@@ -257,7 +257,6 @@ export function AiNotePickerDialog({
             <TreeList
               aria-label="按文件夹分组的笔记"
               items={treeItems}
-              density="compact"
               variant="lineGuides"
             />
           )}
