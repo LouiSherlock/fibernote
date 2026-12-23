@@ -93,9 +93,12 @@ export default function SignUpPage() {
   return (
     <form
       className="login-form"
+      action={formAction}
+      method="post"
       onSubmit={handleSubmit(onValid)}
       noValidate
     >
+      <input type="hidden" name="mode" value="register" />
       <VStack height="100%" gap={8} vAlign="between" hAlign="stretch">
         <VStack gap={6} hAlign="stretch">
           <VStack gap={2}>
