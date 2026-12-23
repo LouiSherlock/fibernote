@@ -11,7 +11,7 @@ let redirectingToLogin = false;
 
 /**
  * Clears stashed drafts and selection, cancels in-flight queries, and does a
- * full-page navigation to /login. A hard navigation discards the in-memory
+ * full-page navigation to /auth/sign-in. A hard navigation discards the in-memory
  * QueryClient (and all private cached notes) without calling clear() on active
  * queries, which would immediately refetch them and loop on 401 responses.
  */
@@ -26,7 +26,7 @@ export function redirectToLoginAfterSessionEnd() {
   getBrowserQueryClient()
     .cancelQueries()
     .catch(() => undefined);
-  window.location.replace("/login");
+  window.location.replace("/auth/sign-in");
 }
 
 export async function logout() {
