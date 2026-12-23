@@ -94,7 +94,6 @@ export default function SignInPage() {
     <form
       className="login-form"
       action={formAction}
-      method="post"
       onSubmit={handleSubmit(onValid)}
       noValidate
     >
