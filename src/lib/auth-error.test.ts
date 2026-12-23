@@ -39,6 +39,15 @@ describe("localizeAuthError", () => {
     ).toBe("当前 IP 注册次数过多，请稍后再试。");
   });
 
+  it("translates login rate limit and unavailable limiter errors", () => {
+    expect(
+      localizeAuthError({ body: { code: "LOGIN_RATE_LIMITED" } }, "login"),
+    ).toBe("登录尝试次数过多，请稍后再试。");
+    expect(
+      localizeAuthError({ body: { code: "RATE_LIMIT_UNAVAILABLE" } }, "login"),
+    ).toBe("服务暂时繁忙，请稍后重试。");
+  });
+
   it("falls back to mode-specific Chinese messages for unknown errors", () => {
     expect(localizeAuthError({ message: "Unknown failure" }, "login")).toBe(
       "登录失败，请检查邮箱和密码后重试。",

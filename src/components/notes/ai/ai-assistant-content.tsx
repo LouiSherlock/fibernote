@@ -24,7 +24,13 @@ import {
   type FibernoteUIMessage,
   type NoteToolName,
 } from "@/lib/ai/note-tools";
-import { settleAbortedMessageParts } from "@/lib/ai/conversation-persistence";
+import {
+  failPendingToolParts,
+  hasPendingAssistantToolParts,
+  isPendingToolPart,
+  settleAbortedMessageParts,
+  settleConversationToolParts,
+} from "@/lib/ai/conversation-persistence";
 import {
   createNoteToolRuntime,
   type NoteToolTurnContext,
@@ -87,6 +93,9 @@ export function AiAssistantContent({
   const [runtime] = useState(() => createNoteToolRuntime());
   const [transport] = useState(() => new FibernoteChatTransport());
   const turnContextRef = useRef<NoteToolTurnContext | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const turnGenerationRef = useRef(0);
+  const cancelledAssistantIdsRef = useRef<Set<string>>(new Set());
 
   const {
     messages,
@@ -99,10 +108,20 @@ export function AiAssistantContent({
     addToolOutput,
   } = useChat<FibernoteUIMessage>({
     transport,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    sendAutomaticallyWhen: (options) => {
+      const last = options.messages.at(-1);
+      if (last && cancelledAssistantIdsRef.current.has(last.id)) return false;
+      return lastAssistantMessageIsCompleteWithToolCalls(options);
+    },
     onToolCall: ({ toolCall }) => {
       const context = turnContextRef.current;
       if (!context) return;
+      const generation = turnGenerationRef.current;
+      const isStillCurrentTurn = () =>
+        generation === turnGenerationRef.current &&
+        turnContextRef.current?.turnId === context.turnId &&
+        !context.signal?.aborted;
+
       void runtime
         .run(
           {
@@ -114,6 +133,7 @@ export function AiAssistantContent({
           noteToolPortRef.current,
         )
         .then((output) => {
+          if (!isStillCurrentTurn()) return;
           if (isNoteToolName(toolCall.toolName)) {
             if (toolCall.toolName === "create_note") {
               const title =
@@ -184,6 +204,7 @@ export function AiAssistantContent({
           });
         })
         .catch((toolError) => {
+          if (!isStillCurrentTurn()) return;
           const errorText =
             toolError instanceof Error && toolError.message
               ? toolError.message
@@ -197,15 +218,55 @@ export function AiAssistantContent({
         });
     },
   });
+
+  const messagesRef = useRef(messages);
+  const isBusyRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
+  const hasStreamedRef = useRef(false);
+  const onBusyChangeRef = useRef(onBusyChange);
+  const onWritingChangeRef = useRef(onWritingChange);
+
+  // Aborts network/stream work, cancels queued tools, and settles every pending
+  // tool part locally to output-error without triggering auto-continuation.
+  const abortActiveTurnWork = useCallback(
+    (reasonText: string) => {
+      const context = turnContextRef.current;
+      if (context) runtime.cancelTurn(context.turnId);
+      turnContextRef.current = null;
+      turnGenerationRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+
+      for (const message of messagesRef.current) {
+        if (
+          message.role === "assistant" &&
+          message.parts.some((part) => isPendingToolPart(part))
+        ) {
+          cancelledAssistantIdsRef.current.add(message.id);
+        }
+      }
+
+      setMessages((currentMessages) =>
+        currentMessages.map((message) => ({
+          ...message,
+          parts: settleAbortedMessageParts(
+            failPendingToolParts(message.parts, reasonText),
+          ),
+        })),
+      );
+      runtime.reset();
+      stop();
+      isBusyRef.current = false;
+      hasSubmittedRef.current = false;
+      hasStreamedRef.current = false;
+      onBusyChangeRef.current?.(false);
+    },
+    [runtime, setMessages, stop],
+  );
+
   const stopChat = useCallback(() => {
-    stop();
-    setMessages((currentMessages) =>
-      currentMessages.map((message) => ({
-        ...message,
-        parts: settleAbortedMessageParts(message.parts),
-      })),
-    );
-  }, [setMessages, stop]);
+    abortActiveTurnWork("工具调用已停止。");
+  }, [abortActiveTurnWork]);
 
   const [draft, setDraft] = useState("");
   const [model, setModel] = useState(readStoredModel);
@@ -245,15 +306,10 @@ export function AiAssistantContent({
   const pendingImagesRef = useRef<AiImageAttachment[] | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
-  const isBusyRef = useRef(false);
-  const handledErrorRef = useRef<string | null>(null);
-  const hasSubmittedRef = useRef(false);
-  const hasStreamedRef = useRef(false);
+  const handledErrorRef = useRef<Error | null>(null);
   const [toolTimings] = useState(() => new Map<string, ToolTiming>());
   const toolTimeoutStopRef = useRef(false);
   const [toolClock, setToolClock] = useState(() => Date.now());
-  const onBusyChangeRef = useRef(onBusyChange);
-  const onWritingChangeRef = useRef(onWritingChange);
   const isWritingRef = useRef(false);
 
   useEffect(
@@ -313,6 +369,12 @@ export function AiAssistantContent({
   }, [noteId]);
 
   const resetConversationContent = useCallback(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    if (turnContextRef.current) runtime.cancelTurn(turnContextRef.current.turnId);
+    turnContextRef.current = null;
+    turnGenerationRef.current += 1;
+    cancelledAssistantIdsRef.current.clear();
     setAttachedNotes([]);
     setIsNotePickerOpen(false);
     setMessages([]);
@@ -329,7 +391,6 @@ export function AiAssistantContent({
     pendingImagesRef.current = null;
     runtime.reset();
     transport.setRequestBody(null);
-    turnContextRef.current = null;
     toolTimings.clear();
     hasSubmittedRef.current = false;
     hasStreamedRef.current = false;
@@ -345,7 +406,20 @@ export function AiAssistantContent({
 
   const restoreConversationContent = useCallback(
     (conversation: AiConversationSnapshot) => {
-      setMessages(conversation.messages);
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      if (turnContextRef.current) runtime.cancelTurn(turnContextRef.current.turnId);
+      turnContextRef.current = null;
+      turnGenerationRef.current += 1;
+      cancelledAssistantIdsRef.current.clear();
+      // A persisted waiting_for_tool/input-available call will never re-run in
+      // the browser; settle it as an error so opening history never deadlocks.
+      setMessages(
+        settleConversationToolParts(
+          conversation.messages,
+          "上次会话未完成的工具调用已中断。",
+        ),
+      );
       setMessageAttachments(conversation.messageAttachments ?? {});
       setMessageImages(conversation.messageImages ?? {});
       setMessageNotes(conversation.messageNotes ?? {});
@@ -367,7 +441,6 @@ export function AiAssistantContent({
       pendingImagesRef.current = null;
       runtime.reset();
       transport.setRequestBody(null);
-      turnContextRef.current = null;
       toolTimings.clear();
       hasSubmittedRef.current = false;
       hasStreamedRef.current = false;
@@ -382,6 +455,10 @@ export function AiAssistantContent({
     onBusyChangeRef.current = onBusyChange;
     onWritingChangeRef.current = onWritingChange;
   });
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   // Tool calls have no duration in the UI message stream, so time them from
   // the first render that shows the call until its output lands.
@@ -469,16 +546,7 @@ export function AiAssistantContent({
   }, [messages]);
 
   const isStreaming = status === "submitted" || status === "streaming";
-  const hasPendingTool = messages.some((message) =>
-    message.parts.some((raw) => {
-      const part = raw as unknown as ToolPartLike;
-      return (
-        toolNameOf(part) !== "" &&
-        part.state !== "output-available" &&
-        part.state !== "output-error"
-      );
-    }),
-  );
+  const hasPendingTool = hasPendingAssistantToolParts(messages);
   const isGenerating = isStreaming || hasPendingTool;
   const isWritingCurrentNote =
     isGenerating && hasPendingCurrentNoteWrite(messages);
@@ -533,14 +601,12 @@ export function AiAssistantContent({
   useEffect(() => {
     if (!hasTimedOutTool || toolTimeoutStopRef.current) return;
     toolTimeoutStopRef.current = true;
-    if (isStreaming) stop();
+    abortActiveTurnWork("工具调用超时，已结束等待。");
     toast({
-      body: isStreaming
-        ? "工具调用超时，已停止本次生成，请重试。"
-        : "工具调用未完成，请重试。",
+      body: "工具调用超时，已停止本次生成，你可以修改后继续提问。",
       type: "error",
     });
-  }, [hasTimedOutTool, isStreaming, stop, toast]);
+  }, [hasTimedOutTool, abortActiveTurnWork, toast]);
 
   const lastMessage = messages[messages.length - 1];
   const showsPendingAssistant =
@@ -589,9 +655,26 @@ export function AiAssistantContent({
     if (lastUserIndex < 0) return;
 
     const userMessage = messages[lastUserIndex];
+    const failedAssistant = messages
+      .slice(lastUserIndex + 1)
+      .find((message) => message.role === "assistant");
     const text = messageText(userMessage).trim();
     const failedImages = messageImages[userMessage.id] ?? [];
     const failedAttachments = messageAttachments[userMessage.id] ?? [];
+
+    // Also remove the turn already persisted by beginAiChatTurn so reloading
+    // history does not resurrect a message the UI rolled back.
+    if (activeConversationId) {
+      void apiRequest(`/api/ai/conversations/${activeConversationId}/rollback`, {
+        method: "POST",
+        body: {
+          userMessageId: userMessage.id,
+          ...(failedAssistant ? { assistantMessageId: failedAssistant.id } : {}),
+        },
+      }).catch((rollbackError: unknown) => {
+        console.error("Failed to roll back AI turn on server:", rollbackError);
+      });
+    }
 
     pendingImagesRef.current = null;
     pendingAttachmentsRef.current = null;
@@ -615,7 +698,14 @@ export function AiAssistantContent({
     if (failedAttachments.length > 0) {
       setAttachments((previous) => [...failedAttachments, ...previous]);
     }
-  }, [messages, messageImages, messageAttachments, setMessages, setDraft]);
+  }, [
+    activeConversationId,
+    messages,
+    messageImages,
+    messageAttachments,
+    setMessages,
+    setDraft,
+  ]);
 
   // A failed request leaves the user turn (and any partial reply) in the
   // transcript; put the text and attachments back into the composer instead.
@@ -624,8 +714,8 @@ export function AiAssistantContent({
       handledErrorRef.current = null;
       return;
     }
-    if (handledErrorRef.current === error.message) return;
-    handledErrorRef.current = error.message;
+    if (handledErrorRef.current === error) return;
+    handledErrorRef.current = error;
 
     // A provider connection can drop after a note tool already returned its
     // content. Keep that successful turn instead of rolling it back and
@@ -640,19 +730,29 @@ export function AiAssistantContent({
     }
 
     // Synchronize the failed turn back into the composer once the hook reports
-    // an error; this intentionally rolls back messages after render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    rollbackLastMessage();
+    // an error; defer to a microtask so state updates batch outside the effect.
+    queueMicrotask(() => {
+      rollbackLastMessage();
+      clearError();
+    });
   }, [clearError, error, messages, rollbackLastMessage, toast]);
 
   useEffect(
     () => () => {
+      // Cancel any tool queue and network requests when the panel unmounts so
+      // late callbacks cannot write to another note or start ghost turns.
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      if (turnContextRef.current) runtime.cancelTurn(turnContextRef.current.turnId);
+      turnContextRef.current = null;
+      turnGenerationRef.current += 1;
+      runtime.reset();
       if (isBusyRef.current) {
         isBusyRef.current = false;
-        onBusyChange?.(false);
+        onBusyChangeRef.current?.(false);
       }
     },
-    [onBusyChange],
+    [runtime],
   );
 
   function submit(value: string) {
@@ -706,21 +806,26 @@ export function AiAssistantContent({
     } else {
       pendingNotesRef.current = null;
     }
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+    turnGenerationRef.current += 1;
     turnContextRef.current = {
       turnId: crypto.randomUUID(),
       noteId: isCurrentNoteAttached ? targetNoteId : null,
       noteFolderId: liveContext?.folderId ?? null,
       activeFolderId: activeFolderId ?? null,
       userText: text,
+      signal: abortController.signal,
+      allowedReadNoteIds: attachedNotesPayload.map((note) => note.id),
+      discoveredNoteIds: new Set<string>(),
+      allowLiveDraft: isCurrentNoteAttached,
     };
     const body: TurnRequestBody = {
       conversationId,
       assistantMessageId,
       attachedNotes: hasAttachedNotes ? attachedNotesPayload : undefined,
       folderId:
-        mode !== "ask" && hasAttachedNotes
-          ? (activeFolderId ?? undefined)
-          : undefined,
+        mode !== "ask" ? (activeFolderId ?? undefined) : undefined,
       attachments: requestAttachments.length
         ? requestAttachments.map((attachment) => ({
             name: attachment.name,
@@ -777,6 +882,7 @@ export function AiAssistantContent({
   async function addAttachmentFiles(files: File[] | null) {
     if (!files?.length) return;
 
+    const uploadGeneration = turnGenerationRef.current;
     const slots = Math.max(0, MAX_ATTACHMENTS - attachments.length);
     if (slots === 0) {
       toast({
@@ -806,6 +912,8 @@ export function AiAssistantContent({
         }
 
         const result = await uploadAttachmentFile(file);
+        // Drop results that belong to a conversation the user already left.
+        if (uploadGeneration !== turnGenerationRef.current) return;
         setAttachments((previous) => [
           ...previous,
           {

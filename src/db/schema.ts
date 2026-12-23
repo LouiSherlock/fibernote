@@ -82,6 +82,14 @@ export const notes = pgTable(
   (table) => [
     index("notes_user_updated_idx").on(table.userId, table.updatedAt),
     uniqueIndex("notes_share_token_idx").on(table.shareToken),
+    index("notes_folder_id_idx").on(table.folderId),
+    index("notes_active_user_folder_updated_idx")
+      .on(table.userId, table.folderId, table.updatedAt)
+      .where(sql`${table.deletedAt} is null`),
+    index("notes_tag_ids_gin_idx").using(
+      "gin",
+      table.tagIds.op("jsonb_path_ops"),
+    ),
   ],
 );
 

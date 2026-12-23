@@ -2,14 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import {
-  useSaveNoteMutation,
-} from "@/hooks/use-workspace-mutations";
+import { useSaveNoteMutation } from "@/hooks/use-workspace-mutations";
 import type { AiNoteContext, NoteEditorActions } from "@/lib/ai/types";
 import { appendNoteContent, extractHeadingTitle } from "@/lib/ai/note-tool-utils";
+import {
+  clearStashedDraft,
+  DISCARD_DRAFT_EVENT,
+  readStashedDraft,
+  stashDraft,
+} from "@/lib/draft-session-store";
+import { saveNote } from "@/lib/note-store";
 import { patchNote } from "@/lib/workspace-query";
-import type { Note, Tag } from "@/lib/workspace-types";
+import type { Note, NotePatch, Tag } from "@/lib/workspace-types";
 
 interface NoteDraft {
   title: string;
@@ -20,15 +26,18 @@ interface NoteDraft {
 const EMPTY_DRAFT: NoteDraft = { title: "", content: "", tagIds: [] };
 
 function draftFrom(note: Note): NoteDraft {
-  return { title: note.title, content: note.content, tagIds: note.tagIds };
+  return { title: note.title, content: note.content, tagIds: [...note.tagIds] };
+}
+
+function sameTagIds(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
 function sameDraft(a: NoteDraft, b: NoteDraft) {
   return (
     a.title === b.title &&
     a.content === b.content &&
-    a.tagIds.length === b.tagIds.length &&
-    a.tagIds.every((id, index) => id === b.tagIds[index])
+    sameTagIds(a.tagIds, b.tagIds)
   );
 }
 
@@ -41,6 +50,7 @@ interface UseNoteEditorDraftOptions {
   note: Note | undefined;
   aiNoteRef?: MutableRefObject<AiNoteContext | null>;
   editorActionsRef?: MutableRefObject<NoteEditorActions | null>;
+  isLocked?: boolean;
   setError: (message: string | null) => void;
   setUnsavedChanges: (isUnsaved: boolean) => void;
 }
@@ -50,32 +60,59 @@ export function useNoteEditorDraft({
   note,
   aiNoteRef,
   editorActionsRef,
+  isLocked = false,
   setError,
   setUnsavedChanges,
 }: UseNoteEditorDraftOptions) {
   const toast = useToast();
   const saveMutation = useSaveNoteMutation(id);
-  const [draft, setDraft] = useState<NoteDraft | null>(null);
+  const saveAsync = saveMutation.mutateAsync;
+  const tagMutation = useMutation({
+    mutationFn: (patch: NotePatch) => saveNote({ id, ...patch }),
+  });
+  const pinMutation = useMutation({
+    mutationFn: (patch: NotePatch) => saveNote({ id, ...patch }),
+  });
+
+  const [draft, setDraft] = useState<NoteDraft | null>(() => {
+    const stashed = readStashedDraft(id);
+    return stashed ? { ...stashed, tagIds: [...stashed.tagIds] } : null;
+  });
   const [saved, setSaved] = useState<NoteDraft | null>(() =>
     note ? draftFrom(note) : null,
   );
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  const draftRef = useRef(draft);
 
-  // Keep the draft empty until the user edits so a clean editor reflects
-  // updates to the detail query, including changes made in another tab.
-  if (note && saved === null) {
-    setSaved(draftFrom(note));
-  }
+  const draftRef = useRef(draft);
+  const savedRef = useRef(saved);
+  const noteRef = useRef(note);
+  const isLockedRef = useRef(isLocked);
+  const mountedRef = useRef(true);
+  const inFlightSaveRef = useRef(false);
+  const queuedSaveRef = useRef(false);
+  const saveRef = useRef<() => Promise<void>>(async () => {});
 
   const value = draft ?? (note ? draftFrom(note) : EMPTY_DRAFT);
   const isDirty = draft !== null && saved !== null && !sameDraft(draft, saved);
+
+  // Mount/unmount bookkeeping and global unsaved flag.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      setUnsavedChanges(false);
+    };
+  }, [setUnsavedChanges]);
 
   useEffect(() => {
     setUnsavedChanges(isDirty);
   }, [isDirty, setUnsavedChanges]);
 
-  // Keep AI context current without sending a parent render on every keystroke.
+  useEffect(() => {
+    isLockedRef.current = isLocked;
+  }, [isLocked]);
+
+  // Sync the AI live context ref.
   useEffect(() => {
     if (!aiNoteRef) return;
     aiNoteRef.current = {
@@ -89,45 +126,102 @@ export function useNoteEditorDraft({
     };
   }, [aiNoteRef, id, note?.folderId, value.title, value.content]);
 
-  useEffect(() => () => setUnsavedChanges(false), [setUnsavedChanges]);
+  // Merge external field updates (rename, tag edits from the list, AI tag updates)
+  // into the baseline and any local draft so the next save never writes stale
+  // title/tags back over them. Unsaved local content is preserved.
+  useEffect(() => {
+    noteRef.current = note;
+    if (!note) return;
+    const previousSaved = savedRef.current;
+    if (!previousSaved) {
+      const nextSaved = draftFrom(note);
+      savedRef.current = nextSaved;
+      setSaved(nextSaved);
+      return;
+    }
+    const titleChanged = note.title !== previousSaved.title;
+    const tagsChanged = !sameTagIds(note.tagIds, previousSaved.tagIds);
+    if (!titleChanged && !tagsChanged) return;
 
-  function updateDraft(patch: Partial<NoteDraft>) {
+    const nextSaved: NoteDraft = {
+      ...previousSaved,
+      ...(titleChanged ? { title: note.title } : {}),
+      ...(tagsChanged ? { tagIds: [...note.tagIds] } : {}),
+    };
+    savedRef.current = nextSaved;
+    setSaved(nextSaved);
+
     const currentDraft = draftRef.current;
-    if (currentDraft === null && note) setSaved(draftFrom(note));
-    const next = { ...(currentDraft ?? value), ...patch };
+    if (currentDraft) {
+      const nextDraft: NoteDraft = {
+        ...currentDraft,
+        ...(titleChanged ? { title: note.title } : {}),
+        ...(tagsChanged ? { tagIds: [...note.tagIds] } : {}),
+      };
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
+      if (!sameDraft(nextDraft, nextSaved)) stashDraft(id, nextDraft);
+      else clearStashedDraft(id);
+    }
+  }, [note, id]);
+
+  // Explicit discard from the leave confirmation dialog.
+  useEffect(() => {
+    function onDiscard(event: Event) {
+      const detail = (event as CustomEvent<{ noteId?: unknown }>).detail;
+      if (detail?.noteId !== id) return;
+      draftRef.current = null;
+      setDraft(null);
+      clearStashedDraft(id);
+    }
+    window.addEventListener(DISCARD_DRAFT_EVENT, onDiscard);
+    return () => window.removeEventListener(DISCARD_DRAFT_EVENT, onDiscard);
+  }, [id]);
+
+  const updateDraft = useCallback((patch: Partial<NoteDraft>) => {
+    const fallback = noteRef.current ? draftFrom(noteRef.current) : EMPTY_DRAFT;
+    const next = { ...(draftRef.current ?? fallback), ...patch };
     draftRef.current = next;
     setDraft(next);
-  }
+
+    const baseline = savedRef.current;
+    if (baseline && !sameDraft(next, baseline)) stashDraft(id, next);
+    else clearStashedDraft(id);
+
+    if (aiNoteRef) {
+      aiNoteRef.current = {
+        id,
+        title: next.title,
+        content: next.content,
+        folderId: noteRef.current?.folderId,
+      };
+    }
+  }, [id, aiNoteRef]);
 
   /** Apply AI content to the draft without changing the current view mode. */
   function applyEditorContent(
     nextContent: string,
     mode: "append" | "replace",
   ) {
+    const current = draftRef.current ??
+      (noteRef.current ? draftFrom(noteRef.current) : EMPTY_DRAFT);
     const heading = extractHeadingTitle(nextContent);
     const nextTitle =
-      heading && (mode === "replace" || !value.title.trim())
+      heading && (mode === "replace" || !current.title.trim())
         ? heading.slice(0, 500)
-        : value.title;
+        : current.title;
 
-    // Keep follow-up AI requests in sync before React commits the next render.
-    if (aiNoteRef) {
-      aiNoteRef.current = {
-        id,
-        title: nextTitle,
-        content: nextContent,
-        folderId: note?.folderId,
-      };
-    }
     updateDraft({
       content: nextContent,
-      ...(nextTitle !== value.title ? { title: nextTitle } : {}),
+      ...(nextTitle !== current.title ? { title: nextTitle } : {}),
     });
   }
 
   function appendContent(content: string) {
     if (!content.trim()) return false;
-    applyEditorContent(appendNoteContent(value.content, content), "append");
+    const current = draftRef.current ??
+      (noteRef.current ? draftFrom(noteRef.current) : EMPTY_DRAFT);
+    applyEditorContent(appendNoteContent(current.content, content), "append");
     return true;
   }
 
@@ -139,16 +233,27 @@ export function useNoteEditorDraft({
 
   function applyTagIds(tagIds: string[]) {
     updateDraft({ tagIds });
-    setSaved((previous) => (previous ? { ...previous, tagIds } : previous));
+    const nextSaved = savedRef.current
+      ? { ...savedRef.current, tagIds: [...tagIds] }
+      : null;
+    savedRef.current = nextSaved;
+    setSaved(nextSaved);
   }
 
   const save = useCallback(async () => {
-    if (saveMutation.isPending) return;
-    if (!draft || !saved || sameDraft(draft, saved)) return;
+    if (isLockedRef.current) return;
+    // Queue a follow-up save instead of silently dropping Ctrl+S while saving.
+    if (inFlightSaveRef.current) {
+      queuedSaveRef.current = true;
+      return;
+    }
+    const snapshot = draftRef.current;
+    const baseline = savedRef.current;
+    if (!snapshot || !baseline || sameDraft(snapshot, baseline)) return;
 
-    const snapshot = draft;
+    inFlightSaveRef.current = true;
     try {
-      const savedNote = await saveMutation.mutateAsync({
+      const savedNote = await saveAsync({
         id,
         patch: {
           title: snapshot.title,
@@ -156,22 +261,46 @@ export function useNoteEditorDraft({
           tagIds: snapshot.tagIds,
         },
       });
-      setSaved(snapshot);
-      // An older response must not replace a newer unsaved draft in the cache.
-      const currentDraft = draftRef.current ?? draft;
-      if (sameDraft(currentDraft, snapshot)) {
-        patchNote(savedNote);
+      const nextSaved: NoteDraft = {
+        title: savedNote.title,
+        content: savedNote.content,
+        tagIds: savedNote.tagIds,
+      };
+      savedRef.current = nextSaved;
+      setSaved(nextSaved);
+      patchNote(savedNote);
+
+      const currentDraft = draftRef.current;
+      if (!currentDraft || sameDraft(currentDraft, snapshot)) {
         draftRef.current = null;
         setDraft(null);
+        clearStashedDraft(id);
+      } else {
+        stashDraft(id, currentDraft);
       }
-      setSavedAt(new Date().toISOString());
-      setError(null);
-      toast({ body: "笔记已保存。" });
+
+      if (mountedRef.current) {
+        setSavedAt(new Date().toISOString());
+        setError(null);
+        toast({ body: "笔记已保存。" });
+      }
     } catch (error) {
-      setError(errorMessage(error));
-      toast({ body: "保存失败，请重试。", type: "error" });
+      if (mountedRef.current) {
+        setError(errorMessage(error));
+        toast({ body: "保存失败，请重试。", type: "error" });
+      }
+    } finally {
+      inFlightSaveRef.current = false;
+      if (queuedSaveRef.current) {
+        queuedSaveRef.current = false;
+        void saveRef.current();
+      }
     }
-  }, [draft, saved, saveMutation, id, setError, toast]);
+  }, [id, saveAsync, setError, toast]);
+
+  useEffect(() => {
+    saveRef.current = save;
+  }, [save]);
 
   useEffect(() => {
     if (!editorActionsRef) return;
@@ -197,6 +326,7 @@ export function useNoteEditorDraft({
   }, [save]);
 
   async function toggleTag(tag: Tag) {
+    if (isLockedRef.current) return;
     const currentTagIds = draftRef.current?.tagIds ?? value.tagIds;
     const isAdding = !currentTagIds.includes(tag.id);
     const nextTagIds = isAdding
@@ -206,13 +336,12 @@ export function useNoteEditorDraft({
     // Tags persist immediately; title and body remain part of the unsaved draft.
     updateDraft({ tagIds: nextTagIds });
     try {
-      const savedNote = await saveMutation.mutateAsync({
-        id,
-        patch: { tagIds: nextTagIds },
-      });
-      setSaved((previous) =>
-        previous ? { ...previous, tagIds: savedNote.tagIds } : previous,
-      );
+      const savedNote = await tagMutation.mutateAsync({ tagIds: nextTagIds });
+      const nextSaved = savedRef.current
+        ? { ...savedRef.current, tagIds: [...savedNote.tagIds] }
+        : { ...draftFrom(savedNote), tagIds: [...savedNote.tagIds] };
+      savedRef.current = nextSaved;
+      setSaved(nextSaved);
       patchNote(savedNote);
       setError(null);
       toast({
@@ -221,19 +350,30 @@ export function useNoteEditorDraft({
           : `已移除标签“${tag.name}”。`,
       });
     } catch (error) {
+      // Roll back the optimistic tag change so a later body save cannot persist
+      // a tag update that failed on the server.
+      const rollbackTags = savedRef.current?.tagIds ?? [];
+      const current = draftRef.current;
+      if (current) {
+        const reverted = { ...current, tagIds: [...rollbackTags] };
+        draftRef.current = reverted;
+        setDraft(reverted);
+        if (savedRef.current && !sameDraft(reverted, savedRef.current)) {
+          stashDraft(id, reverted);
+        } else {
+          clearStashedDraft(id);
+        }
+      }
       setError(errorMessage(error));
       toast({ body: "更新标签失败，请重试。", type: "error" });
     }
   }
 
   async function togglePin() {
-    if (!note) return;
-    const nextPinned = !note.isPinned;
+    if (isLockedRef.current || !noteRef.current) return;
+    const nextPinned = !noteRef.current.isPinned;
     try {
-      const savedNote = await saveMutation.mutateAsync({
-        id,
-        patch: { isPinned: nextPinned },
-      });
+      const savedNote = await pinMutation.mutateAsync({ isPinned: nextPinned });
       patchNote(savedNote);
       setError(null);
       toast({

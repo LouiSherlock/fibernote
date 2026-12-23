@@ -1,10 +1,10 @@
 import {
   convertToModelMessages,
-  stepCountIs,
   type ModelMessage,
   type ToolSet,
   type UIMessage,
 } from "ai";
+import { selectModelContextWindow } from "@/lib/ai/conversation-context";
 import { z } from "zod";
 import {
   MAX_ATTACHMENT_CHARS,
@@ -65,7 +65,7 @@ const chatRequestSchema = z.object({
   messageImages: z.array(persistedImageSchema).max(MAX_IMAGES).optional(),
   model: z.string().max(200).optional(),
   mode: z.enum(["ask", "edit"]).optional(),
-  messages: z.array(z.unknown()).min(1).max(40),
+  messages: z.array(z.unknown()).min(1).max(200),
 });
 
 export type AiChatRequest = z.infer<typeof chatRequestSchema>;
@@ -100,7 +100,13 @@ export async function streamAssistantReply(input: {
     input.mode !== "ask" &&
     buildToolAvailabilityInstruction(input.canEditAttachedNote ?? false);
   const imageContext = buildImageInstruction(lastUserImageCount(input.messages));
-  const history = await convertToModelMessages(input.messages);
+  // Long conversations keep their full stored history, while only the latest
+  // window (on user boundaries) is sent to the model to stay within limits.
+  const history = selectModelContextWindow(
+    await convertToModelMessages(input.messages, {
+      ignoreIncompleteToolCalls: true,
+    }),
+  );
   const messages: ModelMessage[] = [
     { role: "system", content: noteAssistantSystemPrompt },
     ...(modeInstruction
@@ -131,9 +137,9 @@ export async function streamAssistantReply(input: {
   ];
 
   return streamChatCompletion(input.model, messages, {
-    timeoutMs: 60_000,
+    // Leave headroom under route maxDuration (60s) for DB writes in onEnd.
+    timeoutMs: 45_000,
     signal: input.signal,
     ...(input.tools ? { tools: input.tools } : {}),
-    ...(input.tools ? { stopWhen: stepCountIs(3) } : {}),
   });
 }

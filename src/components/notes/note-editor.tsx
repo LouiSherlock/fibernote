@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { markdown } from "@codemirror/lang-markdown";
@@ -126,6 +126,16 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "无法保存笔记，请重试。";
 }
 
+function truncateTitle(value: string, maxUnits: number) {
+  if (value.length <= maxUnits) return value;
+  const sliced = value.slice(0, maxUnits);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  // Avoid leaving a lone high surrogate that renders as a replacement glyph.
+  return lastCode >= 0xd800 && lastCode <= 0xdbff
+    ? sliced.slice(0, -1)
+    : sliced;
+}
+
 export function NoteEditor({
   id,
   isNew,
@@ -180,9 +190,14 @@ export function NoteEditor({
     note,
     aiNoteRef,
     editorActionsRef,
+    isLocked,
     setError,
     setUnsavedChanges,
   });
+  const handleContentChange = useCallback(
+    (next: string) => updateDraft({ content: next }),
+    [updateDraft],
+  );
   const previewContent = useMemo(
     () => normalizeMathDelimiters(value.content),
     [value.content],
@@ -487,7 +502,9 @@ export function NoteEditor({
                 label="笔记标题"
                 isLabelHidden
                 value={value.title}
-                onChange={(next) => updateDraft({ title: next.slice(0, 500) })}
+                onChange={(next) =>
+                  updateDraft({ title: truncateTitle(next, 500) })
+                }
                 placeholder="无标题笔记"
                 size="lg"
                 containerClassName="min-w-0 flex-1"
@@ -555,7 +572,7 @@ export function NoteEditor({
           </VStack>
         )}
 
-        {isPreview ? null : (
+        <div className={isPreview ? "hidden" : "contents"}>
           <CodeMirror
             aria-label="笔记 Markdown 内容"
             className="note-editor min-h-0 flex-1"
@@ -563,14 +580,15 @@ export function NoteEditor({
             value={value.content}
             extensions={markdownExtensions}
             editable={!isLocked}
+            readOnly={isLocked}
             basicSetup={editorSetup}
             placeholder="写点什么..."
             onCreateEditor={(view) => {
               editorViewRef.current = view;
             }}
-            onChange={(next) => updateDraft({ content: next })}
+            onChange={handleContentChange}
           />
-        )}
+        </div>
 
         {isPreview ? (
           <ScrollableArea

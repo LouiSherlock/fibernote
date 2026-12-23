@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { notes } from "@/db/schema";
 import { db } from "@/lib/db";
 import { requireUser, unauthorized } from "@/lib/session";
@@ -16,6 +16,15 @@ export async function getOwnedNote(userId: string, noteId: string) {
     .limit(1);
 
   return note ?? null;
+}
+
+/** Batch variant that avoids one session and one query per note id. */
+export async function getOwnedNotesByIds(userId: string, noteIds: string[]) {
+  if (noteIds.length === 0) return [];
+  return db
+    .select()
+    .from(notes)
+    .where(and(eq(notes.userId, userId), inArray(notes.id, noteIds)));
 }
 
 export function noteNotFound() {

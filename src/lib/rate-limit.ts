@@ -128,6 +128,11 @@ function defaultStore() {
   return redisStore;
 }
 
+/** Shared Redis-backed store so all limiters reuse one client. */
+export function getDefaultRateLimitStore(): RateLimitCounterStore {
+  return defaultStore();
+}
+
 function storageKey(namespace: string, identifier: string) {
   const digest = createHash("sha256").update(identifier).digest("hex");
   return `fibernote:rate:${namespace}:${digest}`;

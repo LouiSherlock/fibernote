@@ -401,6 +401,9 @@ export async function createNote(
   userId: string,
   input: { folderId?: string; title: string; content: string; tagIds: string[] },
 ) {
+  if (input.content.length > 1_000_000) {
+    throw new WorkspaceError("invalid_note", 400);
+  }
   const folderId = input.folderId ?? (await ensureDefaultFolder(userId)).id;
   const folder = await findActiveFolder(userId, folderId);
   if (!folder) throw new WorkspaceError("folder_not_found", 400);
@@ -412,7 +415,7 @@ export async function createNote(
       userId,
       folderId,
       title: input.title.slice(0, 500),
-      content: input.content.slice(0, 1_000_000),
+      content: input.content,
       tagIds: await activeOwnedTagIds(userId, input.tagIds),
     })
     .returning();
@@ -423,11 +426,28 @@ export async function updateNote(access: NoteAccess, patch: NotePatch) {
   const { note } = access;
   if (note.deletedAt) throw new WorkspaceError("note_deleted", 409);
 
-  let folderId = note.folderId;
+  // Write only the fields present in patch so concurrent partial updates
+  // (pin, tags, move, body save) never overwrite each other with stale reads.
+  const updates: Partial<typeof notes.$inferInsert> = {};
   if (patch.folderId !== undefined) {
     const folder = await findActiveFolder(note.userId, patch.folderId);
     if (!folder) throw new WorkspaceError("folder_not_found", 400);
-    folderId = folder.id;
+    updates.folderId = folder.id;
+  }
+  if (patch.title !== undefined) {
+    updates.title = patch.title.slice(0, 500);
+  }
+  if (patch.content !== undefined) {
+    if (patch.content.length > 1_000_000) {
+      throw new WorkspaceError("invalid_note", 400);
+    }
+    updates.content = patch.content;
+  }
+  if (patch.tagIds !== undefined) {
+    updates.tagIds = await activeOwnedTagIds(note.userId, patch.tagIds);
+  }
+  if (patch.isPinned !== undefined) {
+    updates.isPinned = patch.isPinned;
   }
 
   const isPinOnlyChange =
@@ -436,22 +456,22 @@ export async function updateNote(access: NoteAccess, patch: NotePatch) {
     patch.title === undefined &&
     patch.content === undefined &&
     patch.tagIds === undefined;
+  if (!isPinOnlyChange) {
+    updates.updatedAt = new Date();
+  }
 
   const [row] = await db
     .update(notes)
-    .set({
-      folderId,
-      title: patch.title?.slice(0, 500) ?? note.title,
-      content: patch.content?.slice(0, 1_000_000) ?? note.content,
-      tagIds:
-        patch.tagIds !== undefined
-          ? await activeOwnedTagIds(note.userId, patch.tagIds)
-          : note.tagIds,
-      isPinned: patch.isPinned ?? note.isPinned,
-      updatedAt: isPinOnlyChange ? note.updatedAt : new Date(),
-    })
-    .where(eq(notes.id, note.id))
+    .set(updates)
+    .where(
+      and(
+        eq(notes.id, note.id),
+        eq(notes.userId, note.userId),
+        isNull(notes.deletedAt),
+      ),
+    )
     .returning();
+  if (!row) throw new WorkspaceError("note_not_found", 404);
   return toNote(row);
 }
 

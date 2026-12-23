@@ -19,11 +19,14 @@ const NO_NOTES: NoteListItem[] = [];
 export interface NotesQuery {
   notes: NoteListItem[];
   isLoading: boolean;
+  isPlaceholderData: boolean;
   isSearching: boolean;
   error: Error | null;
   isRetrying: boolean;
   retry: () => void;
 }
+
+const MAX_SEARCH_QUERY_CHARS = 200;
 
 export function useNotesQuery(
   search = "",
@@ -33,7 +36,8 @@ export function useNotesQuery(
   enabled = true,
   searchAll = false,
 ): NotesQuery {
-  const deferredSearch = useDeferredValue(search.trim());
+  const normalizedSearch = search.trim().slice(0, MAX_SEARCH_QUERY_CHARS);
+  const deferredSearch = useDeferredValue(normalizedSearch);
   // Debounce server search so typing a phrase issues one request rather than
   // one request per character. Filter changes get their own cached list key.
   const [query, setQuery] = useState(deferredSearch);
@@ -67,11 +71,13 @@ export function useNotesQuery(
   });
 
   const hasPendingSearch =
-    Boolean(search.trim()) && (search.trim() !== query || result.isFetching);
+    Boolean(normalizedSearch) &&
+    (normalizedSearch !== query || result.isFetching);
 
   return {
     notes: result.data ?? NO_NOTES,
     isLoading: result.isLoading,
+    isPlaceholderData: result.isPlaceholderData,
     isSearching: hasPendingSearch,
     error: result.error,
     isRetrying: result.isFetching,

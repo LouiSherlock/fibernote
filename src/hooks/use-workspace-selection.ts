@@ -24,6 +24,7 @@ interface UseWorkspaceSelectionOptions {
   defaultFolder: Folder | undefined;
   notes: NoteListItem[];
   isLoading: boolean;
+  isPlaceholderData?: boolean;
   hasError?: boolean;
   isNarrow: boolean;
   isTrashView: boolean;
@@ -46,6 +47,7 @@ export function useWorkspaceSelection({
   defaultFolder,
   notes,
   isLoading,
+  isPlaceholderData = false,
   hasError = false,
   isNarrow,
   isTrashView,
@@ -126,7 +128,7 @@ export function useWorkspaceSelection({
   // Desktop keeps a note open automatically; phones stay on the list until the
   // reader chooses one.
   useEffect(() => {
-    if (isLoading || hasError) return;
+    if (isLoading || hasError || isPlaceholderData) return;
     // Let the URL -> UI effect apply a bookmarked selection before automatic
     // desktop selection considers opening the first list item.
     if (routeNoteId && selectedId !== routeNoteId) return;
@@ -152,14 +154,13 @@ export function useWorkspaceSelection({
       }
       return;
     }
-    if (search.trim()) {
-      if (selectedId && !selectionExists) {
-        select(null);
-        if (routeNoteId) router.replace(listPath);
-      }
-      return;
-    }
+    // Desktop keeps the editor open while the user searches the list, so
+    // typing a query never unmounts the note being written.
+    if (search.trim()) return;
     if (selectionExists) return;
+    // Never replace an open note's selection automatically while unsaved
+    // changes exist; explicit navigation goes through confirmLeaveEditor.
+    if (selectedId && useUi.getState().hasUnsavedChanges) return;
     const nextNoteId = notes[0]?.id ?? null;
     select(nextNoteId);
     const nextPath = nextNoteId
@@ -175,6 +176,7 @@ export function useWorkspaceSelection({
     activeTagId,
     hasError,
     isLoading,
+    isPlaceholderData,
     isNarrow,
     isTrashView,
     notes,

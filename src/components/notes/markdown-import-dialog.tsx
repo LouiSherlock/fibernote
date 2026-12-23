@@ -16,6 +16,8 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { FileText, X } from "lucide-react";
 
 const MAX_IMPORT_FILES = 50;
+const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_IMPORT_EXTENSIONS = [".md", ".markdown", ".txt", ".docx"];
 const FILE_LIST_TRANSITION = {
   duration: 0.2,
   ease: [0.4, 0, 0.2, 1] as const,
@@ -25,7 +27,7 @@ interface MarkdownImportDialogProps {
   isOpen: boolean;
   isImporting: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  onImport: (files: File[]) => Promise<void>;
+  onImport: (files: File[]) => Promise<boolean | void>;
 }
 
 function fileKey(file: File) {
@@ -54,7 +56,16 @@ export function MarkdownImportDialog({
 
     const existing = new Set(files.map(fileKey));
     const next = [...files];
+    const rejectedNames: string[] = [];
     for (const file of incoming) {
+      const lowerName = file.name.toLowerCase();
+      const supported = ALLOWED_IMPORT_EXTENSIONS.some((ext) =>
+        lowerName.endsWith(ext),
+      );
+      if (!supported || file.size === 0 || file.size > MAX_IMPORT_FILE_BYTES) {
+        rejectedNames.push(file.name);
+        continue;
+      }
       const key = fileKey(file);
       if (existing.has(key)) continue;
       existing.add(key);
@@ -66,7 +77,11 @@ export function MarkdownImportDialog({
       setFiles(next.slice(0, MAX_IMPORT_FILES));
       return;
     }
-    setSelectionError(null);
+    setSelectionError(
+      rejectedNames.length > 0
+        ? `以下文件格式不支持、为空或超过 10MB，已跳过：${rejectedNames.join("、")}`
+        : null,
+    );
     setFiles(next);
   }
 
@@ -87,9 +102,15 @@ export function MarkdownImportDialog({
 
   async function importFiles() {
     if (files.length === 0 || isImporting) return;
-    await onImport(files);
-    clearFiles();
-    onOpenChange(false);
+    const allSucceeded = await onImport(files);
+    if (allSucceeded !== false) {
+      clearFiles();
+      onOpenChange(false);
+      return;
+    }
+    setSelectionError(
+      "部分或全部文件未导入成功，请查看页面顶部的具体原因，移除失败文件后可重试。",
+    );
   }
 
   return (

@@ -22,13 +22,13 @@ const shareSettingsSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("off") }),
   z.object({
     mode: z.literal("public"),
-    expiry: shareExpirySchema,
+    expiry: shareExpirySchema.optional(),
     customToken: z.string().trim().max(128).optional(),
   }),
   z.object({
     mode: z.literal("password"),
     password: z.string().refine(isValidSharePassword).optional(),
-    expiry: shareExpirySchema,
+    expiry: shareExpirySchema.optional(),
     customToken: z.string().trim().max(128).optional(),
   }),
 ]);
@@ -71,7 +71,9 @@ export async function GET(request: Request, { params }: RouteParams) {
   const access = await requireOwnedNote(request, id);
   if (!access.ok) return access.response;
 
-  return Response.json(responseFor(request, access.note));
+  return Response.json(responseFor(request, access.note), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }
 
 export async function PUT(request: Request, { params }: RouteParams) {
@@ -92,9 +94,20 @@ export async function PUT(request: Request, { params }: RouteParams) {
   let nextExpiresAt: Date | null = null;
   let nextToken: string | null = null;
   if (parsed.data.mode !== "off") {
-    nextExpiresAt = resolveShareExpiry(parsed.data.expiry);
-    if (!nextExpiresAt) {
-      return Response.json({ error: "invalid_expiry" }, { status: 400 });
+    if (parsed.data.expiry) {
+      nextExpiresAt = resolveShareExpiry(parsed.data.expiry);
+      if (!nextExpiresAt) {
+        return Response.json({ error: "invalid_expiry" }, { status: 400 });
+      }
+    } else if (
+      current.shareMode !== "off" &&
+      current.shareExpiresAt &&
+      !isShareExpired(current.shareExpiresAt)
+    ) {
+      // Keep the existing expiry when the caller did not modify it.
+      nextExpiresAt = current.shareExpiresAt;
+    } else {
+      nextExpiresAt = resolveShareExpiry({ preset: "1d" });
     }
 
     const requestedToken = parsed.data.customToken;
@@ -164,5 +177,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
   if (!updated) {
     return Response.json({ error: "note_not_found" }, { status: 404 });
   }
-  return Response.json(responseFor(request, updated));
+  return Response.json(responseFor(request, updated), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

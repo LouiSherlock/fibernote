@@ -65,10 +65,24 @@ export function localizeAuthError(
   }
 
   if (
+    code === "LOGIN_RATE_LIMITED" ||
+    normalized.includes("too many login attempts")
+  ) {
+    return "登录尝试次数过多，请稍后再试。";
+  }
+
+  if (
     code === "TOO_MANY_REQUESTS" ||
     normalized.includes("too many requests")
   ) {
     return "尝试次数过多，请稍后再试。";
+  }
+
+  if (
+    code === "RATE_LIMIT_UNAVAILABLE" ||
+    code === "SERVICE_UNAVAILABLE"
+  ) {
+    return "服务暂时繁忙，请稍后重试。";
   }
 
   return mode === "login"

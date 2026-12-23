@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useThemeMode } from "@/components/theme/app-theme";
@@ -8,16 +8,31 @@ import { useThemeMode } from "@/components/theme/app-theme";
 interface MermaidDiagramProps {
   source: string;
   label?: string;
+  mode?: "light" | "dark";
+  onSettled?: (success: boolean) => void;
 }
 
 type DiagramResult =
-  | { source: string; svg: string }
-  | { source: string; hasError: true };
+  | { source: string; mode: "light" | "dark"; svg: string }
+  | { source: string; mode: "light" | "dark"; hasError: true };
 
-export function MermaidDiagram({ source, label }: MermaidDiagramProps) {
+let nextRenderSeq = 0;
+
+export function MermaidDiagram({
+  source,
+  label,
+  mode,
+  onSettled,
+}: MermaidDiagramProps) {
   const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const { resolvedMode } = useThemeMode();
+  const effectiveMode = mode ?? resolvedMode;
   const [result, setResult] = useState<DiagramResult | null>(null);
+  const onSettledRef = useRef(onSettled);
+
+  useEffect(() => {
+    onSettledRef.current = onSettled;
+  }, [onSettled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,17 +42,20 @@ export function MermaidDiagram({ source, label }: MermaidDiagramProps) {
         const { default: mermaid } = await import("mermaid");
         mermaid.initialize({
           startOnLoad: false,
-          theme: resolvedMode === "dark" ? "dark" : "default",
+          theme: effectiveMode === "dark" ? "dark" : "default",
           securityLevel: "strict",
           suppressErrorRendering: true,
         });
-        const result = await mermaid.render(
-          `note-mermaid-${generatedId}`,
-          source,
-        );
-        if (!cancelled) setResult({ source, svg: result.svg });
+        nextRenderSeq += 1;
+        const renderId = `note-mermaid-${generatedId}-${nextRenderSeq}`;
+        const rendered = await mermaid.render(renderId, source);
+        if (!cancelled) {
+          setResult({ source, mode: effectiveMode, svg: rendered.svg });
+        }
       } catch {
-        if (!cancelled) setResult({ source, hasError: true });
+        if (!cancelled) {
+          setResult({ source, mode: effectiveMode, hasError: true });
+        }
       }
     }
 
@@ -45,9 +63,15 @@ export function MermaidDiagram({ source, label }: MermaidDiagramProps) {
     return () => {
       cancelled = true;
     };
-  }, [generatedId, resolvedMode, source]);
+  }, [generatedId, effectiveMode, source]);
 
-  const currentResult = result?.source === source ? result : null;
+  const currentResult =
+    result?.source === source && result.mode === effectiveMode ? result : null;
+
+  useEffect(() => {
+    if (!currentResult) return;
+    onSettledRef.current?.(!("hasError" in currentResult));
+  }, [currentResult]);
 
   if (currentResult && "hasError" in currentResult) {
     return (

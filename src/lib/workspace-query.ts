@@ -29,8 +29,8 @@ export function summaryOf(note: Note): NoteSummary {
   };
 }
 
-export function fetchNote(id: string) {
-  return apiRequest<Note>(`/api/notes/${id}`);
+export function fetchNote(id: string, signal?: AbortSignal) {
+  return apiRequest<Note>(`/api/notes/${id}`, { signal });
 }
 
 export function prefetchNote(id: string) {
@@ -54,6 +54,9 @@ export function patchWorkspace(
 export function patchNote(note: Note) {
   const client = getBrowserQueryClient();
   const previous = client.getQueryData<Note>(noteKey(note.id));
+  // Ignore stale write responses so an older in-flight request cannot roll
+  // back newer cached content in the detail view.
+  if (previous && previous.updatedAt > note.updatedAt) return;
   client.setQueryData(noteKey(note.id), note);
 
   const summary = summaryOf(note);

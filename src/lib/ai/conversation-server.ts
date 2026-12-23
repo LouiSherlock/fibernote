@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { aiConversations, aiMessages, type StoredAiImage } from "@/db/schema";
 import type { SaveAiConversationInput } from "@/lib/ai/conversation-schema";
 import type { AiAssistantMessageStatus } from "@/lib/ai/conversation-persistence";
@@ -341,7 +341,13 @@ export async function beginAiChatTurn(input: {
       if (assistant.seq !== lastMessage?.seq) {
         throw new AiConversationError("message_id_conflict", 409);
       }
+      // A row stuck in "streaming" well past maxDuration means the platform
+      // killed the function before onEnd could persist; allow takeover.
+      const isStaleStreaming =
+        assistant.status === "streaming" &&
+        now.getTime() - assistant.createdAt.getTime() > 90_000;
       if (
+        !isStaleStreaming &&
         assistant.status !== "waiting_for_tool" &&
         assistant.status !== "failed" &&
         assistant.status !== "aborted"
@@ -463,6 +469,102 @@ export async function finishAiAssistantMessage(input: {
     .update(aiConversations)
     .set({ updatedAt: new Date() })
     .where(eq(aiConversations.id, input.conversationId));
+}
+
+function partsContainCompletedToolOutput(parts: unknown[]): boolean {
+  if (!Array.isArray(parts)) return false;
+  return parts.some((part) => {
+    if (!isRecord(part) || typeof part.type !== "string") return false;
+    const isTool =
+      part.type === "dynamic-tool" || part.type.startsWith("tool-");
+    return isTool && part.state === "output-available";
+  });
+}
+
+/**
+ * Deletes a failed user turn and its unanswered assistant placeholder so the
+ * client's rollback matches stored history and does not leave ghost messages.
+ * Refuses to remove turns that already produced real tool side effects.
+ */
+export async function rollbackAiChatTurn(input: {
+  userId: string;
+  conversationId: string;
+  userMessageId: string;
+  assistantMessageId?: string;
+}): Promise<{ removed: number }> {
+  return db.transaction(async (tx) => {
+    const [conversation] = await tx
+      .select()
+      .from(aiConversations)
+      .where(
+        and(
+          eq(aiConversations.id, input.conversationId),
+          eq(aiConversations.userId, input.userId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+    if (!conversation) return { removed: 0 };
+
+    const rows = await tx
+      .select({
+        id: aiMessages.id,
+        messageId: aiMessages.messageId,
+        seq: aiMessages.seq,
+        role: aiMessages.role,
+        parts: aiMessages.parts,
+      })
+      .from(aiMessages)
+      .where(eq(aiMessages.conversationId, input.conversationId))
+      .orderBy(asc(aiMessages.seq));
+
+    const userRow = rows.find(
+      (row) => row.messageId === input.userMessageId && row.role === "user",
+    );
+    if (!userRow) return { removed: 0 };
+
+    const nextRow = rows.find((row) => row.seq === userRow.seq + 1);
+    const assistantRow =
+      nextRow &&
+      nextRow.role === "assistant" &&
+      (!input.assistantMessageId || nextRow.messageId === input.assistantMessageId)
+        ? nextRow
+        : undefined;
+
+    if (assistantRow && partsContainCompletedToolOutput(assistantRow.parts)) {
+      return { removed: 0 };
+    }
+
+    const targetIds = assistantRow
+      ? [userRow.id, assistantRow.id]
+      : [userRow.id];
+    await tx.delete(aiMessages).where(inArray(aiMessages.id, targetIds));
+
+    let nextTitle = conversation.title;
+    if (userRow.seq === 0) {
+      const [firstRemainingUser] = await tx
+        .select({ parts: aiMessages.parts })
+        .from(aiMessages)
+        .where(
+          and(
+            eq(aiMessages.conversationId, input.conversationId),
+            eq(aiMessages.role, "user"),
+          ),
+        )
+        .orderBy(asc(aiMessages.seq))
+        .limit(1);
+      nextTitle = firstRemainingUser
+        ? conversationTitleFromParts(firstRemainingUser.parts)
+        : "未命名会话";
+    }
+
+    await tx
+      .update(aiConversations)
+      .set({ title: nextTitle, updatedAt: new Date() })
+      .where(eq(aiConversations.id, input.conversationId));
+
+    return { removed: targetIds.length };
+  });
 }
 
 export async function listAiConversations(
@@ -619,10 +721,33 @@ export async function saveAiConversation(
             eq(aiConversations.userId, userId),
           ),
         )
+        .for("update")
         .limit(1);
       if (!existing) {
         throw new AiConversationError("conversation_not_found", 404);
       }
+
+      const existingRows = await tx
+        .select({
+          messageId: aiMessages.messageId,
+          status: aiMessages.status,
+        })
+        .from(aiMessages)
+        .where(eq(aiMessages.conversationId, conversationId));
+      // Never overwrite an active streaming or tool-waiting turn with a client
+      // snapshot, which would drop messages or wash status to "completed".
+      if (
+        existingRows.some(
+          (row) =>
+            row.status === "streaming" || row.status === "waiting_for_tool",
+        )
+      ) {
+        throw new AiConversationError("chat_turn_already_started", 409);
+      }
+
+      const statusByMessageId = new Map(
+        existingRows.map((row) => [row.messageId, row.status]),
+      );
 
       const [updated] = await tx
         .update(aiConversations)
@@ -640,7 +765,12 @@ export async function saveAiConversation(
       if (input.messages.length > 0) {
         await tx
           .insert(aiMessages)
-          .values(messageRows(userId, conversationId, input));
+          .values(
+            messageRows(userId, conversationId, input).map((row) => ({
+              ...row,
+              status: statusByMessageId.get(row.messageId) ?? "completed",
+            })),
+          );
       }
       return updated;
     });

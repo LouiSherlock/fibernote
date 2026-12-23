@@ -22,12 +22,15 @@ import {
 import { checkAiRateLimit } from "@/lib/ai/rate-limit";
 import { rateLimitUnavailableResponse } from "@/lib/rate-limit";
 import { readModel, isVisionModel } from "@/lib/ai/settings";
-import { requireOwnedNote } from "@/lib/note-access";
+import { getOwnedNotesByIds, noteNotFound } from "@/lib/note-access";
 import { requireUser, unauthorized } from "@/lib/session";
 import { listFolders } from "@/lib/workspace-server";
 import type { FibernoteUIMessage } from "@/lib/ai/note-tools";
 
 export const maxDuration = 60;
+
+const MAX_CHAT_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_PARTS_PER_MESSAGE = 500;
 
 export async function POST(request: Request) {
   const user = await requireUser(request);
@@ -55,19 +58,46 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json().catch(() => null);
+    const rawBody = await request.text().catch(() => null);
+    if (rawBody === null || Buffer.byteLength(rawBody, "utf8") > MAX_CHAT_BODY_BYTES) {
+      throw new AiError("invalid-request", "对话内容过大，请精简后重试。");
+    }
+    let body: unknown = null;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      throw new AiError("invalid-request", "对话内容无效。");
+    }
     const input = parseAiChatRequest(body);
 
-    // The client sends attached note metadata only. Verify ownership of every
-    // attached note and keep a safe title fallback; the browser runtime still
+    for (const rawMessage of input.messages) {
+      if (
+        rawMessage &&
+        typeof rawMessage === "object" &&
+        "parts" in rawMessage &&
+        Array.isArray(rawMessage.parts) &&
+        rawMessage.parts.length > MAX_PARTS_PER_MESSAGE
+      ) {
+        throw new AiError("invalid-request", "对话内容无效。");
+      }
+    }
+
+    // The client sends attached note metadata only. Verify ownership in one
+    // batch query and keep a safe title fallback; the browser runtime still
     // fetches contents through read_note.
+    const requestedNotes = input.attachedNotes ?? [];
+    const ownedNotes = await getOwnedNotesByIds(
+      user.id,
+      requestedNotes.map((note) => note.id),
+    );
+    const ownedById = new Map(ownedNotes.map((note) => [note.id, note]));
     const attachedAccess: { id: string; title: string }[] = [];
-    for (const attachedNote of input.attachedNotes ?? []) {
-      const access = await requireOwnedNote(request, attachedNote.id);
-      if (!access.ok) return access.response;
+    for (const attachedNote of requestedNotes) {
+      const note = ownedById.get(attachedNote.id);
+      if (!note) return noteNotFound();
       attachedAccess.push({
         id: attachedNote.id,
-        title: attachedNote.title || access.note.title,
+        title: attachedNote.title || note.title,
       });
     }
     const hasAttachedNotes = attachedAccess.length > 0;
@@ -90,9 +120,9 @@ export async function POST(request: Request) {
     } catch {
       throw new AiError("invalid-request", "对话内容无效。");
     }
-    // Signed image URLs expire after 7 days; keep them as-is (no re-signing)
-    // but drop references that are not ours.
-    messages = keepOwnedImageParts(messages, user.id) as FibernoteUIMessage[];
+    // Keep only this user's supported image parts and re-sign S3 URLs so the
+    // server never downloads attacker-supplied URLs on the model's behalf.
+    messages = (await keepOwnedImageParts(messages, user.id)) as FibernoteUIMessage[];
 
     const model = readModel({ model: input.model });
     if (hasImageParts(messages) && !isVisionModel(model)) {

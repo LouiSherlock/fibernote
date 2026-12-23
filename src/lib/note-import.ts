@@ -5,9 +5,12 @@ import {
 import { docxBufferToMarkdown } from "@/lib/docx-to-markdown";
 
 export const MAX_NOTE_IMPORT_BYTES = 10 * 1024 * 1024;
+export const MAX_NOTE_CONTENT_CHARS = 1_000_000;
 
 export class NoteImportError extends Error {
-  constructor(readonly code: "unsupported" | "too_large") {
+  constructor(
+    readonly code: "unsupported" | "too_large" | "too_long",
+  ) {
     super(code);
   }
 }
@@ -35,6 +38,11 @@ export async function convertImportFileToNote(
     kind === "docx"
       ? await docxBufferToMarkdown(buffer)
       : stripBom(new TextDecoder("utf-8").decode(buffer));
+  // Reject oversized bodies explicitly instead of letting a later write fail
+  // after creating an empty note shell.
+  if (content.length > MAX_NOTE_CONTENT_CHARS) {
+    throw new NoteImportError("too_long");
+  }
   const title =
     file.name
       .replace(/\.(md|markdown|txt|docx)$/i, "")

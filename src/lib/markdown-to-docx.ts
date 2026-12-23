@@ -58,7 +58,12 @@ interface RunStyle {
 
 interface RenderState {
   nextOrderedInstance: number;
+  orderedListStarts: Set<number>;
 }
+
+const ORDERED_LIST_REFERENCE = "ordered-list";
+const ALLOWED_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const MAILTO_ADDRESS_PATTERN = /^[^\s@/]+@[^\s@/]+$/;
 
 const HEADING_LEVELS = [
   HeadingLevel.HEADING_1,
@@ -114,6 +119,53 @@ function mathFallbackRun(latex: string, display: boolean) {
   });
 }
 
+/**
+ * remark-parse keeps link destinations verbatim, so only absolute http(s) URLs
+ * and plausible mailto addresses may become external Word relationships.
+ */
+export function safeDocxLink(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (!ALLOWED_LINK_PROTOCOLS.has(parsed.protocol)) return null;
+
+  if (parsed.protocol === "mailto:") {
+    if (parsed.host || !MAILTO_ADDRESS_PATTERN.test(parsed.pathname)) {
+      return null;
+    }
+  } else if (!parsed.hostname) {
+    return null;
+  }
+
+  return parsed.href;
+}
+
+function orderedListReference(start: number) {
+  return start === 1 ? ORDERED_LIST_REFERENCE : `${ORDERED_LIST_REFERENCE}-start-${start}`;
+}
+
+function createOrderedLevels(start: number) {
+  return Array.from({ length: 9 }, (_, level) => ({
+    level,
+    start,
+    format: LevelFormat.DECIMAL,
+    text: `%${level + 1}.`,
+    alignment: AlignmentType.START,
+    style: {
+      paragraph: {
+        indent: { left: 720 + level * 360, hanging: 360 },
+      },
+    },
+  }));
+}
+
 async function renderInline(
   nodes: readonly RenderPhrasing[],
   style: RunStyle = {},
@@ -164,18 +216,26 @@ async function renderInline(
         children.push(new TextRun({ break: 1 }));
         break;
       case "link": {
+        const safeLink = safeDocxLink(node.url);
         const linkChildren = await renderInline(node.children, {
           ...style,
           color: "0563C1",
           underline: true,
         });
-        children.push(
-          new ExternalHyperlink({
-            link: node.url,
-            children:
-              linkChildren.length > 0 ? linkChildren : [new TextRun(node.url)],
-          }),
-        );
+        if (safeLink) {
+          children.push(
+            new ExternalHyperlink({
+              link: safeLink,
+              children:
+                linkChildren.length > 0
+                  ? linkChildren
+                  : [new TextRun(safeLink)],
+            }),
+          );
+        } else {
+          // Keep the link label's own text runs when the URL is not exportable.
+          children.push(...linkChildren);
+        }
         break;
       }
       case "image":
@@ -264,13 +324,22 @@ async function renderList(
   node: MarkdownList,
   state: RenderState,
   depth: number,
-  inheritedOrderedInstance?: number,
 ): Promise<DocxBlock[]> {
   const result: DocxBlock[] = [];
   const level = Math.min(depth, 8);
+  const start =
+    node.ordered && typeof node.start === "number" && Number.isFinite(node.start)
+      ? Math.floor(node.start)
+      : 1;
+  const reference = orderedListReference(start);
+  // Every list node gets its own numbering instance so sibling sublists never
+  // continue each other's counters. `start` is carried by the reference levels.
   const orderedInstance = node.ordered
-    ? (inheritedOrderedInstance ?? state.nextOrderedInstance++)
+    ? state.nextOrderedInstance++
     : undefined;
+  if (node.ordered) {
+    state.orderedListStarts.add(start);
+  }
 
   for (const item of node.children) {
     const checkbox =
@@ -280,7 +349,7 @@ async function renderList(
     const listProps = node.ordered
       ? {
           numbering: {
-            reference: "ordered-list",
+            reference,
             level,
             instance: orderedInstance,
           },
@@ -318,14 +387,7 @@ async function renderList(
         continue;
       }
       if (child.type === "list") {
-        result.push(
-          ...(await renderList(
-            child,
-            state,
-            depth + 1,
-            orderedInstance,
-          )),
-        );
+        result.push(...(await renderList(child, state, depth + 1)));
       } else {
         result.push(...(await renderBlocks([child], state)));
       }
@@ -487,29 +549,27 @@ async function renderBlocks(
  */
 export async function markdownToDocx(markdown: string) {
   const tree = parseMarkdown(markdown);
+  const state: RenderState = {
+    nextOrderedInstance: 1,
+    orderedListStarts: new Set(),
+  };
   const children = await renderBlocks(
     tree.children as RenderContent[],
-    { nextOrderedInstance: 1 },
+    state,
   );
+  const extraStarts = [...state.orderedListStarts]
+    .filter((start) => start !== 1)
+    .sort((a, b) => a - b);
 
   const document = new Document({
     creator: "云笺 · Fibernote",
     numbering: {
       config: [
-        {
-          reference: "ordered-list",
-          levels: Array.from({ length: 9 }, (_, level) => ({
-            level,
-            format: LevelFormat.DECIMAL,
-            text: `%${level + 1}.`,
-            alignment: AlignmentType.START,
-            style: {
-              paragraph: {
-                indent: { left: 720 + level * 360, hanging: 360 },
-              },
-            },
-          })),
-        },
+        { reference: ORDERED_LIST_REFERENCE, levels: createOrderedLevels(1) },
+        ...extraStarts.map((start) => ({
+          reference: orderedListReference(start),
+          levels: createOrderedLevels(start),
+        })),
       ],
     },
     styles: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -109,6 +109,41 @@ function defaultCustomExpiry() {
   return toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000));
 }
 
+/** Infers the preset/custom inputs from the stored expiry and last update time. */
+function deriveInitialExpiry(settings: ShareSettings | null): {
+  choice: ExpiryChoice;
+  custom: string;
+} {
+  if (!settings || settings.mode === "off" || !settings.expiresAt) {
+    return { choice: "1d", custom: defaultCustomExpiry() };
+  }
+  const expiresDate = new Date(settings.expiresAt);
+  const expiresTime = expiresDate.getTime();
+  if (Number.isNaN(expiresTime)) {
+    return { choice: "1d", custom: defaultCustomExpiry() };
+  }
+  const custom = toLocalDateTimeInput(expiresDate);
+  const updatedTime = settings.updatedAt
+    ? new Date(settings.updatedAt).getTime()
+    : Number.NaN;
+  const delta = Number.isNaN(updatedTime) ? 0 : expiresTime - updatedTime;
+  const toleranceMs = 60_000;
+
+  if (Math.abs(delta - 3_600_000) <= toleranceMs) {
+    return { choice: "1h", custom };
+  }
+  if (Math.abs(delta - 86_400_000) <= toleranceMs) {
+    return { choice: "1d", custom };
+  }
+  if (Math.abs(delta - 7 * 86_400_000) <= toleranceMs) {
+    return { choice: "7d", custom };
+  }
+  if (delta >= 27 * 86_400_000 && delta <= 32 * 86_400_000) {
+    return { choice: "1m", custom };
+  }
+  return { choice: "custom", custom };
+}
+
 export function ShareDialog({
   noteId,
   isOpen,
@@ -131,8 +166,14 @@ export function ShareDialog({
     enabled: boolean;
   } | null>(null);
   const [password, setPassword] = useState("");
-  const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("1d");
-  const [customExpiry, setCustomExpiry] = useState<string>(defaultCustomExpiry);
+  const [expiryState, setExpiryState] = useState<{
+    noteId: string;
+    value: ExpiryChoice;
+  } | null>(null);
+  const [customExpiryState, setCustomExpiryState] = useState<{
+    noteId: string;
+    value: string;
+  } | null>(null);
   const [maxCustomExpiry] = useState(() =>
     toLocalDateTimeInput(new Date(Date.now() + SHARE_MAX_EXPIRY_MS)),
   );
@@ -154,6 +195,8 @@ export function ShareDialog({
       }
       setModeChoice(null);
       setPassword("");
+      setExpiryState(null);
+      setCustomExpiryState(null);
       setError(null);
       setCopied(null);
     }
@@ -167,6 +210,21 @@ export function ShareDialog({
     staleTime: 30_000,
   });
   const settings = settingsQuery.data ?? null;
+  const initialExpiry = useMemo(() => deriveInitialExpiry(settings), [settings]);
+  const expiryChoice: ExpiryChoice =
+    expiryState?.noteId === noteId ? expiryState.value : initialExpiry.choice;
+  const customExpiry: string =
+    customExpiryState?.noteId === noteId
+      ? customExpiryState.value
+      : initialExpiry.custom;
+  // An untouched expiry on an active link must not be reset on save.
+  const expiryDirty = !(
+    settings &&
+    settings.mode !== "off" &&
+    settings.expiresAt &&
+    !settings.isExpired &&
+    expiryState?.noteId !== noteId
+  );
   const mode =
     (modeChoice?.noteId === noteId ? modeChoice.mode : null) ??
     (settings?.mode === "off" ? "public" : settings?.mode) ??
@@ -190,6 +248,7 @@ export function ShareDialog({
   const hasDraftChanges = Boolean(
     settings &&
       (mode !== settings.mode ||
+        (mode !== "off" && expiryDirty) ||
         (customTokenModeChoice?.noteId === noteId &&
           (!customTokenModeChoice.enabled ||
             trimmedToken !== (settings.token ?? ""))) ||
@@ -214,6 +273,8 @@ export function ShareDialog({
       customTokenInput ? { noteId, enabled: true } : null,
     );
     setPassword("");
+    setExpiryState(null);
+    setCustomExpiryState(null);
     setError(null);
     toast({
       body: data.mode === "off" ? "链接分享已关闭。" : "分享链接已生成。",
@@ -222,13 +283,12 @@ export function ShareDialog({
 
   const saveMutation = useMutation({
     mutationFn: (input: ShareExpiryInput | null) => {
-      const expiry = input;
-      if (!expiry) throw new Error("请选择分享有效期。");
+      const expiryBody = input ? { expiry: input } : {};
       if (mode === "password") {
         return saveShareSettingsRequest(noteId, {
           mode,
           ...(password.trim() ? { password: password.trim() } : {}),
-          expiry,
+          ...expiryBody,
           ...(customTokenInput !== undefined
             ? { customToken: customTokenInput }
             : {}),
@@ -236,7 +296,7 @@ export function ShareDialog({
       }
       return saveShareSettingsRequest(noteId, {
         mode,
-        expiry,
+        ...expiryBody,
         ...(customTokenInput !== undefined
           ? { customToken: customTokenInput }
           : {}),
@@ -273,7 +333,7 @@ export function ShareDialog({
     }
 
     let expiry: { preset: SharePreset } | { expiresAt: string } | null = null;
-    if (mode !== "off") {
+    if (mode !== "off" && expiryDirty) {
       if (expiryChoice === "custom") {
         const expiresAt = new Date(customExpiry);
         if (
@@ -329,7 +389,11 @@ export function ShareDialog({
   }
 
   const presetPreview =
-    expiryChoice === "custom" ? null : resolveShareExpiry({ preset: expiryChoice });
+    expiryChoice === "custom"
+      ? null
+      : !expiryDirty && settings?.expiresAt
+        ? new Date(settings.expiresAt)
+        : resolveShareExpiry({ preset: expiryChoice });
 
   const primaryActionLabel =
     !settings || settings.mode === "off"
@@ -588,7 +652,7 @@ export function ShareDialog({
                   label="链接有效期"
                   value={expiryChoice}
                   onChange={(next) => {
-                    setExpiryChoice(next as ExpiryChoice);
+                    setExpiryState({ noteId, value: next as ExpiryChoice });
                     if (error) setError(null);
                   }}
                   size="sm"
@@ -606,7 +670,7 @@ export function ShareDialog({
                     label="过期时间"
                     value={customExpiry as ISODateTimeString}
                     onChange={(next) => {
-                      setCustomExpiry(next ?? "");
+                      setCustomExpiryState({ noteId, value: next ?? "" });
                       if (error) setError(null);
                     }}
                     min={toLocalDateTimeInput(new Date())}

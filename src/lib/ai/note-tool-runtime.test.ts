@@ -309,7 +309,7 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(searchNotes).toHaveBeenCalledWith("笔记", 3, false);
+    expect(searchNotes).toHaveBeenCalledWith("笔记", 3, false, undefined);
     expect(result).toMatchObject({ notes: [{ noteId: "note-1" }] });
   });
 
@@ -340,7 +340,7 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(searchNotes).toHaveBeenCalledWith("回收站", 8, true);
+    expect(searchNotes).toHaveBeenCalledWith("回收站", 8, true, undefined);
     expect(result).toMatchObject({
       notes: [{ noteId: "note-trashed", trashed: true }],
     });
@@ -460,11 +460,11 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(moveNote).toHaveBeenCalledWith(NOTE_ID, "工作");
-    expect(deleteNote).toHaveBeenCalledWith(NOTE_ID);
-    expect(addTags).toHaveBeenCalledWith(NOTE_ID, ["重要"]);
-    expect(createTag).toHaveBeenCalledWith("闲聊");
-    expect(openNote).toHaveBeenCalledWith(NOTE_ID);
+    expect(moveNote).toHaveBeenCalledWith(NOTE_ID, "工作", undefined);
+    expect(deleteNote).toHaveBeenCalledWith(NOTE_ID, undefined);
+    expect(addTags).toHaveBeenCalledWith(NOTE_ID, ["重要"], undefined);
+    expect(createTag).toHaveBeenCalledWith("闲聊", undefined);
+    expect(openNote).toHaveBeenCalledWith(NOTE_ID, undefined);
   });
 
   it("reads multiple notes within a shared character budget", async () => {
@@ -612,28 +612,31 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(listNotes).toHaveBeenCalledWith({
-      folder: "工作",
-      pinned: true,
-      limit: 10,
-    });
+    expect(listNotes).toHaveBeenCalledWith(
+      {
+        folder: "工作",
+        pinned: true,
+        limit: 10,
+      },
+      undefined,
+    );
     expect(listResult).toEqual({ notes: [] });
-    expect(setNotePinned).toHaveBeenCalledWith(NOTE_ID, true);
+    expect(setNotePinned).toHaveBeenCalledWith(NOTE_ID, true, undefined);
     expect(pinResult).toEqual({
       noteId: NOTE_ID,
       title: "置顶笔记",
       isPinned: true,
     });
-    expect(createFolder).toHaveBeenCalledWith("新文件夹");
-    expect(renameFolder).toHaveBeenCalledWith("工作", "项目");
-    expect(deleteFolder).toHaveBeenCalledWith("项目");
+    expect(createFolder).toHaveBeenCalledWith("新文件夹", undefined);
+    expect(renameFolder).toHaveBeenCalledWith("工作", "项目", undefined);
+    expect(deleteFolder).toHaveBeenCalledWith("项目", undefined);
     expect(deleteFolderResult).toEqual({
       folderId: "folder-1",
       name: "项目",
       deleted: true,
     });
-    expect(renameTag).toHaveBeenCalledWith("旧标签", "新标签");
-    expect(deleteTag).toHaveBeenCalledWith("新标签");
+    expect(renameTag).toHaveBeenCalledWith("旧标签", "新标签", undefined);
+    expect(deleteTag).toHaveBeenCalledWith("新标签", undefined);
     expect(deleteTagResult).toEqual({
       tagId: "tag-1",
       name: "新标签",
@@ -659,7 +662,7 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(deleteNote).toHaveBeenCalledWith(NOTE_ID);
+    expect(deleteNote).toHaveBeenCalledWith(NOTE_ID, undefined);
     expect(result).toEqual({
       noteId: NOTE_ID,
       title: "待删除笔记",
@@ -687,7 +690,7 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(restoreNotes).toHaveBeenCalledWith([NOTE_ID]);
+    expect(restoreNotes).toHaveBeenCalledWith([NOTE_ID], undefined);
     expect(result).toEqual({
       scope: "note",
       restored: 1,
@@ -716,7 +719,7 @@ describe("createNoteToolRuntime", () => {
       port,
     );
 
-    expect(restoreNotes).toHaveBeenCalledWith([NOTE_ID, secondNoteId]);
+    expect(restoreNotes).toHaveBeenCalledWith([NOTE_ID, secondNoteId], undefined);
     expect(result).toEqual({
       scope: "note",
       restored: 2,

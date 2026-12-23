@@ -61,8 +61,13 @@ import {
   moveNoteToFolder,
   renameFolder as renameWorkspaceFolder,
 } from "@/lib/folder-store";
-import { logout } from "@/lib/logout";
+import { clearLocalSessionData, logout } from "@/lib/logout";
 import {
+  discardStashedDraft,
+  readStashedDraft,
+} from "@/lib/draft-session-store";
+import {
+  createFullNote,
   deleteNote as deleteNoteRequest,
   parseImportFile,
   restoreTrash as restoreTrashRequest,
@@ -254,6 +259,7 @@ export function NotesWorkspace({
   const { note: selectedNote } = useNoteDetail(selectedId);
   const isTrashView = useUi((state) => state.isTrashView);
   const errorMessage = useUi((state) => state.errorMessage);
+  const hasUnsavedChanges = useUi((state) => state.hasUnsavedChanges);
   const select = useUi((state) => state.select);
   const selectFolder = useUi((state) => state.selectFolder);
   const filterByTag = useUi((state) => state.filterByTag);
@@ -266,6 +272,16 @@ export function NotesWorkspace({
       editorAnimationRef.current?.stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   function confirmLeaveEditor(
     action: () => void,
@@ -284,6 +300,9 @@ export function NotesWorkspace({
       cancelLabel: "继续编辑",
       onAction: () => {
         leaveEditorAlert.hide();
+        const currentSelectedId = useUi.getState().selectedId;
+        if (currentSelectedId) discardStashedDraft(currentSelectedId);
+        useUi.getState().setUnsavedChanges(false);
         action();
       },
     });
@@ -310,6 +329,7 @@ export function NotesWorkspace({
   const {
     notes,
     isLoading,
+    isPlaceholderData,
     isSearching,
     error: notesError,
     isRetrying: isNotesRetrying,
@@ -359,7 +379,10 @@ export function NotesWorkspace({
 
   // API calls dispatch this instead of hard-reloading the page.
   useEffect(() => {
-    const onUnauthorized = () => router.replace("/login");
+    const onUnauthorized = () => {
+      void clearLocalSessionData();
+      router.replace("/login");
+    };
     window.addEventListener("cloud-notes:unauthorized", onUnauthorized);
     return () =>
       window.removeEventListener("cloud-notes:unauthorized", onUnauthorized);
@@ -373,6 +396,7 @@ export function NotesWorkspace({
     defaultFolder,
     notes,
     isLoading,
+    isPlaceholderData,
     hasError: Boolean(notesError),
     isNarrow,
     isTrashView,
@@ -510,65 +534,67 @@ export function NotesWorkspace({
     }
   }
 
-  async function importNoteFiles(files: File[]) {
-    if (importNotesLock.current || files.length === 0) return;
+  async function importNoteFiles(files: File[]): Promise<boolean> {
+    if (importNotesLock.current || files.length === 0) return false;
     const targetFolderId = activeFolderId ?? defaultFolder?.id;
     if (!targetFolderId || isTrashView) {
       toast({ body: "请先选择一个文件夹再导入。", type: "error" });
-      return;
+      return false;
     }
 
     importNotesLock.current = true;
     setIsImporting(true);
     let importedCount = 0;
-    const failedFiles: string[] = [];
+    const failures: Array<{ name: string; reason: string }> = [];
 
-    for (const file of files) {
-      let noteId: string | null = null;
-      try {
-        const { title, content } = await parseImportFile(file);
-        noteId = await createNoteMutation.mutateAsync(targetFolderId);
-        const importedNote = await saveNote({
-          id: noteId,
-          title,
-          content,
-          tagIds: [],
-        });
-        patchNote(importedNote);
-        importedCount += 1;
-      } catch {
-        failedFiles.push(file.name);
-        if (noteId) {
-          try {
-            await deleteNoteRequest(noteId);
-          } catch {
-            // Keep processing the remaining files if cleanup also fails.
-          }
+    try {
+      for (const file of files) {
+        try {
+          // Parse and validate on the server first, then create the full note
+          // in one request so failures never leave empty notes in the trash.
+          const { title, content } = await parseImportFile(file);
+          await createFullNote({ folderId: targetFolderId, title, content });
+          importedCount += 1;
+        } catch (error) {
+          failures.push({ name: file.name, reason: messageFromError(error) });
         }
       }
+    } finally {
+      setIsImporting(false);
+      importNotesLock.current = false;
     }
 
     if (importedCount > 0) {
       const stayInAllNotes = selectedFolderId === ALL_NOTES_FOLDER_ID;
-      filterByTag(null);
-      selectFolder(stayInAllNotes ? ALL_NOTES_FOLDER_ID : targetFolderId);
-      select(null);
-      setSearch("");
-      navigateTo(stayInAllNotes ? "/notes" : folderPath(targetFolderId));
-      toast({ body: `已导入 ${importedCount} 篇笔记。` });
-    }
-    if (failedFiles.length > 0) {
-      toast({
-        body:
-          importedCount > 0
-            ? `${failedFiles.length} 个文件导入失败：${failedFiles.join("、")}`
-            : `导入失败：${failedFiles.join("、")}`,
-        type: "error",
+      confirmLeaveEditor(() => {
+        filterByTag(null);
+        selectFolder(stayInAllNotes ? ALL_NOTES_FOLDER_ID : targetFolderId);
+        select(null);
+        setSearch("");
+        navigateTo(stayInAllNotes ? "/notes" : folderPath(targetFolderId));
       });
     }
 
-    setIsImporting(false);
-    importNotesLock.current = false;
+    if (failures.length > 0) {
+      const detail = failures
+        .map((item) => `${item.name}（${item.reason}）`)
+        .join("；");
+      setError(`部分文件导入失败：${detail}`);
+      toast({
+        body:
+          importedCount > 0
+            ? `已导入 ${importedCount} 篇，${failures.length} 个文件失败，详见页面提示。`
+            : "文件导入失败，详见页面错误提示。",
+        type: "error",
+      });
+      return false;
+    }
+
+    if (importedCount > 0) {
+      toast({ body: `已导入 ${importedCount} 篇笔记。` });
+      setError(null);
+    }
+    return true;
   }
 
   function handleFilter(tagId: string | null) {
@@ -757,10 +783,18 @@ export function NotesWorkspace({
     }
   }
 
+  // Prefer an unsaved local draft over the last server copy when exporting.
+  function withLocalDraft(fullNote: FullNote): FullNote {
+    const draft = readStashedDraft(fullNote.id);
+    return draft
+      ? { ...fullNote, title: draft.title, content: draft.content }
+      : fullNote;
+  }
+
   async function exportNote(note: Note) {
     try {
       // The list only has previews, so fetch the full body for the export.
-      exportNoteAsMarkdown(await fetchNote(note.id));
+      exportNoteAsMarkdown(withLocalDraft(await fetchNote(note.id)));
       toast({ body: "已导出 Markdown 文件。" });
     } catch {
       toast({ body: "导出失败，请重试。", type: "error" });
@@ -770,7 +804,7 @@ export function NotesWorkspace({
   async function exportNoteWord(note: Note) {
     try {
       // The list only has previews, so fetch the full body for the export.
-      await exportNoteAsDocx(await fetchNote(note.id));
+      await exportNoteAsDocx(withLocalDraft(await fetchNote(note.id)));
       toast({ body: "已导出 Word 文件。" });
     } catch {
       toast({ body: "导出 Word 失败，请重试。", type: "error" });
@@ -779,7 +813,7 @@ export function NotesWorkspace({
 
   async function exportNotePdf(note: Note) {
     try {
-      const fullNote = await fetchNote(note.id);
+      const fullNote = withLocalDraft(await fetchNote(note.id));
       await exportPdf(fullNote);
       toast({ body: "已导出 PDF 文件。" });
     } catch {
@@ -1053,15 +1087,16 @@ export function NotesWorkspace({
     noteId: string,
     values: string[],
     mode: "add" | "remove",
+    signal?: AbortSignal,
   ) {
     const selectedTags = resolveToolTags(values);
-    const note = await fetchNote(noteId);
+    const note = await fetchNote(noteId, signal);
     const selectedIds = new Set(selectedTags.map((tag) => tag.id));
     const nextTagIds =
       mode === "add"
         ? Array.from(new Set([...note.tagIds, ...selectedIds]))
         : note.tagIds.filter((tagId) => !selectedIds.has(tagId));
-    const saved = await saveNote({ id: noteId, tagIds: nextTagIds });
+    const saved = await saveNote({ id: noteId, tagIds: nextTagIds }, signal);
     const applied = selectedTags.every((tag) =>
       mode === "add"
         ? saved.tagIds.includes(tag.id)
@@ -1095,6 +1130,7 @@ export function NotesWorkspace({
       );
       const note = await apiRequest<FullNote>("/api/notes", {
         method: "POST",
+        signal: context.signal,
         body: {
           folderId: targetFolder?.id,
           title: deriveNoteTitle(input.content, input.title),
@@ -1111,7 +1147,7 @@ export function NotesWorkspace({
       };
     },
     appendDraft(noteId, content) {
-      if (noteId !== selectedId) {
+      if (noteId !== useUi.getState().selectedId) {
         throw new Error("笔记已切换，未写入。");
       }
       const actions = aiEditorActionsRef.current;
@@ -1120,7 +1156,7 @@ export function NotesWorkspace({
       }
     },
     replaceDraft(noteId, content) {
-      if (noteId !== selectedId) {
+      if (noteId !== useUi.getState().selectedId) {
         throw new Error("笔记已切换，未写入。");
       }
       const actions = aiEditorActionsRef.current;
@@ -1128,15 +1164,16 @@ export function NotesWorkspace({
         throw new Error("当前笔记不可编辑，无法写入。");
       }
     },
-    async searchNotes(query, limit, trash = false) {
+    async searchNotes(query, limit, trash = false, signal) {
       const params = new URLSearchParams({ q: query });
       if (trash) params.set("trash", "1");
       const results = await apiRequest<Note[]>(
         `/api/notes/search?${params.toString()}`,
+        { signal },
       );
       return results.slice(0, limit).map((note) => toolNoteItem(note, trash));
     },
-    async listNotes(filters) {
+    async listNotes(filters, signal) {
       const params = new URLSearchParams();
       if (filters.folder) {
         params.set("folderId", resolveToolFolder(filters.folder).id);
@@ -1149,17 +1186,19 @@ export function NotesWorkspace({
       }
       if (filters.trash) params.set("trash", "true");
       const suffix = params.size > 0 ? `?${params.toString()}` : "";
-      const results = await apiRequest<Note[]>(`/api/notes${suffix}`);
+      const results = await apiRequest<Note[]>(`/api/notes${suffix}`, {
+        signal,
+      });
       return results
         .slice(0, filters.limit ?? 20)
         .map((note) => toolNoteItem(note, filters.trash === true));
     },
-    async setNotePinned(noteId, isPinned) {
-      const note = await fetchNote(noteId);
+    async setNotePinned(noteId, isPinned, signal) {
+      const note = await fetchNote(noteId, signal);
       if (note.deletedAt) {
         throw new Error("笔记已在回收站中，无法置顶。");
       }
-      const updated = await saveNote({ id: noteId, isPinned });
+      const updated = await saveNote({ id: noteId, isPinned }, signal);
       patchNote(updated);
       return {
         noteId: updated.id,
@@ -1167,9 +1206,9 @@ export function NotesWorkspace({
         isPinned: updated.isPinned,
       };
     },
-    async readNote(noteId) {
+    async readNote(noteId, options) {
       const live = aiNoteRef.current;
-      if (live?.id === noteId) {
+      if (options?.allowLiveDraft && live?.id === noteId) {
         return {
           noteId: live.id,
           title: live.title.trim() || "无标题笔记",
@@ -1177,7 +1216,7 @@ export function NotesWorkspace({
           content: live.content,
         };
       }
-      const note = await fetchNote(noteId);
+      const note = await fetchNote(noteId, options?.signal);
       return {
         noteId: note.id,
         title: note.title.trim() || "无标题笔记",
@@ -1195,10 +1234,10 @@ export function NotesWorkspace({
     async listTags() {
       return tags.map((tag) => ({ tagId: tag.id, name: tag.name }));
     },
-    async moveNote(noteId, folderValue) {
+    async moveNote(noteId, folderValue, signal) {
       const targetFolder = resolveToolFolder(folderValue);
-      const note = await moveNoteToFolder(noteId, targetFolder.id);
-      if (noteId === selectedId) {
+      const note = await moveNoteToFolder(noteId, targetFolder.id, signal);
+      if (noteId === useUi.getState().selectedId) {
         // Keep the open note selected while its folder list switches, then
         // follow it to the target folder instead of falling back to the list.
         pendingSelection.current = noteId;
@@ -1212,40 +1251,40 @@ export function NotesWorkspace({
         folderName: targetFolder.name,
       };
     },
-    async deleteNote(noteId) {
-      const note = await fetchNote(noteId);
+    async deleteNote(noteId, signal) {
+      const note = await fetchNote(noteId, signal);
       if (note.deletedAt) {
         throw new Error("笔记已在回收站中。");
       }
       const title = note.title.trim() || "无标题笔记";
-      await deleteNoteRequest(noteId);
-      if (noteId === selectedId) {
+      await deleteNoteRequest(noteId, signal);
+      if (noteId === useUi.getState().selectedId) {
         select(null);
         navigateTo(isTrashView ? "/trash" : listDestinationPath());
       }
       return { noteId, title };
     },
-    async restoreNotes(noteIds) {
-      const result = await restoreTrashNotesRequest(noteIds);
+    async restoreNotes(noteIds, signal) {
+      const result = await restoreTrashNotesRequest(noteIds, signal);
       return result.notes.map((note) => ({
         noteId: note.noteId,
         title: note.title.trim() || "无标题笔记",
       }));
     },
-    async restoreAllTrash() {
-      const result = await restoreTrashRequest();
+    async restoreAllTrash(signal) {
+      const result = await restoreTrashRequest(signal);
       return result.notes.map((note) => ({
         noteId: note.noteId,
         title: note.title.trim() || "无标题笔记",
       }));
     },
-    addTags(noteId, values) {
-      return updateNoteTags(noteId, values, "add");
+    addTags(noteId, values, signal) {
+      return updateNoteTags(noteId, values, "add", signal);
     },
-    removeTags(noteId, values) {
-      return updateNoteTags(noteId, values, "remove");
+    removeTags(noteId, values, signal) {
+      return updateNoteTags(noteId, values, "remove", signal);
     },
-    async createTag(name) {
+    async createTag(name, signal) {
       const normalized = name.trim();
       const existing = toolAvailableTags().find(
         (tag) => tag.name.trim().toLowerCase() === normalized.toLowerCase(),
@@ -1254,15 +1293,15 @@ export function NotesWorkspace({
         aiCreatedTagsRef.current.set(existing.id, existing);
         return { tagId: existing.id, name: existing.name };
       }
-      const tagId = await createWorkspaceTag(normalized);
+      const tagId = await createWorkspaceTag(normalized, signal);
       const tag = { id: tagId, name: normalized };
       aiCreatedTagsRef.current.set(tagId, tag);
       return { tagId, name: normalized };
     },
-    async renameTag(tagValue, name) {
+    async renameTag(tagValue, name, signal) {
       const target = resolveToolTag(tagValue);
       const normalized = name.trim();
-      await saveWorkspaceTag({ id: target.id, name: normalized });
+      await saveWorkspaceTag({ id: target.id, name: normalized }, signal);
       if (aiCreatedTagsRef.current.has(target.id)) {
         aiCreatedTagsRef.current.set(target.id, {
           id: target.id,
@@ -1271,9 +1310,9 @@ export function NotesWorkspace({
       }
       return { tagId: target.id, name: normalized };
     },
-    async deleteTag(tagValue) {
+    async deleteTag(tagValue, signal) {
       const target = resolveToolTag(tagValue);
-      await deleteWorkspaceTag(target.id);
+      await deleteWorkspaceTag(target.id, signal);
       aiCreatedTagsRef.current.delete(target.id);
       if (selectedTagId === target.id) {
         filterByTag(null);
@@ -1282,40 +1321,46 @@ export function NotesWorkspace({
       }
       return { tagId: target.id, name: target.name };
     },
-    async createFolder(name) {
+    async createFolder(name, signal) {
       const normalized = name.trim();
-      const folder = await createWorkspaceFolder(normalized);
+      const folder = await createWorkspaceFolder(normalized, signal);
       return {
         folderId: folder.id,
         name: folder.name,
         isDefault: folder.isDefault,
       };
     },
-    async renameFolder(folderValue, name) {
+    async renameFolder(folderValue, name, signal) {
       const target = resolveToolFolder(folderValue);
       const normalized = name.trim();
-      await renameWorkspaceFolder(target.id, normalized);
+      await renameWorkspaceFolder(target.id, normalized, signal);
       return {
         folderId: target.id,
         name: normalized,
         isDefault: target.isDefault,
       };
     },
-    async deleteFolder(folderValue) {
+    async deleteFolder(folderValue, signal) {
       const target = resolveToolFolder(folderValue);
       if (target.isDefault) {
         throw new Error("默认笔记不能修改或删除。");
       }
-      await deleteWorkspaceFolder(target.id);
+      await deleteWorkspaceFolder(target.id, signal);
       if (selectedFolderId === target.id && defaultFolder) {
         selectFolder(defaultFolder.id);
         navigateTo(folderPath(defaultFolder.id));
       }
       return { folderId: target.id, name: target.name };
     },
-    async openNote(noteId) {
-      const note = await fetchNote(noteId);
+    async openNote(noteId, signal) {
+      const note = await fetchNote(noteId, signal);
       if (note.deletedAt) throw new Error("笔记在回收站中，无法打开。");
+      const ui = useUi.getState();
+      if (note.id !== ui.selectedId && ui.hasUnsavedChanges) {
+        throw new Error(
+          "当前笔记有未保存的修改，请先提醒用户保存草稿后再打开其他笔记。",
+        );
+      }
       applyOpenNoteInWorkspace(note.id, note.folderId);
       return {
         noteId: note.id,
@@ -1344,7 +1389,9 @@ export function NotesWorkspace({
           toast({ body: "笔记已在回收站中，无法打开。", type: "error" });
           return;
         }
-        applyOpenNoteInWorkspace(note.id, folderId ?? note.folderId);
+        confirmLeaveEditor(() => {
+          applyOpenNoteInWorkspace(note.id, folderId ?? note.folderId);
+        });
       } catch (error) {
         toast({ body: messageFromError(error), type: "error" });
       }
@@ -1762,9 +1809,11 @@ export function NotesWorkspace({
         onSaved={(message, folderId) => {
           toast({ body: message });
           if (!folderDialog.folder) {
-            selectFolder(folderId);
-            setSearch("");
-            navigateTo(folderPath(folderId));
+            confirmLeaveEditor(() => {
+              selectFolder(folderId);
+              setSearch("");
+              navigateTo(folderPath(folderId));
+            });
           }
         }}
       />
@@ -1785,6 +1834,7 @@ export function NotesWorkspace({
       />
 
       <ShareDialog
+        key={noteToShare?.id ?? "closed-share-dialog"}
         noteId={noteToShare?.id ?? ""}
         isOpen={noteToShare !== null}
         onOpenChange={(isOpen) => {

@@ -78,11 +78,11 @@ export function saveShareSettings(
   noteId: string,
   input:
     | { mode: "off" }
-    | { mode: "public"; expiry: ShareExpiryInput; customToken?: string }
+    | { mode: "public"; expiry?: ShareExpiryInput; customToken?: string }
     | {
         mode: "password";
         password?: string;
-        expiry: ShareExpiryInput;
+        expiry?: ShareExpiryInput;
         customToken?: string;
       },
 ) {

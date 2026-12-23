@@ -39,7 +39,17 @@ export function resolveShareExpiry(
       return new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     case "1m": {
       const expiresAt = new Date(now);
+      const day = expiresAt.getDate();
+      // Set day to 1 before shifting the month to avoid JS date overflow
+      // (e.g. Jan 31 -> Mar 3), then clamp to the target month's last day.
+      expiresAt.setDate(1);
       expiresAt.setMonth(expiresAt.getMonth() + 1);
+      const daysInTargetMonth = new Date(
+        expiresAt.getFullYear(),
+        expiresAt.getMonth() + 1,
+        0,
+      ).getDate();
+      expiresAt.setDate(Math.min(day, daysInTargetMonth));
       return expiresAt;
     }
   }

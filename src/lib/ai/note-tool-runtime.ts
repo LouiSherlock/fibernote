@@ -41,6 +41,14 @@ export interface NoteToolTurnContext {
   noteFolderId: string | null;
   activeFolderId: string | null;
   userText: string;
+  /** Aborted when the turn is stopped, times out, or is replaced. */
+  signal?: AbortSignal;
+  /** Explicitly attached note ids the model may read in this turn. */
+  allowedReadNoteIds?: readonly string[];
+  /** Note ids surfaced by search/list tools during this turn. */
+  discoveredNoteIds?: Set<string>;
+  /** Whether the open attached note's unsaved draft can be returned. */
+  allowLiveDraft?: boolean;
 }
 
 export interface CreateNoteToolInput {
@@ -141,28 +149,71 @@ export interface NoteToolPort {
     query: string,
     limit: number,
     trash?: boolean,
+    signal?: AbortSignal,
   ): Promise<SearchNoteToolResult[]>;
-  readNote(noteId: string): Promise<ReadNoteToolResult>;
-  listNotes(filters: ListNotesToolFilters): Promise<SearchNoteToolResult[]>;
+  readNote(
+    noteId: string,
+    options?: { allowLiveDraft?: boolean; signal?: AbortSignal },
+  ): Promise<ReadNoteToolResult>;
+  listNotes(
+    filters: ListNotesToolFilters,
+    signal?: AbortSignal,
+  ): Promise<SearchNoteToolResult[]>;
   setNotePinned(
     noteId: string,
     isPinned: boolean,
+    signal?: AbortSignal,
   ): Promise<SetNotePinnedToolResult>;
-  listFolders(): Promise<FolderToolResult[]>;
-  listTags(): Promise<TagToolResult[]>;
-  moveNote(noteId: string, folder: string): Promise<MoveNoteToolResult>;
-  deleteNote(noteId: string): Promise<DeleteNoteToolResult>;
-  restoreNotes(noteIds: string[]): Promise<RestoreNoteToolResult[]>;
-  restoreAllTrash(): Promise<RestoreNoteToolResult[]>;
-  addTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
-  removeTags(noteId: string, tags: string[]): Promise<UpdateTagsToolResult>;
-  createTag(name: string): Promise<TagToolResult>;
-  createFolder(name: string): Promise<FolderToolResult>;
-  renameFolder(folder: string, name: string): Promise<FolderToolResult>;
-  deleteFolder(folder: string): Promise<FolderDeleteToolResult>;
-  renameTag(tag: string, name: string): Promise<TagToolResult>;
-  deleteTag(tag: string): Promise<TagToolResult>;
-  openNote(noteId: string): Promise<CreateNoteToolResult>;
+  listFolders(signal?: AbortSignal): Promise<FolderToolResult[]>;
+  listTags(signal?: AbortSignal): Promise<TagToolResult[]>;
+  moveNote(
+    noteId: string,
+    folder: string,
+    signal?: AbortSignal,
+  ): Promise<MoveNoteToolResult>;
+  deleteNote(
+    noteId: string,
+    signal?: AbortSignal,
+  ): Promise<DeleteNoteToolResult>;
+  restoreNotes(
+    noteIds: string[],
+    signal?: AbortSignal,
+  ): Promise<RestoreNoteToolResult[]>;
+  restoreAllTrash(signal?: AbortSignal): Promise<RestoreNoteToolResult[]>;
+  addTags(
+    noteId: string,
+    tags: string[],
+    signal?: AbortSignal,
+  ): Promise<UpdateTagsToolResult>;
+  removeTags(
+    noteId: string,
+    tags: string[],
+    signal?: AbortSignal,
+  ): Promise<UpdateTagsToolResult>;
+  createTag(name: string, signal?: AbortSignal): Promise<TagToolResult>;
+  createFolder(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<FolderToolResult>;
+  renameFolder(
+    folder: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<FolderToolResult>;
+  deleteFolder(
+    folder: string,
+    signal?: AbortSignal,
+  ): Promise<FolderDeleteToolResult>;
+  renameTag(
+    tag: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<TagToolResult>;
+  deleteTag(tag: string, signal?: AbortSignal): Promise<TagToolResult>;
+  openNote(
+    noteId: string,
+    signal?: AbortSignal,
+  ): Promise<CreateNoteToolResult>;
 }
 
 export interface NoteToolRuntime {
@@ -171,7 +222,21 @@ export interface NoteToolRuntime {
     context: NoteToolTurnContext,
     port: NoteToolPort,
   ): Promise<NoteToolOutput>;
+  /** Prevents queued and future tool calls of the given turn from executing. */
+  cancelTurn(turnId: string): void;
   reset(): void;
+}
+
+export function createToolAbortError(
+  message = "工具调用已取消。",
+): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+function assertAbortable(context: NoteToolTurnContext) {
+  if (context.signal?.aborted) throw createToolAbortError();
 }
 
 /**
@@ -181,15 +246,56 @@ export interface NoteToolRuntime {
 export function createNoteToolRuntime(): NoteToolRuntime {
   const executedCalls = new Map<string, Promise<NoteToolOutput>>();
   const createdBySignature = new Map<string, Promise<CreateNoteToolResult>>();
+  const cancelledTurnIds = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
+  let generation = 0;
 
-  function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const result = queue.then(task, task);
+  function isCancelled(
+    turnId: string,
+    signal: AbortSignal | undefined,
+    taskGeneration: number,
+  ) {
+    return (
+      signal?.aborted === true ||
+      cancelledTurnIds.has(turnId) ||
+      taskGeneration !== generation
+    );
+  }
+
+  function enqueue<T>(
+    task: () => Promise<T>,
+    context: NoteToolTurnContext,
+  ): Promise<T> {
+    const taskGeneration = generation;
+    const guarded = async () => {
+      if (
+        isCancelled(context.turnId, context.signal, taskGeneration)
+      ) {
+        throw createToolAbortError();
+      }
+      return task();
+    };
+    const result = queue.then(guarded, guarded);
     queue = result.then(
       () => undefined,
       () => undefined,
     );
     return result;
+  }
+
+  function assertReadableNoteId(noteId: string, context: NoteToolTurnContext) {
+    if (!context.allowedReadNoteIds) return;
+    if (context.allowedReadNoteIds.includes(noteId)) return;
+    if (context.discoveredNoteIds?.has(noteId)) return;
+    throw new Error("只能读取本轮已附加或通过搜索、列表发现的笔记。");
+  }
+
+  function rememberDiscovered(
+    notes: Array<{ noteId: string }>,
+    context: NoteToolTurnContext,
+  ) {
+    if (!context.discoveredNoteIds) return;
+    for (const note of notes) context.discoveredNoteIds.add(note.noteId);
   }
 
   async function execute(
@@ -200,6 +306,7 @@ export function createNoteToolRuntime(): NoteToolRuntime {
     if (!isNoteToolName(toolCall.toolName)) {
       throw new Error("未知的笔记工具。");
     }
+    assertAbortable(context);
 
     switch (toolCall.toolName) {
       case "create_note": {
@@ -228,6 +335,7 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         if (!context.noteId) {
           throw new Error("当前没有打开可写入的笔记。");
         }
+        assertAbortable(context);
         port.appendDraft(context.noteId, parsed.data.content);
         return { noteId: context.noteId, saved: false };
       }
@@ -238,6 +346,7 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         if (!context.noteId) {
           throw new Error("当前没有打开可写入的笔记。");
         }
+        assertAbortable(context);
         port.replaceDraft(context.noteId, parsed.data.content);
         return { noteId: context.noteId, saved: false };
       }
@@ -249,14 +358,22 @@ export function createNoteToolRuntime(): NoteToolRuntime {
           parsed.data.query,
           parsed.data.limit ?? 8,
           parsed.data.trash === true,
+          context.signal,
         );
+        rememberDiscovered(notes, context);
         return { notes };
       }
 
       case "read_note": {
         const parsed = readNoteInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        const note = await port.readNote(parsed.data.noteId);
+        assertReadableNoteId(parsed.data.noteId, context);
+        const note = await port.readNote(parsed.data.noteId, {
+          signal: context.signal,
+          allowLiveDraft:
+            context.allowLiveDraft === true &&
+            context.noteId === parsed.data.noteId,
+        });
         return {
           noteId: note.noteId,
           title: note.title,
@@ -271,12 +388,20 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         const parsed = readNotesInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
         const noteIds = Array.from(new Set(parsed.data.noteIds));
+        for (const noteId of noteIds) assertReadableNoteId(noteId, context);
         const notes = await Promise.all(
-          noteIds.map((noteId) => port.readNote(noteId)),
+          noteIds.map((noteId) =>
+            port.readNote(noteId, {
+              signal: context.signal,
+              allowLiveDraft:
+                context.allowLiveDraft === true &&
+                context.noteId === noteId,
+            }),
+          ),
         );
         const perNoteLimit = Math.min(
           MAX_READ_NOTE_CHARS,
-          Math.floor(MAX_READ_NOTES_TOTAL_CHARS / notes.length),
+          Math.floor(MAX_READ_NOTES_TOTAL_CHARS / Math.max(1, notes.length)),
         );
         return {
           notes: notes.map((note) => ({
@@ -293,37 +418,47 @@ export function createNoteToolRuntime(): NoteToolRuntime {
       case "list_notes": {
         const parsed = listNotesInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return { notes: await port.listNotes(parsed.data) };
+        const notes = await port.listNotes(parsed.data, context.signal);
+        rememberDiscovered(notes, context);
+        return { notes };
       }
 
       case "set_note_pinned": {
         const parsed = setNotePinnedInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.setNotePinned(parsed.data.noteId, parsed.data.isPinned);
+        return port.setNotePinned(
+          parsed.data.noteId,
+          parsed.data.isPinned,
+          context.signal,
+        );
       }
 
       case "list_folders": {
         const parsed = emptyNoteToolInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return { folders: await port.listFolders() };
+        return { folders: await port.listFolders(context.signal) };
       }
 
       case "list_tags": {
         const parsed = emptyNoteToolInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return { tags: await port.listTags() };
+        return { tags: await port.listTags(context.signal) };
       }
 
       case "move_note": {
         const parsed = moveNoteInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.moveNote(parsed.data.noteId, parsed.data.folder);
+        return port.moveNote(
+          parsed.data.noteId,
+          parsed.data.folder,
+          context.signal,
+        );
       }
 
       case "delete_note": {
         const parsed = deleteNoteInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        const deleted = await port.deleteNote(parsed.data.noteId);
+        const deleted = await port.deleteNote(parsed.data.noteId, context.signal);
         return {
           noteId: deleted.noteId,
           title: deleted.title,
@@ -335,68 +470,79 @@ export function createNoteToolRuntime(): NoteToolRuntime {
         const parsed = restoreNoteInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
         if (parsed.data.all) {
-          const notes = await port.restoreAllTrash();
+          const notes = await port.restoreAllTrash(context.signal);
           return { scope: "all", restored: notes.length, notes };
         }
         if (!parsed.data.noteIds?.length) throw new Error("工具参数无效。");
-        const notes = await port.restoreNotes(parsed.data.noteIds);
+        const notes = await port.restoreNotes(parsed.data.noteIds, context.signal);
         return { scope: "note", restored: notes.length, notes };
       }
 
       case "add_tags": {
         const parsed = updateNoteTagsInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.addTags(parsed.data.noteId, parsed.data.tags);
+        return port.addTags(parsed.data.noteId, parsed.data.tags, context.signal);
       }
 
       case "remove_tags": {
         const parsed = updateNoteTagsInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.removeTags(parsed.data.noteId, parsed.data.tags);
+        return port.removeTags(
+          parsed.data.noteId,
+          parsed.data.tags,
+          context.signal,
+        );
       }
 
       case "create_tag": {
         const parsed = createTagInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.createTag(parsed.data.name);
+        return port.createTag(parsed.data.name, context.signal);
       }
 
       case "create_folder": {
         const parsed = createFolderInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.createFolder(parsed.data.name);
+        return port.createFolder(parsed.data.name, context.signal);
       }
 
       case "rename_folder": {
         const parsed = renameFolderInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.renameFolder(parsed.data.folder, parsed.data.name);
+        return port.renameFolder(
+          parsed.data.folder,
+          parsed.data.name,
+          context.signal,
+        );
       }
 
       case "delete_folder": {
         const parsed = deleteFolderInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        const deleted = await port.deleteFolder(parsed.data.folder);
+        const deleted = await port.deleteFolder(
+          parsed.data.folder,
+          context.signal,
+        );
         return { ...deleted, deleted: true as const };
       }
 
       case "rename_tag": {
         const parsed = renameTagInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.renameTag(parsed.data.tag, parsed.data.name);
+        return port.renameTag(parsed.data.tag, parsed.data.name, context.signal);
       }
 
       case "delete_tag": {
         const parsed = deleteTagInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        const deleted = await port.deleteTag(parsed.data.tag);
+        const deleted = await port.deleteTag(parsed.data.tag, context.signal);
         return { ...deleted, deleted: true as const };
       }
 
       case "open_note": {
         const parsed = openNoteInputSchema.safeParse(toolCall.input);
         if (!parsed.success) throw new Error("工具参数无效。");
-        return port.openNote(parsed.data.noteId);
+        return port.openNote(parsed.data.noteId, context.signal);
       }
     }
   }
@@ -405,11 +551,20 @@ export function createNoteToolRuntime(): NoteToolRuntime {
     run(toolCall, context, port) {
       const existing = executedCalls.get(toolCall.toolCallId);
       if (existing) return existing;
-      const result = enqueue(() => execute(toolCall, context, port));
+      const result = enqueue(() => execute(toolCall, context, port), context);
       executedCalls.set(toolCall.toolCallId, result);
       return result;
     },
+    cancelTurn(turnId) {
+      cancelledTurnIds.add(turnId);
+      // Bound memory across long-lived runtimes.
+      if (cancelledTurnIds.size > 500) {
+        const oldest = cancelledTurnIds.values().next().value;
+        if (oldest !== undefined) cancelledTurnIds.delete(oldest);
+      }
+    },
     reset() {
+      generation += 1;
       executedCalls.clear();
       createdBySignature.clear();
       queue = Promise.resolve();
