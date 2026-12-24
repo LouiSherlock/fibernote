@@ -1,6 +1,4 @@
 import "./globals.css";
-import "katex/dist/katex.min.css";
-import "katex/dist/katex.min.css";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";

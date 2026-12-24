@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Decorative artwork for the login screen's brand panel: a stack of note
  * cards, a floating tag, and a search glyph, drawn with the accent token so it

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -16,7 +17,12 @@ import { themeModes } from "@/astryx-themes";
 import { parseThemeMode } from "@/lib/theme-mode";
 import { useThemeMode } from "./app-theme";
 import { THEME_OPTIONS } from "./theme-options";
-import { ThemePickerDialog } from "./theme-picker-dialog";
+
+const ThemePickerDialog = dynamic(
+  () =>
+    import("./theme-picker-dialog").then((mod) => mod.ThemePickerDialog),
+  { ssr: false, loading: () => null },
+);
 
 const MODE_OPTIONS = [
   { value: "system", label: "跟随系统", icon: Monitor },
@@ -83,10 +89,12 @@ export function ThemeToggle({ size = "sm" }: { size?: "sm" | "md" | "lg" }) {
         )}
       </DropdownMenu>
 
-      <ThemePickerDialog
-        isOpen={isThemePickerOpen}
-        onOpenChange={setIsThemePickerOpen}
-      />
+      {isThemePickerOpen ? (
+        <ThemePickerDialog
+          isOpen
+          onOpenChange={setIsThemePickerOpen}
+        />
+      ) : null}
     </>
   );
 }

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { animate } from "motion/react";
+import dynamic from "next/dynamic";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -18,6 +18,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
+import { Spinner } from "@astryxdesign/core/Spinner";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useToast } from "@/hooks/use-toast";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -99,20 +100,8 @@ import {
 } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
-import { AiAssistantPanel } from "./ai-assistant-panel";
-import { BatchMoveDialog } from "./batch-move-dialog";
-import { FolderDialog } from "./folder-dialog";
-import { MarkdownImportDialog } from "./markdown-import-dialog";
-import { NoteEditor } from "./note-editor";
-import {
-  NotePdfExporter,
-  type NotePdfExporterHandle,
-} from "./note-pdf-exporter";
-import { NoteRenameDialog } from "./note-rename-dialog";
+import type { NotePdfExporterHandle } from "./note-pdf-exporter";
 import { NotesListPanel } from "./notes-list-panel";
-import { ShareDialog } from "./share-dialog";
-import { TagDialog } from "./tag-dialog";
-import { TrashBinSheet } from "./trash-bin-sheet";
 import {
   allNotesPath,
   folderPath,
@@ -121,9 +110,75 @@ import {
 } from "./workspace-routing";
 import { useWorkspaceSelection } from "@/hooks/use-workspace-selection";
 
+const NoteEditor = dynamic(
+  () => import("./note-editor").then((mod) => mod.NoteEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <VStack height="100%" hAlign="center" vAlign="center" padding={8}>
+        <Spinner size="lg" aria-label="正在打开笔记" />
+      </VStack>
+    ),
+  },
+);
+
+const AiAssistantPanel = dynamic(
+  () =>
+    import("./ai-assistant-panel").then((mod) => mod.AiAssistantPanel),
+  { ssr: false, loading: () => null },
+);
+
+const NotePdfExporter = dynamic(
+  () =>
+    import("./note-pdf-exporter").then((mod) => mod.NotePdfExporter),
+  { ssr: false, loading: () => null },
+);
+
+const ShareDialog = dynamic(
+  () => import("./share-dialog").then((mod) => mod.ShareDialog),
+  { ssr: false, loading: () => null },
+);
+
+const TagDialog = dynamic(
+  () => import("./tag-dialog").then((mod) => mod.TagDialog),
+  { ssr: false, loading: () => null },
+);
+
+const FolderDialog = dynamic(
+  () => import("./folder-dialog").then((mod) => mod.FolderDialog),
+  { ssr: false, loading: () => null },
+);
+
+const MarkdownImportDialog = dynamic(
+  () =>
+    import("./markdown-import-dialog").then(
+      (mod) => mod.MarkdownImportDialog,
+    ),
+  { ssr: false, loading: () => null },
+);
+
+const NoteRenameDialog = dynamic(
+  () =>
+    import("./note-rename-dialog").then((mod) => mod.NoteRenameDialog),
+  { ssr: false, loading: () => null },
+);
+
+const BatchMoveDialog = dynamic(
+  () => import("./batch-move-dialog").then((mod) => mod.BatchMoveDialog),
+  { ssr: false, loading: () => null },
+);
+
+const TrashBinSheet = dynamic(
+  () => import("./trash-bin-sheet").then((mod) => mod.TrashBinSheet),
+  { ssr: false, loading: () => null },
+);
+
 function messageFromError(error: unknown) {
   return error instanceof Error ? error.message : "操作失败，请重试。";
 }
+
+type MotionModule = typeof import("motion/react");
+type EditorAnimation = ReturnType<MotionModule["animate"]>;
 
 interface TagDialogState {
   isOpen: boolean;
@@ -158,7 +213,18 @@ export function NotesWorkspace({
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
-  const notePdfExporterRef = useRef<NotePdfExporterHandle>(null);
+  const notePdfExporterRef = useRef<NotePdfExporterHandle | null>(null);
+  const pdfExporterWaitersRef = useRef<
+    Array<(handle: NotePdfExporterHandle) => void>
+  >([]);
+  const [isPdfExporterMounted, setIsPdfExporterMounted] = useState(false);
+  const setPdfExporterRef = useCallback((handle: NotePdfExporterHandle | null) => {
+    notePdfExporterRef.current = handle;
+    if (!handle) return;
+    const waiters = pdfExporterWaitersRef.current;
+    pdfExporterWaitersRef.current = [];
+    for (const resolve of waiters) resolve(handle);
+  }, []);
   const aiNoteRef = useRef<AiNoteContext | null>(null);
   const aiEditorActionsRef = useRef<NoteEditorActions | null>(null);
   const aiCreatedTagsRef = useRef<Map<string, Tag>>(new Map());
@@ -252,7 +318,7 @@ export function NotesWorkspace({
   const importNotesLock = useRef(false);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
   const editorFrameRef = useRef<HTMLDivElement | null>(null);
-  const editorAnimationRef = useRef<ReturnType<typeof animate> | null>(null);
+  const editorAnimationRef = useRef<EditorAnimation | null>(null);
   const handleNewNoteInitialized = useCallback((id: string) => {
     setNewNoteId((current) => (current === id ? null : current));
   }, []);
@@ -441,7 +507,7 @@ export function NotesWorkspace({
     frame.style.height = "";
   }
 
-  function toggleEditorExpanded() {
+  async function toggleEditorExpanded() {
     const host = editorHostRef.current;
     const frame = editorFrameRef.current;
     if (!host || !frame) {
@@ -449,6 +515,7 @@ export function NotesWorkspace({
       return;
     }
 
+    const { animate } = await import("motion/react");
     editorAnimationRef.current?.stop();
     setIsMobileNavOpen(false);
 
@@ -838,8 +905,24 @@ export function NotesWorkspace({
   }
 
   async function exportPdf(note: Pick<FullNote, "title" | "content">) {
-    const exporter = notePdfExporterRef.current;
-    if (!exporter) throw new Error("PDF exporter is not available.");
+    let exporter = notePdfExporterRef.current;
+    if (!exporter) {
+      setIsPdfExporterMounted(true);
+      exporter = await new Promise<NotePdfExporterHandle>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          pdfExporterWaitersRef.current =
+            pdfExporterWaitersRef.current.filter(
+              (waiter) => waiter !== wrappedResolve,
+            );
+          reject(new Error("PDF exporter is not available."));
+        }, 10_000);
+        const wrappedResolve = (handle: NotePdfExporterHandle) => {
+          window.clearTimeout(timer);
+          resolve(handle);
+        };
+        pdfExporterWaitersRef.current.push(wrappedResolve);
+      });
+    }
     await exporter.exportNote(note);
   }
 
@@ -1555,7 +1638,7 @@ export function NotesWorkspace({
               ? () => listPanel.expand()
               : undefined
           }
-          onToggleExpand={toggleEditorExpanded}
+          onToggleExpand={() => void toggleEditorExpanded()}
           onCreateTag={() => setTagDialog({ isOpen: true, tag: null })}
           onExportPdf={exportPdf}
         />
@@ -1749,7 +1832,7 @@ export function NotesWorkspace({
         )}
       </AppShell>
 
-      {isCompact ? (
+      {isCompact && (isAiOpen || isAiPanelMounted) ? (
         <AiAssistantPanel
           key={`ai-panel-${aiPanelSession}`}
           isOpen={isAiOpen}
@@ -1770,92 +1853,98 @@ export function NotesWorkspace({
         />
       ) : null}
 
-      <TrashBinSheet
-        isOpen={isTrashSheetOpen}
-        onOpenChange={setIsTrashSheetOpen}
-        notes={trashedNotes}
-        isLoading={isTrashLoading}
-        error={trashError}
-        isRetrying={isTrashRetrying}
-        onRetry={retryTrash}
-        isEmptying={emptyTrashMutation.isPending}
-        onEmptyTrash={() => setIsEmptyTrashOpen(true)}
-        onRestore={(note) => void restoreTrashedNote(note)}
-        onPermanentlyDelete={setNoteToPurge}
-      />
+      {isTrashSheetOpen ? (
+        <TrashBinSheet
+          isOpen
+          onOpenChange={setIsTrashSheetOpen}
+          notes={trashedNotes}
+          isLoading={isTrashLoading}
+          error={trashError}
+          isRetrying={isTrashRetrying}
+          onRetry={retryTrash}
+          isEmptying={emptyTrashMutation.isPending}
+          onEmptyTrash={() => setIsEmptyTrashOpen(true)}
+          onRestore={(note) => void restoreTrashedNote(note)}
+          onPermanentlyDelete={setNoteToPurge}
+        />
+      ) : null}
 
-      <NotePdfExporter ref={notePdfExporterRef} />
+      {isPdfExporterMounted ? (
+        <NotePdfExporter ref={setPdfExporterRef} />
+      ) : null}
 
       {leaveEditorAlert.element}
 
-      <TagDialog
-        key={
-          tagDialog.isOpen
-            ? (tagDialog.tag?.id ?? "new-tag")
-            : "closed-tag-dialog"
-        }
-        isOpen={tagDialog.isOpen}
-        tag={tagDialog.tag}
-        onOpenChange={(open) =>
-          setTagDialog((current) => ({
-            isOpen: open,
-            tag: open ? current.tag : null,
-          }))
-        }
-        onSaved={(message) => {
-          toast({ body: message });
-        }}
-      />
-
-      <FolderDialog
-        key={
-          folderDialog.isOpen
-            ? (folderDialog.folder?.id ?? "new-folder")
-            : "closed-folder-dialog"
-        }
-        isOpen={folderDialog.isOpen}
-        folder={folderDialog.folder}
-        onOpenChange={(open) =>
-          setFolderDialog((current) => ({
-            isOpen: open,
-            folder: open ? current.folder : null,
-          }))
-        }
-        onSaved={(message, folderId) => {
-          toast({ body: message });
-          if (!folderDialog.folder) {
-            confirmLeaveEditor(() => {
-              selectFolder(folderId);
-              setSearch("");
-              navigateTo(folderPath(folderId));
-            });
+      {tagDialog.isOpen ? (
+        <TagDialog
+          key={tagDialog.tag?.id ?? "new-tag"}
+          isOpen
+          tag={tagDialog.tag}
+          onOpenChange={(open) =>
+            setTagDialog((current) => ({
+              isOpen: open,
+              tag: open ? current.tag : null,
+            }))
           }
-        }}
-      />
+          onSaved={(message) => {
+            toast({ body: message });
+          }}
+        />
+      ) : null}
 
-      <MarkdownImportDialog
-        isOpen={isImportDialogOpen}
-        isImporting={isImporting}
-        onOpenChange={setIsImportDialogOpen}
-        onImport={importNoteFiles}
-      />
+      {folderDialog.isOpen ? (
+        <FolderDialog
+          key={folderDialog.folder?.id ?? "new-folder"}
+          isOpen
+          folder={folderDialog.folder}
+          onOpenChange={(open) =>
+            setFolderDialog((current) => ({
+              isOpen: open,
+              folder: open ? current.folder : null,
+            }))
+          }
+          onSaved={(message, folderId) => {
+            toast({ body: message });
+            if (!folderDialog.folder) {
+              confirmLeaveEditor(() => {
+                selectFolder(folderId);
+                setSearch("");
+                navigateTo(folderPath(folderId));
+              });
+            }
+          }}
+        />
+      ) : null}
 
-      <NoteRenameDialog
-        key={noteToRename?.id ?? "closed-rename-dialog"}
-        note={noteToRename}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setNoteToRename(null);
-        }}
-      />
+      {isImportDialogOpen ? (
+        <MarkdownImportDialog
+          isOpen
+          isImporting={isImporting}
+          onOpenChange={setIsImportDialogOpen}
+          onImport={importNoteFiles}
+        />
+      ) : null}
 
-      <ShareDialog
-        key={noteToShare?.id ?? "closed-share-dialog"}
-        noteId={noteToShare?.id ?? ""}
-        isOpen={noteToShare !== null}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setNoteToShare(null);
-        }}
-      />
+      {noteToRename !== null ? (
+        <NoteRenameDialog
+          key={noteToRename.id}
+          note={noteToRename}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setNoteToRename(null);
+          }}
+        />
+      ) : null}
+
+      {noteToShare !== null ? (
+        <ShareDialog
+          key={noteToShare.id}
+          noteId={noteToShare.id}
+          isOpen
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setNoteToShare(null);
+          }}
+        />
+      ) : null}
 
       <AlertDialog
         isOpen={noteToDelete !== null}
@@ -1870,15 +1959,17 @@ export function NotesWorkspace({
         onAction={() => void confirmDeleteNote()}
       />
 
-      <BatchMoveDialog
-        key={isBatchMoveOpen ? "batch-move-open" : "batch-move-closed"}
-        isOpen={isBatchMoveOpen}
-        onOpenChange={setBatchMoveOpen}
-        folders={batchMoveFolders}
-        noteCount={batchSelectedNotes.length}
-        isSubmitting={moveNotesMutation.isPending}
-        onSubmit={(folderId) => void batchMoveSelected(folderId)}
-      />
+      {isBatchMoveOpen ? (
+        <BatchMoveDialog
+          key="batch-move-open"
+          isOpen
+          onOpenChange={setBatchMoveOpen}
+          folders={batchMoveFolders}
+          noteCount={batchSelectedNotes.length}
+          isSubmitting={moveNotesMutation.isPending}
+          onSubmit={(folderId) => void batchMoveSelected(folderId)}
+        />
+      ) : null}
 
       <AlertDialog
         isOpen={isBatchDeleteOpen}
