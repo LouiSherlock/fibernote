@@ -3,7 +3,7 @@ import {
   resolveClientIpFromHeaders,
 } from "@/lib/share-rate-limit";
 
-export const REGISTER_IP_WINDOW_MS = 60 * 60 * 1000;
+export const REGISTER_IP_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const REGISTER_IP_MAX_ATTEMPTS = 5;
 
 export type RegisterIpDecision =
