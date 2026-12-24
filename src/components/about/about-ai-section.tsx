@@ -238,7 +238,7 @@ const SCENARIOS: AiScenario[] = [
       afterLabel: "新建笔记",
       beforeTitle: "还没有附加笔记",
       beforeLines: [
-        { text: "这张图片会随消息一起发给 AI 助手。", tone: "muted" },
+        { text: "这张图片会随消息一起发给小砚笔记助手。", tone: "muted" },
         { text: "AI 可以直接从图片里提取信息并新建笔记。", tone: "muted" },
       ],
       afterTitle: "产品白板复盘",
@@ -483,7 +483,7 @@ export function AboutAiSection() {
             </span>
           </h2>
           <div className="about-ai-head-side" data-reveal>
-            <ul className="about-ai-facts" aria-label="AI 助手关键能力">
+            <ul className="about-ai-facts" aria-label="小砚笔记助手关键能力">
               <li>22 项笔记操作</li>
               <li>询问 / 编辑双模式</li>
               <li>回复逐字呈现</li>
@@ -497,7 +497,7 @@ export function AboutAiSection() {
               <span className="about-ai-badge" aria-hidden="true">
                 <Sparkles size={15} />
               </span>
-              <span className="about-ai-chrome-title">AI 助手</span>
+              <span className="about-ai-chrome-title">小砚笔记助手</span>
               <span className={`about-ai-chip about-ai-chip--${scenario.mode}`}>
                 {scenario.mode === "edit" ? "编辑模式" : "询问模式"}
               </span>
@@ -602,7 +602,7 @@ export function AboutAiSection() {
                         <Sparkles size={14} />
                       </span>
                       <div className="about-ai-assistant-col">
-                        <span className="about-ai-assistant-name">云笺 AI 助手</span>
+                        <span className="about-ai-assistant-name">小砚笔记助手</span>
 
                         <div className="about-ai-tools" aria-live="polite">
                           {scenario.steps.map((step, index) => {

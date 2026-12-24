@@ -8,6 +8,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Sparkles } from "lucide-react";
+import { AI_ASSISTANT_SHORT_NAME } from "@/lib/ai/assistant-name";
 
 const SUGGESTIONS = [
   "这篇笔记讲了什么？",
@@ -46,12 +47,12 @@ export function AiEmptyState({
         </Heading>
         <Text type="supporting" size="sm" color="secondary">
           {isLoading
-            ? "正在加载 AI 对话历史。"
+            ? `正在加载${AI_ASSISTANT_SHORT_NAME}的对话历史。`
             : hasNote && isNoteAttached
               ? "我会把当前笔记的实时内容作为上下文，也可以直接问我其他问题。"
               : hasNote
                 ? "当前笔记尚未附加；点输入框上方的「附加当前笔记」把它加入上下文。"
-                : "当前没有选中的笔记，仍可以直接提问并保存会话；也可以让 AI 帮你新建一篇笔记。"}
+                : `当前没有选中的笔记，仍可以直接提问并保存会话；也可以让${AI_ASSISTANT_SHORT_NAME}帮你新建一篇笔记。`}
         </Text>
       </VStack>
       {!isLoading && hasNote && isNoteAttached ? (

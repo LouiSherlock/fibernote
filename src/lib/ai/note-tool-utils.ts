@@ -1,4 +1,5 @@
 import type { Folder } from "@/lib/workspace-types";
+import { AI_ASSISTANT_SHORT_NAME } from "@/lib/ai/assistant-name";
 
 export function appendNoteContent(base: string, addition: string) {
   const left = base.trimEnd();
@@ -32,7 +33,7 @@ export function deriveNoteTitle(
     minute: "2-digit",
     hour12: false,
   }).format(now);
-  return `AI 笔记 · ${stamp}`.slice(0, 500);
+  return `${AI_ASSISTANT_SHORT_NAME}笔记 · ${stamp}`.slice(0, 500);
 }
 
 /** Resolve a folder name case-insensitively, then fall back to the given folder. */

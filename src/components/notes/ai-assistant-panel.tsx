@@ -8,6 +8,7 @@ import { LayoutPanel } from "@astryxdesign/core/Layout";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { AI_ASSISTANT_NAME } from "@/lib/ai/assistant-name";
 import type { AiAssistantPanelProps } from "./ai/ai-types";
 
 const AiAssistantContent = dynamic(
@@ -25,9 +26,12 @@ const AiAssistantContent = dynamic(
         gap={3}
         padding={6}
       >
-        <Spinner size="md" aria-label="正在加载 AI 助手" />
+        <Spinner
+          size="md"
+          aria-label={`正在加载${AI_ASSISTANT_NAME}`}
+        />
         <Text type="supporting" size="sm" color="secondary">
-          正在加载 AI 助手…
+          正在加载{AI_ASSISTANT_NAME}…
         </Text>
       </VStack>
     ),
@@ -67,7 +71,7 @@ export function AiAssistantPanel({
         onOpenChange={(open) => {
           if (!open) contentProps.onClose();
         }}
-        label="AI 助手"
+        label={AI_ASSISTANT_NAME}
         height="tall"
         padding={0}
         purpose="form"
@@ -108,7 +112,7 @@ export function AiAssistantPanel({
               resizable={resizable}
               padding={0}
               hasDivider={!resizable}
-              label="AI 助手"
+              label={AI_ASSISTANT_NAME}
               role="complementary"
               isScrollable={false}
               className="ai-panel"

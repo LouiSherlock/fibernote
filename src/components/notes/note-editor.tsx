@@ -55,6 +55,7 @@ import {
 } from "./note-markdown";
 import { NoteEditorMarkdownToolbar } from "./note-editor-markdown-toolbar";
 import { useNoteEditorDraft } from "@/hooks/use-note-editor-draft";
+import { AI_ASSISTANT_SHORT_NAME } from "@/lib/ai/assistant-name";
 
 const loadNoteEditorMoreMenu = () => import("./note-editor-more-menu");
 
@@ -351,7 +352,7 @@ export function NoteEditor({
 
   const saveStatus =
     isLocked && isAiWriting
-      ? { label: "AI 正在写入…", variant: "accent" as const }
+      ? { label: `${AI_ASSISTANT_SHORT_NAME}正在写入…`, variant: "accent" as const }
       : isSaving
         ? { label: "正在保存…", variant: "accent" as const }
         : isDirty

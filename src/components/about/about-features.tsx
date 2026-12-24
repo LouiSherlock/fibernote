@@ -349,7 +349,7 @@ function WritingTabsDemo() {
                 </span>
                 <em>自动排版</em>
               </div>
-              <svg viewBox="0 0 540 248" role="img" aria-label="灵感流向笔记，再流向分享；AI 助手参与笔记整理">
+              <svg viewBox="0 0 540 248" role="img" aria-label="灵感流向笔记，再流向分享；小砚笔记助手参与笔记整理">
                 <defs>
                   <marker
                     id="ft-arrow"
@@ -408,7 +408,7 @@ function WritingTabsDemo() {
                 <g className="ft-diagram-ai">
                   <rect x="208" y="166" width="124" height="52" rx="14" />
                   <text x="270" y="198" textAnchor="middle">
-                    AI 助手
+                    小砚
                   </text>
                 </g>
                 <text x="172" y="50" className="ft-diagram-note" textAnchor="middle">
@@ -465,7 +465,7 @@ export function AboutFeatures() {
             <ul className="ft-chips" aria-label="写作台特性">
               <li>Ctrl / Cmd + S 保存</li>
               <li>编辑 / 预览切换</li>
-              <li>AI 能读实时草稿</li>
+              <li>小砚能读实时草稿</li>
             </ul>
           </article>
 
@@ -782,7 +782,7 @@ export function AboutThemes() {
                 <p>记录灵感，让想法有迹可循。</p>
                 <div className="tp-preview-actions">
                   <span className="tp-preview-btn">开始书写</span>
-                  <span className="tp-preview-link">AI 助手</span>
+                  <span className="tp-preview-link">小砚</span>
                 </div>
               </div>
               <div className="tp-preview-side">

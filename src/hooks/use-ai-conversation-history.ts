@@ -14,6 +14,7 @@ import type {
   AiConversationSummary,
 } from "@/lib/ai/types";
 import { mergeConversationSummaries } from "@/components/notes/ai/ai-chat-utils";
+import { AI_ASSISTANT_SHORT_NAME } from "@/lib/ai/assistant-name";
 
 type ConversationHistoryState = "loading" | "ready" | "error";
 
@@ -165,7 +166,7 @@ export function useAiConversationHistory({
         setHistoryError(
           loadError instanceof Error && loadError.message
             ? loadError.message
-            : "AI 对话加载失败。",
+            : `${AI_ASSISTANT_SHORT_NAME}对话加载失败。`,
         );
         setHistoryState("error");
       }
