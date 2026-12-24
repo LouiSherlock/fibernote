@@ -8,6 +8,7 @@ import { AppTheme } from "@/components/theme/app-theme";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { alibabaPuHuiTi } from "@/lib/fonts";
 import { parseThemeMode, parseThemeSlug, THEME_COOKIE, THEME_SLUG_COOKIE } from "@/lib/theme-mode";
+import { Analytics } from "@vercel/analytics/next";
 
 export const metadata: Metadata = {
   title: "云笺 · 个人知识空间",
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             </ToastViewport>
           </AppTheme>
         </InternationalizationProvider>
+        <Analytics />
       </body>
     </html>
   );
