@@ -100,6 +100,7 @@ import {
 } from "@/lib/workspace-types";
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
+import { AiAssistantPanel } from "./ai-assistant-panel";
 import type { NotePdfExporterHandle } from "./note-pdf-exporter";
 import { NotesListPanel } from "./notes-list-panel";
 import {
@@ -120,12 +121,6 @@ const NoteEditor = dynamic(
       </VStack>
     ),
   },
-);
-
-const AiAssistantPanel = dynamic(
-  () =>
-    import("./ai-assistant-panel").then((mod) => mod.AiAssistantPanel),
-  { ssr: false, loading: () => null },
 );
 
 const NotePdfExporter = dynamic(

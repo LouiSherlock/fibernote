@@ -1,11 +1,38 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { LayoutPanel } from "@astryxdesign/core/Layout";
-import { AiAssistantContent } from "./ai/ai-assistant-content";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import type { AiAssistantPanelProps } from "./ai/ai-types";
+
+const AiAssistantContent = dynamic(
+  () =>
+    import("./ai/ai-assistant-content").then(
+      (mod) => mod.AiAssistantContent,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <VStack
+        height="100%"
+        hAlign="center"
+        vAlign="center"
+        gap={3}
+        padding={6}
+      >
+        <Spinner size="md" aria-label="正在加载 AI 助手" />
+        <Text type="supporting" size="sm" color="secondary">
+          正在加载 AI 助手…
+        </Text>
+      </VStack>
+    ),
+  },
+);
 
 function useDesktopPanelWidth() {
   const [viewportWidth, setViewportWidth] = useState(() =>
