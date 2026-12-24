@@ -101,6 +101,7 @@ import {
 import { AppSideNav } from "./app-side-nav";
 import { AppTopNav } from "./app-top-nav";
 import { AiAssistantPanel } from "./ai-assistant-panel";
+import { AI_ASSISTANT_NAME } from "@/lib/ai/assistant-name";
 import type { NotePdfExporterHandle } from "./note-pdf-exporter";
 import { NotesListPanel } from "./notes-list-panel";
 import {
@@ -1796,7 +1797,7 @@ export function NotesWorkspace({
                       hasDivider
                       isAlwaysVisible={false}
                       resizable={aiPanel}
-                      label="调整 AI 面板宽度"
+                      label={`调整${AI_ASSISTANT_NAME}面板宽度`}
                     />
                   ) : null}
                   <AiAssistantPanel

@@ -7,6 +7,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { History, Plus, Sparkles } from "lucide-react";
+import { AI_ASSISTANT_NAME } from "@/lib/ai/assistant-name";
 import { shortTitle } from "./ai-chat-utils";
 
 interface AiAssistantHeaderProps {
@@ -39,19 +40,7 @@ export function AiAssistantHeader({
       <HStack gap={2} vAlign="center" className="min-w-0">
         <Icon icon={Sparkles} color="accent" />
         <VStack gap={0} className="min-w-0">
-          <Heading level={2}>AI 助手</Heading>
-          <Text
-            type="supporting"
-            size="2xs"
-            color="secondary"
-            maxLines={1}
-          >
-            {hasNote
-              ? isNoteAttached
-                ? `已连接当前笔记：${shortTitle(noteTitle)}`
-                : "未附加当前笔记"
-              : "未选择笔记"}
-          </Text>
+          <Heading level={2}>{AI_ASSISTANT_NAME}</Heading>
         </VStack>
       </HStack>
 
@@ -75,7 +64,7 @@ export function AiAssistantHeader({
           onClick={onNewConversation}
         />
         <IconButton
-          label="关闭 AI 助手"
+          label={`关闭${AI_ASSISTANT_NAME}`}
           tooltip="关闭"
           icon={<Icon icon="close" />}
           variant="ghost"

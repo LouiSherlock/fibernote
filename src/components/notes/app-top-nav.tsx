@@ -15,6 +15,7 @@ import {
   refreshUserAvatarSeed,
 } from "@/components/common/user-avatar";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { AI_ASSISTANT_NAME } from "@/lib/ai/assistant-name";
 
 interface AppTopNavProps {
   accountId: string;
@@ -51,8 +52,8 @@ export function AppTopNav({
       endContent={
         <HStack gap={2} vAlign="center">
           <IconButton
-            label="AI 助手"
-            tooltip="AI 助手"
+            label={AI_ASSISTANT_NAME}
+            tooltip={AI_ASSISTANT_NAME}
             icon={<Icon icon={Sparkles} color="inherit" />}
             variant={isAiOpen ? "secondary" : "ghost"}
             size="sm"

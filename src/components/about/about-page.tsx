@@ -37,7 +37,7 @@ const HERO_TABS: Array<{ id: HeroTabId; label: string }> = [
 
 const NAV_LINKS = [
   { href: "#features", label: "功能" },
-  { href: "#ai", label: "AI 助手" },
+  { href: "#ai", label: "小砚笔记助手" },
   { href: "#flow", label: "工作流" },
   { href: "#themes", label: "主题" },
 ] as const;
@@ -82,7 +82,7 @@ function HeroDiagram() {
       viewBox="0 0 400 248"
       className="about-hero-diagram"
       role="img"
-      aria-label="流程示意图：灵感经过笔记与 AI 助手，最终被分享出去"
+      aria-label="流程示意图：灵感经过笔记与小砚笔记助手，最终被分享出去"
     >
       <defs>
         <marker
@@ -143,7 +143,7 @@ function HeroDiagram() {
       <g className="about-hero-diagram-ai">
         <rect x="220" y="146" width="150" height="48" rx="13" />
         <text x="295" y="175" textAnchor="middle">
-          AI 助手
+          小砚笔记助手
         </text>
       </g>
       <g>
@@ -454,7 +454,7 @@ function AboutFooter() {
           <div>
             <h3>了解云笺</h3>
             <a href="#features">核心功能</a>
-            <a href="#ai">AI 助手</a>
+            <a href="#ai">小砚笔记助手</a>
             <a href="#flow">工作流</a>
             <a href="#themes">主题</a>
           </div>
@@ -834,7 +834,7 @@ export function AboutPage() {
                   <span className="about-btn-spark" aria-hidden="true">
                     <Sparkles size={16} />
                   </span>
-                  看看 AI 能做什么
+                  看看小砚能做什么
                 </motion.a>
               </div>
 
@@ -874,7 +874,7 @@ export function AboutPage() {
                   </span>
                   <span>
                     <strong>已附加当前笔记</strong>
-                    <em>AI 能读到最新草稿</em>
+                    <em>小砚能读到最新草稿</em>
                   </span>
                 </div>
 
@@ -892,7 +892,7 @@ export function AboutPage() {
                         textLength="250"
                         lengthAdjust="spacing"
                       >
-                        AI 助手 · 22 项笔记操作 · 真的动手 ·
+                        小砚 · 22 项笔记操作 · 真的动手 ·
                       </textPath>
                     </text>
                   </svg>

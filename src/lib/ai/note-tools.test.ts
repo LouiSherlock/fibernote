@@ -59,7 +59,7 @@ describe("deriveNoteTitle", () => {
   it("falls back to a timestamped title", () => {
     expect(
       deriveNoteTitle("正文", undefined, new Date("2026-12-13T06:30:00Z")),
-    ).toContain("AI 笔记 ·");
+    ).toContain("小砚笔记 ·");
   });
 });
 

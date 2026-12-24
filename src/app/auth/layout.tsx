@@ -108,10 +108,6 @@ export default async function AuthLayout({
             <VisualPanel />
           </Grid>
         </Card>
-
-        <Text type="supporting" size="sm" justify="center">
-          笔记保存在云端，登录后可在所有设备上访问。
-        </Text>
       </VStack>
     </Center>
   );
