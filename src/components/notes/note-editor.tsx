@@ -3,27 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import CodeMirror from "@uiw/react-codemirror";
+import dynamic from "next/dynamic";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import {
-  Copy,
-  Download,
   Eye,
-  FileDown,
-  FileType,
   Maximize2,
   Minimize2,
   PanelLeftOpen,
   Pencil,
-  Pin,
-  PinOff,
-  Plus,
   Save,
-  Share2,
-  Tag as TagIcon,
-  Tags,
-  Trash2,
 } from "lucide-react";
 import { tags as highlightTags } from "@lezer/highlight";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
@@ -35,7 +25,6 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { LayoutHeader } from "@astryxdesign/core/Layout";
 import { Markdown } from "@astryxdesign/core/Markdown";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { ScrollableArea } from "@astryxdesign/core/ScrollableArea";
 import {
   SegmentedControl,
@@ -65,8 +54,42 @@ import {
   noteMarkdownPlugins,
 } from "./note-markdown";
 import { NoteEditorMarkdownToolbar } from "./note-editor-markdown-toolbar";
-import { ShareDialog } from "./share-dialog";
 import { useNoteEditorDraft } from "@/hooks/use-note-editor-draft";
+
+const loadNoteEditorMoreMenu = () => import("./note-editor-more-menu");
+
+let noteEditorMoreMenuPreloaded = false;
+
+function preloadNoteEditorMoreMenu() {
+  if (noteEditorMoreMenuPreloaded) return;
+  noteEditorMoreMenuPreloaded = true;
+  void loadNoteEditorMoreMenu().catch(() => {
+    noteEditorMoreMenuPreloaded = false;
+  });
+}
+
+const ShareDialog = dynamic(
+  () => import("./share-dialog").then((mod) => mod.ShareDialog),
+  { ssr: false, loading: () => null },
+);
+
+const NoteEditorMoreMenu = dynamic(
+  () => loadNoteEditorMoreMenu().then((mod) => mod.NoteEditorMoreMenu),
+  {
+    ssr: false,
+    loading: () => (
+      <IconButton
+        id="note-editor-more-trigger"
+        label="更多笔记操作"
+        tooltip="更多"
+        size="sm"
+        variant="ghost"
+        icon={<Icon icon="moreHorizontal" />}
+        isLoading
+      />
+    ),
+  },
+);
 
 const noteHighlightStyle = HighlightStyle.define([
   { tag: highlightTags.heading, color: "var(--color-text-primary)", fontWeight: "700" },
@@ -170,6 +193,7 @@ export function NoteEditor({
   const [isPreview, setIsPreview] = useState(!isNew);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isActionBarVisible, setIsActionBarVisible] = useState(true);
   const editorViewRef = useRef<EditorView | null>(null);
   const actionBarScroll = useRef<{ target: EventTarget | null; top: number }>({
@@ -373,101 +397,54 @@ export function NoteEditor({
     />
   );
 
-  const moreActions = (
-    <DropdownMenu
-      button={{
-        label: "更多笔记操作",
-        tooltip: "更多",
-        size: "sm",
-        variant: "ghost",
-        isIconOnly: true,
-        isDisabled: isLocked,
-        icon: <Icon icon="moreHorizontal" />,
-      }}
-      menuMaxHeight={800}
-      items={[
-        {
-          label: "复制 Markdown",
-          icon: Copy,
-          onClick: () => void copyMarkdown(),
-        },
-        {
-          label: "导出",
-          icon: Download,
-          items: [
-            {
-              label: "Markdown",
-              icon: Download,
-              onClick: exportMarkdown,
-            },
-            {
-              label: "Word",
-              icon: FileType,
-              onClick: () => void exportWord(),
-            },
-            {
-              label: "PDF",
-              icon: FileDown,
-              onClick: () => void exportPdf(),
-            },
-          ],
-        },
-        {
-          label: note.isPinned ? "取消置顶" : "置顶",
-          icon: note.isPinned ? PinOff : Pin,
-          onClick: () => void togglePin(),
-        },
-        {
-          label: "标记标签",
-          icon: Tags,
-          items:
-            tags.length > 0
-              ? [
-                  ...tags.map((tag) => ({
-                    id: tag.id,
-                    label: tag.name,
-                    icon: value.tagIds.includes(tag.id) ? (
-                      <Icon icon="check" color="accent" size="sm" />
-                    ) : (
-                      <Icon icon={TagIcon} color="secondary" size="sm" />
-                    ),
-                    onClick: () => void toggleTag(tag),
-                  })),
-                  { type: "divider" as const },
-                  {
-                    label: "新建标签",
-                    icon: Plus,
-                    onClick: onCreateTag,
-                  },
-                ]
-              : [
-                  {
-                    label: "还没有标签",
-                    icon: TagIcon,
-                    isDisabled: true,
-                  },
-                  {
-                    label: "新建标签",
-                    icon: Plus,
-                    onClick: onCreateTag,
-                  },
-                ],
-        },
-        {
-          label: "分享",
-          icon: Share2,
-          onClick: () => setIsShareOpen(true),
-        },
-        { type: "divider" as const },
-        {
-          label: "删除笔记",
-          icon: Trash2,
-          variant: "destructive" as const,
-          onClick: () => setIsDeleteOpen(true),
-        },
-      ]}
+  const moreActions = isMoreMenuOpen ? (
+    <NoteEditorMoreMenu
+      isLocked={isLocked}
+      isPinned={note.isPinned}
+      tagIds={value.tagIds}
+      tags={tags}
+      onClose={handleMoreMenuClose}
+      onCopyMarkdown={() => void copyMarkdown()}
+      onExportMarkdown={exportMarkdown}
+      onExportWord={() => void exportWord()}
+      onExportPdf={() => void exportPdf()}
+      onTogglePin={() => void togglePin()}
+      onToggleTag={(tag) => void toggleTag(tag)}
+      onCreateTag={onCreateTag}
+      onShare={() => setIsShareOpen(true)}
+      onDelete={() => setIsDeleteOpen(true)}
+    />
+  ) : (
+    <IconButton
+      id="note-editor-more-trigger"
+      label="更多笔记操作"
+      tooltip="更多"
+      size="sm"
+      variant="ghost"
+      isDisabled={isLocked}
+      icon={<Icon icon="moreHorizontal" />}
+      onClick={() => setIsMoreMenuOpen(true)}
+      onPointerEnter={preloadNoteEditorMoreMenu}
+      onFocus={preloadNoteEditorMoreMenu}
+      onTouchStart={preloadNoteEditorMoreMenu}
     />
   );
+
+  function handleMoreMenuClose() {
+    setIsMoreMenuOpen(false);
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const hasOpenDialog = Array.from(
+        document.querySelectorAll('[role="dialog"], [role="alertdialog"]'),
+      ).some(
+        (element) =>
+          element instanceof HTMLElement && element.offsetParent !== null,
+      );
+      if ((active == null || active === document.body) && !hasOpenDialog) {
+        document.getElementById("note-editor-more-trigger")?.focus();
+      }
+    });
+  }
 
   return (
     <VStack height="100%" minHeight={0} gap={0}>
@@ -656,11 +633,13 @@ export function NoteEditor({
         onAction={() => void removeNote()}
       />
 
-      <ShareDialog
-        noteId={id}
-        isOpen={isShareOpen}
-        onOpenChange={setIsShareOpen}
-      />
+      {isShareOpen ? (
+        <ShareDialog
+          noteId={id}
+          isOpen
+          onOpenChange={setIsShareOpen}
+        />
+      ) : null}
     </VStack>
   );
 }

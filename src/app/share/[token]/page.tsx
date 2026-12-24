@@ -1,3 +1,4 @@
+import "katex/dist/katex.min.css";
 import type { Metadata } from "next";
 import { SharedNoteView } from "@/components/share/shared-note-view";
 import { QueryProvider } from "@/components/query-provider";

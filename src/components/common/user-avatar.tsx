@@ -2,15 +2,13 @@
 
 import {
   useCallback,
-  useMemo,
+  useEffect,
+  useState,
   useSyncExternalStore,
   type MouseEventHandler,
 } from "react";
-import { Avatar as DiceBearAvatar, Style } from "@dicebear/core";
-import critters from "@dicebear/styles/critters.json" with { type: "json" };
 import { Avatar, type AvatarProps } from "@astryxdesign/core/Avatar";
 
-const avatarStyle = new Style(critters);
 const STORAGE_PREFIX = "fibernote-avatar-seed:";
 const CHANGE_EVENT = "fibernote:avatar-seed-change";
 const memorySeeds = new Map<string, string>();
@@ -87,10 +85,22 @@ export function UserAvatar({
     getServerSnapshot,
   );
 
-  const src = useMemo(
-    () => new DiceBearAvatar(avatarStyle, { seed }).toDataUri(),
-    [seed],
-  );
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void import("@/lib/avatar-generator")
+      .then((mod) => mod.createAvatarDataUri(seed))
+      .then((uri) => {
+        if (!cancelled) setSrc(uri);
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to generate avatar:", error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [seed]);
 
   const handleClick: MouseEventHandler<HTMLElement> | undefined =
     onClick ??
@@ -99,7 +109,7 @@ export function UserAvatar({
   return (
     <Avatar
       {...props}
-      src={src}
+      src={src ?? undefined}
       name={name}
       alt={alt ?? `${name}的头像`}
       size={size}
